@@ -75,4 +75,6 @@ Skipper started life as "adswap", and the code still uses that name internally: 
 
 ## License
 
-MIT, see [LICENSE](LICENSE).
+[PolyForm Noncommercial 1.0.0](LICENSE). Free to use, change and share for any noncommercial purpose: personal use, hobby projects, friends and family, schools, charities. Commercial use (selling it, building it into a paid product or service) needs a separate license from the author: open an issue to ask.
+
+`mobilenet_v3_small.onnx` is torchvision's ImageNet MobileNetV3-Small, under torchvision's BSD-3-Clause license.
