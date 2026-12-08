@@ -37,16 +37,17 @@ cd ~/adswap-src
 ./install.sh --player        # also installs what player mode needs (GTK layer-shell, websocket client)
 ```
 
-Then add your model files (next section) and a cover image at `~/adswap-box/assets/nature.jpg`, and follow [pi/README.md](pi/README.md) to run it (a dry run on a recording first, then live). [pi/systemd/README.md](pi/systemd/README.md) explains how to run it unattended.
+Then add a cover image at `~/adswap-box/assets/nature.jpg`, and follow [pi/README.md](pi/README.md) to run it (a dry run on a recording first, then live). [pi/systemd/README.md](pi/systemd/README.md) explains how to run it unattended.
 
 ## Model files
 
-The trained model files are **not** included: they were trained on private recordings of broadcasts. You need:
+The trained detector ships in `pi/model/` (trained on 49 games' worth of per-second labels; no video or frames are included):
 
-- `model/mobilenet_v3_small.onnx`: the ImageNet MobileNetV3-Small feature extractor (torchvision weights), exported to ONNX with the normalization built in;
-- `model/model.npz`: the GAME/STUDIO/AD head plus the filter parameters, trained on per-second labels of your own recordings.
+- `model.npz` (15 KB): the default detector, a GAME/STUDIO/AD head plus a duration-aware filter.
+- `model_ctx.npz` (73 KB): the "game-centroid" variant, slightly better at equal game hidden and the one used in the real-time test. Run it with `--ctx --detector model/model_ctx.npz`.
+- `mobilenet_v3_small.onnx` (about 4 MB): the ImageNet MobileNetV3-Small feature extractor (torchvision weights, BSD-3) with the normalization built in. Both detectors need it.
 
-`pi/adswap/detector.py` documents the exact contents of `model.npz`. `pi/adswap/collect.py` (with `pi/run_queue.sh`) records frames from YouTube TV for building your own training set.
+`install.sh` copies them to `~/adswap-box/model/`. `pi/adswap/detector.py` documents what's inside the `.npz` files.
 
 ## Repo layout
 

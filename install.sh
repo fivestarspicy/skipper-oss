@@ -5,7 +5,7 @@
 #   --player   also install what "pi as player" needs (gtk layer-shell overlay, websocket client)
 #   --cec      also install cec-ctl / v4l2 tools and add you to the video group (capture card + cec route)
 #   --systemd  copy the player-mode user units to ~/.config/systemd/user (does not enable them)
-# safe to re-run: existing model/, assets/*.jpg and .venv in the target are kept.
+# safe to re-run: model files are refreshed from the repo; assets/*.jpg and .venv in the target are kept.
 set -euo pipefail
 
 SRC="$(cd "$(dirname "$0")" && pwd)"

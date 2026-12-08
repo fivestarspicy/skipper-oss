@@ -2,10 +2,8 @@
 __pycache__/
 .pytest_cache/
 .venv/
-# model files: not distributed, add your own (see README)
+# model files live in pi/model/ and are committed; ignore stray local exports elsewhere
 /model/
-*.onnx
-*.npz
 # cover image: add your own
 pi/assets/*.jpg
 pi/assets/*.png

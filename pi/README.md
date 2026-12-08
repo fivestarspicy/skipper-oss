@@ -3,11 +3,7 @@
 what runs on the box: `adswap/live.py` reads frames from the capture card, scores them with mobilenet_v3_small (onnxruntime) and the numpy detector (`adswap/detector.py`, a port of `methods/best.py` in the private adswap-data repo; opt-in variants: `FusedDetector`, `CtxDetector`), runs the result through `adswap/state.py`, and calls `cec.to_pi()` / `cec.to_tv()` when the state changes. runtime dependencies: numpy, opencv, onnxruntime. no torch, no sklearn, no gpu.
 
 ## 1. model files
-the trained model files are not in this repo (they were trained on private recordings of broadcasts). `live.py` needs two files in `~/adswap-box/model/`:
-- `model.npz`: the detector head + filter (576x3 weights with the scaler folded in, hazard table, transition matrix, thresholds; ~15 KB)
-- `mobilenet_v3_small.onnx`: the imagenet mobilenet_v3_small feature extractor with the normalization inside (~4 MB)
-
-see the top-level README, "model files", for how to get or make them. copy them to the pi with e.g. `scp -r model <user>@<pi-host>:~/adswap-box/model`.
+the trained files are in `model/` (`install.sh` puts them in `~/adswap-box/model/`): `model.npz` (default detector), `model_ctx.npz` (`--ctx` variant) and `mobilenet_v3_small.onnx` (feature extractor, used by both).
 
 ## 2. install on the pi 5 (debian 13 trixie, python 3.13, aarch64)
 debian's python is "externally managed", so use a venv. onnxruntime and opencv publish aarch64 wheels (manylinux, cp313), so no compiling:
@@ -24,12 +20,12 @@ the capture card shows up as `/dev/video0`; your user needs the `video` group (`
 ## 3. run
 try it on a recording first. nothing touches the tv in dry-run, and it reads frames as fast as it can decode:
 ```
-cd ~/adswap-box/pi
-../.venv/bin/python -m adswap.live --model ../model/mobilenet_v3_small.onnx --detector ../model/model.npz --dry-run ~/game.mp4
+cd ~/adswap-box
+.venv/bin/python -m adswap.live --model model/mobilenet_v3_small.onnx --detector model/model.npz --dry-run ~/game.mp4
 ```
 live, with the card on `/dev/video0` (stop with ctrl-c):
 ```
-../.venv/bin/python -m adswap.live --model ../model/mobilenet_v3_small.onnx --detector ../model/model.npz
+.venv/bin/python -m adswap.live --model model/mobilenet_v3_small.onnx --detector model/model.npz
 ```
 one line per second, with timestamps:
 ```
@@ -46,7 +42,7 @@ round 3 found this hides less game (dev 98.3% ads / 0.9% game vs 97.9% / 1.4%). 
 the export tools for `clip_vitb32.onnx` and `model_clip.npz` are not in this repo yet (they train on the private data).
 the pi side needs nothing new (numpy, opencv, onnxruntime, pillow if present):
 ```
-../.venv/bin/python -m adswap.live --model ../model/mobilenet_v3_small.onnx --clip-model ../model/clip_vitb32.onnx --detector ../model/model_clip.npz --dry-run ~/game.mp4
+.venv/bin/python -m adswap.live --model model/mobilenet_v3_small.onnx --clip-model model/clip_vitb32.onnx --detector model/model_clip.npz --dry-run ~/game.mp4
 ```
 `--detector` must be `model_clip.npz` when `--clip-model` is given (the plain `model.npz` is refused, and vice versa). add `--player` / drop `--dry-run` as in the other modes. each frame logs an extra line `ms mobilenet=.. clip=..` (each encoder with its own preprocessing; the squash + jpeg is counted in the mobilenet number). use `--fps 1`: at 2 the two frames' clip vectors are averaged without re-normalizing, which the head never saw.
 
@@ -67,8 +63,8 @@ look at: AD % covered, GAME % covered, wrongly-covered stretches, and ms/frame (
 
 enable on the pi (dry-run first, then live; add `--player` as usual):
 ```
-../.venv/bin/python -m adswap.live --model ../model/mobilenet_v3_small.onnx --detector ../model/model_ctx.npz --ctx --dry-run ~/game.mp4
-../.venv/bin/python -m adswap.live --model ../model/mobilenet_v3_small.onnx --detector ../model/model_ctx.npz --ctx
+.venv/bin/python -m adswap.live --model model/mobilenet_v3_small.onnx --detector model/model_ctx.npz --ctx --dry-run ~/game.mp4
+.venv/bin/python -m adswap.live --model model/mobilenet_v3_small.onnx --detector model/model_ctx.npz --ctx
 ```
 the start line logs `ctx detector on`. `--ctx` cannot be combined with `--clip-model`. the centroid starts empty at every program start and needs ~5 s of confident game frames before it does anything; it is never reset while running. to go back, drop `--ctx` and point `--detector` at `model.npz`. systemd units: add `--ctx` and the new `--detector` to the `ExecStart` line yourself; the shipped units still run the plain detector.
 
@@ -81,7 +77,7 @@ python3 -m venv --system-site-packages .venv    # system-site-packages: cover.py
 ```
 once, at the pi: start chromium with `--player --start-chromium` (or `python3 -c "from adswap import player; player.start_chromium()"`) and sign into tv.youtube.com; the login stays in `~/.config/adswap-chromium`. then:
 ```
-../.venv/bin/python -m adswap.live --model ../model/mobilenet_v3_small.onnx --detector ../model/model.npz --player --cover assets/nature.jpg
+.venv/bin/python -m adswap.live --model model/mobilenet_v3_small.onnx --detector model/model.npz --player --cover assets/nature.jpg
 ```
 gotchas: started over ssh, chromium hangs on every page unless `DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/1000/bus` is set (`player.session_env()` does it). `pgrep -f`/`pkill -f` patterns that appear in your own ssh command line match (and kill) that shell. verified 2026-10-30 on the pi 5: widevine 1080p plays, grabs are real pixels and keep coming under the overlay, mobilenet + preprocessing 20 ms per frame, stop (ctrl-c / SIGTERM) brings the overlay down and unmutes.
 
