@@ -1,6 +1,6 @@
-# AdSwap
+# Skipper
 
-A Raspberry Pi box that watches live sports, detects commercial breaks, and hides them: the picture is covered with a calm still image and the sound is muted until the game comes back. The original goal was to keep gambling and junk-food ads away from kids watching games.
+Skipper is a Raspberry Pi box that watches live sports, detects commercial breaks, and hides them: the picture is covered with a calm still image and the sound is muted until the game comes back. The original goal was to keep gambling and junk-food ads away from kids watching games.
 
 Detection runs entirely on the Pi, once per second: a small image model (MobileNetV3-Small, ONNX) turns each frame into features, a tiny classifier labels it GAME / STUDIO / AD, and a duration-aware filter smooths those labels over time so a single odd frame doesn't flip the screen.
 
@@ -31,8 +31,8 @@ Measured offline on 49 recorded broadcasts (NFL, college football, NBA, WNBA, ML
 On the Pi:
 
 ```
-git clone <this repo> ~/adswap-src
-cd ~/adswap-src
+git clone https://github.com/fivestarspicy/skipper-oss ~/skipper-src
+cd ~/skipper-src
 ./install.sh                 # copies the runtime to ~/adswap-box and makes a venv there
 ./install.sh --player        # also installs what player mode needs (GTK layer-shell, websocket client)
 ```
@@ -68,6 +68,10 @@ cd pi && ../.venv/bin/python -m pytest -q tests
 ## Legal and terms of service
 
 This project only mutes and covers a stream you are already watching. It does not record, copy, skip ahead or decrypt anything. Automating a streaming service's web player may still go against that service's terms of service, so check before you use it, and get legal advice before selling anything built on it. Provided as-is, without warranty (see LICENSE).
+
+## Names
+
+Skipper started life as "adswap", and the code still uses that name internally: the Python package is `adswap`, the install folder is `~/adswap-box`, and the services are `adswap-*.service`.
 
 ## License
 

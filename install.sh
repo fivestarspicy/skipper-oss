@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# install the adswap runtime on a raspberry pi (64-bit raspberry pi os / debian, python 3.11+).
+# install the skipper runtime on a raspberry pi (64-bit raspberry pi os / debian, python 3.11+).
 # copies pi/ to ~/adswap-box (or $ADSWAP_HOME), makes a venv there and installs the python deps.
 # usage: ./install.sh [--player] [--cec] [--systemd]
 #   --player   also install what "pi as player" needs (gtk layer-shell overlay, websocket client)
