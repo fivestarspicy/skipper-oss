@@ -1,0 +1,21 @@
+[Unit]
+Description=adswap: hide commercials (live.py --player: overlay + mute)
+After=adswap-chromium.service graphical-session.target
+Wants=adswap-chromium.service
+PartOf=graphical-session.target
+# collecting and hiding both drive the same tab: never both
+Conflicts=adswap-queue.service
+
+[Service]
+Environment=WAYLAND_DISPLAY=wayland-0
+Environment=XDG_RUNTIME_DIR=/run/user/1000
+Environment=DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/1000/bus
+WorkingDirectory=%h/adswap-box
+ExecStart=%h/adswap-box/.venv/bin/python -m adswap.live --model model/mobilenet_v3_small.onnx --detector model/model.npz --player --cover assets/nature.jpg
+# SIGTERM = live.py takes the overlay down and unmutes before it exits
+Restart=on-failure
+RestartSec=5
+TimeoutStopSec=15
+
+[Install]
+WantedBy=graphical-session.target

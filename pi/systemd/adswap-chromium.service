@@ -1,0 +1,18 @@
+[Unit]
+Description=adswap: chromium on youtube tv (devtools on localhost:9222)
+After=graphical-session.target
+PartOf=graphical-session.target
+
+[Service]
+# same environment player.session_env() sets, spelled out for a unit started outside the desktop session
+Environment=WAYLAND_DISPLAY=wayland-0
+Environment=XDG_RUNTIME_DIR=/run/user/1000
+Environment=DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/1000/bus
+WorkingDirectory=%h/adswap-box
+# player.start_chromium() flags + profile (~/.config/adswap-chromium); stays in the foreground until chromium exits
+ExecStart=%h/adswap-box/.venv/bin/python -m adswap.player chromium
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=graphical-session.target

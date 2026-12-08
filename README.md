@@ -1,0 +1,73 @@
+# AdSwap
+
+A Raspberry Pi box that watches live sports, detects commercial breaks, and hides them: the picture is covered with a calm still image and the sound is muted until the game comes back. The original goal was to keep gambling and junk-food ads away from kids watching games.
+
+Detection runs entirely on the Pi, once per second: a small image model (MobileNetV3-Small, ONNX) turns each frame into features, a tiny classifier labels it GAME / STUDIO / AD, and a duration-aware filter smooths those labels over time so a single odd frame doesn't flip the screen.
+
+> **Status: working prototype, not a finished product.** The detector is well tested offline. The live path has run in real time on a Pi 5 for a full recorded game, but there is a known audio-leak bug (below) and it has not yet been used on a live broadcast.
+
+## How well it works
+
+Measured offline on 49 recorded broadcasts (NFL, college football, NBA, WNBA, MLB, NHL across ABC/ESPN, FOX, CBS, NBC, TNT, TBS and others), with games held out from training:
+
+- about **97–98% of ad seconds hidden**, with about **1–2% of game seconds wrongly hidden** (mostly the first few seconds after a break ends);
+- basketball is the weakest sport, and NBA TV is the hardest network (it fills breaks with highlights of other games);
+- first real-time run on a Pi 5 (3.2 h game replay): 95.5% of ad seconds covered, 2.1% of game covered, the same as the offline replay of the same frames.
+
+**Known issue:** in player mode, YouTube TV gives each new ad an unmuted video element. The watchdog re-mutes within about 2 s, so short bursts of ad audio get through during covered breaks.
+
+## Two ways to run it
+
+1. **Pi as the player (recommended).** The Pi plays YouTube TV in Chromium, reads the video frames over Chromium's local DevTools port, and puts a full-screen overlay plus a tab mute over the breaks. No capture card needed.
+2. **Capture card + HDMI-CEC.** A capture card feeds a copy of your streaming stick's output to the Pi; during breaks the Pi switches the TV's input to its own HDMI output (a still image) over CEC. This route works in principle, but cheap USB capture cards were unreliable in testing and it is not live-ready.
+
+## Hardware
+
+- Raspberry Pi 5 (4 GB+), 64-bit Raspberry Pi OS / Debian 13, desktop session (Wayland/labwc) for player mode
+- A TV on HDMI; for the CEC route, a CEC-capable TV and a working HDMI capture card
+
+## Install
+
+On the Pi:
+
+```
+git clone <this repo> ~/adswap-src
+cd ~/adswap-src
+./install.sh                 # copies the runtime to ~/adswap-box and makes a venv there
+./install.sh --player        # also installs what player mode needs (GTK layer-shell, websocket client)
+```
+
+Then add your model files (next section) and a cover image at `~/adswap-box/assets/nature.jpg`, and follow [pi/README.md](pi/README.md) to run it (a dry run on a recording first, then live). [pi/systemd/README.md](pi/systemd/README.md) explains how to run it unattended.
+
+## Model files
+
+The trained model files are **not** included: they were trained on private recordings of broadcasts. You need:
+
+- `model/mobilenet_v3_small.onnx`: the ImageNet MobileNetV3-Small feature extractor (torchvision weights), exported to ONNX with the normalization built in;
+- `model/model.npz`: the GAME/STUDIO/AD head plus the filter parameters, trained on per-second labels of your own recordings.
+
+`pi/adswap/detector.py` documents the exact contents of `model.npz`. `pi/adswap/collect.py` (with `pi/run_queue.sh`) records frames from YouTube TV for building your own training set.
+
+## Repo layout
+
+- `pi/adswap/`: the runtime (`live.py` main loop, `detector.py`, `state.py` state machine, `player.py` Chromium/DevTools, `cover.py` overlay, `cec.py`, `guards.py` fail-safes, `collect.py` frame collector)
+- `pi/tests/`: unit tests (synthetic inputs; no hardware needed)
+- `pi/systemd/`: service units for unattended use
+- `tools/replay_live.py`: run the exact live decision path over saved frames to judge a change before it goes near the TV
+- `tools/pi_bench.py`: CPU / temperature / memory benchmark on the Pi
+- `docs/`: live-readiness review and benchmark notes
+
+## Tests
+
+```
+python3 -m venv .venv && .venv/bin/pip install -r requirements.txt pytest
+cd pi && ../.venv/bin/python -m pytest -q tests
+```
+
+## Legal and terms of service
+
+This project only mutes and covers a stream you are already watching. It does not record, copy, skip ahead or decrypt anything. Automating a streaming service's web player may still go against that service's terms of service, so check before you use it, and get legal advice before selling anything built on it. Provided as-is, without warranty (see LICENSE).
+
+## License
+
+MIT, see [LICENSE](LICENSE).

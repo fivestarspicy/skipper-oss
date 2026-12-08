@@ -1,0 +1,16 @@
+# system unit: assumes user `pi` and ~/adswap-box. install.sh rewrites both for the user who runs it.
+[Unit]
+Description=adswap: nature image on hdmi
+After=multi-user.target
+
+[Service]
+# claim our cec address first (resets every boot), then show the image forever.
+# '-' prefix = don't fail the service if cec setup hiccups.
+ExecStartPre=-/usr/bin/python3 -m adswap.cec setup
+ExecStart=/home/pi/adswap-box/scripts/show-nature.sh
+WorkingDirectory=/home/pi/adswap-box
+Restart=always
+RestartSec=3
+
+[Install]
+WantedBy=multi-user.target

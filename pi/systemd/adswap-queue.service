@@ -1,0 +1,20 @@
+[Unit]
+Description=adswap: collect training frames (run_queue.sh)
+After=adswap-chromium.service graphical-session.target
+Wants=adswap-chromium.service
+PartOf=graphical-session.target
+# collecting and hiding both drive the same tab: never both
+Conflicts=adswap-live.service
+
+[Service]
+Environment=WAYLAND_DISPLAY=wayland-0
+Environment=XDG_RUNTIME_DIR=/run/user/1000
+Environment=DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/1000/bus
+WorkingDirectory=%h/adswap-box
+# a stopped game resumes from its last saved second next time (see adswap.collect)
+ExecStart=/bin/bash %h/adswap-box/run_queue.sh
+Restart=on-failure
+RestartSec=10
+
+[Install]
+WantedBy=graphical-session.target

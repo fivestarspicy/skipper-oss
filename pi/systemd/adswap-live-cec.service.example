@@ -1,0 +1,36 @@
+# EXAMPLE, NOT INSTALLED. assumes user `pi` and /home/pi/adswap-box: edit User= and the paths for your setup.
+# camera + cec route: capture card in, cec-ctl switches the tv between the firestick (hdmi 1)
+# and the pi's nature image (hdmi 2). this route is not live-ready until it has been tried on a real game, see
+# docs/live-readiness.md. the extension .example keeps `cp adswap-*.service` from picking it up.
+#
+# to try it (system unit; cec-ctl needs /dev/cec0 and the capture card /dev/video0, both in group `video`):
+#   sudo cp ~/adswap-box/systemd/adswap-live-cec.service.example /etc/systemd/system/adswap-live-cec.service
+#   sudo systemctl daemon-reload && sudo systemctl start adswap-live-cec
+# before it: sudo cec-ctl -d /dev/cec0 --playback --osd-name adswap   (claims the cec address; resets on reboot, so the
+#   ExecStartPre below repeats it), and run the --selftest line once by hand with the unit stopped.
+# the pi must not also run adswap-nature.service (it shows the image forever).
+[Unit]
+Description=adswap: hide commercials (live.py, capture card + cec)
+After=multi-user.target
+Conflicts=adswap-nature.service adswap-live.service adswap-queue.service
+# a crash loop stops instead of flapping the tv input every 5 s
+StartLimitIntervalSec=300
+StartLimitBurst=5
+
+[Service]
+User=pi
+SupplementaryGroups=video
+WorkingDirectory=/home/pi/adswap-box
+# pre-flight: models load, capture opens, cec-ctl present, tv sent back to the game once. a failure keeps the unit from starting
+ExecStartPre=/home/pi/adswap-box/.venv/bin/python -m adswap.live --model model/mobilenet_v3_small.onnx --detector model/model.npz --selftest
+ExecStartPre=-/usr/bin/cec-ctl -d /dev/cec0 --playback --osd-name adswap
+# live.py itself sends one to_tv() at startup (undoes a crash that left the tv on the image) and another on SIGTERM / crash
+ExecStart=/home/pi/adswap-box/.venv/bin/python -m adswap.live --model model/mobilenet_v3_small.onnx --detector model/model.npz --source /dev/video0 --stale-feed-s 20 --max-cover-s 540 --log-file /var/log/adswap/live.log
+# last line of defence if live.py was killed hard (SIGKILL / OOM): put the tv back on the firestick
+ExecStopPost=-/home/pi/adswap-box/.venv/bin/python -m adswap.cec to_tv
+Restart=on-failure
+RestartSec=5
+TimeoutStopSec=15
+
+[Install]
+WantedBy=multi-user.target

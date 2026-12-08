@@ -1,0 +1,6 @@
+# pi runtime (aarch64 wheels exist for all of these on python 3.11-3.13)
+numpy
+onnxruntime
+opencv-python-headless
+# player mode (pi plays youtube tv in chromium); cover.py also needs apt gir1.2-gtklayershell-0.1 + python3-gi
+websocket-client

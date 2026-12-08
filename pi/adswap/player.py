@@ -1,0 +1,503 @@
+""""pi as player" mode: the pi plays youtube tv itself in chromium, so there is no capture card and no cec.
+
+  chromium (tv.youtube.com, --remote-debugging-port=9222) --devtools--> Browser.frame(): a picture of the
+  <video> element only (the tab's own surface, so the cover on top never gets in) -> live.py's detector
+  -> BREAK: cover.py overlay up + tab muted;  GAME: overlay down + unmuted.
+
+tested on the pi 5 (2026-10-30): widevine-protected 1080p plays in chromium 155, the devtools grab returns
+real pixels, and keeps returning fresh frames while the overlay covers the screen.
+
+chromium must be started from the desktop session's environment; over ssh it hangs on every page load
+unless DBUS_SESSION_BUS_ADDRESS is set (and --password-store=basic avoids a keyring prompt). see
+start_chromium() and pi/README.md.
+"""
+import base64
+import itertools
+import json
+import logging
+import os
+import signal
+import subprocess
+import sys
+import time
+import urllib.request
+
+import numpy as np
+
+log = logging.getLogger("adswap.player")
+
+PORT = 9222
+URL = "https://tv.youtube.com"
+
+# the largest playing <video>, as a css-pixel rect (devtools screenshot clips are in css pixels)
+_VIDEO_RECT_JS = """(() => {
+  let best = null, area = 0;
+  for (const v of document.querySelectorAll('video')) {
+    const r = v.getBoundingClientRect(), a = r.width * r.height;
+    if (a > area && v.readyState >= 2) { best = r; area = a; }
+  }
+  return best && {x: best.x + scrollX, y: best.y + scrollY, w: best.width, h: best.height};
+})()"""
+
+
+# the biggest <video>'s state (what the watchdog and collect.py look at)
+STATE_JS = """(() => { const v = [...document.querySelectorAll('video')].sort((a, b) =>
+  b.clientWidth * b.clientHeight - a.clientWidth * a.clientHeight)[0];
+  return v ? {t: v.currentTime, d: v.duration, paused: v.paused, ended: v.ended, rs: v.readyState, muted: v.muted,
+              rate: v.playbackRate, url: location.href}
+           : {url: location.href}; })()"""
+
+
+def video_js(body):
+    """run `body` with `v` = the biggest <video>; returns false if there is none."""
+    return f"""(() => {{ const v = [...document.querySelectorAll('video')].sort((a, b) =>
+      b.clientWidth * b.clientHeight - a.clientWidth * a.clientHeight)[0]; if (!v) return false; {body}; return true; }})()"""
+
+
+# the "are you still watching" prompt. data, not code: a prompt is a visible container whose text matches
+# one of `prompt_text`; we click a button inside it only if its whole label (lowercased, punctuation
+# squashed) is in `allow`. anything else (no, cancel, settings, ...) is never touched.
+PROMPT_RULES = {
+    "containers": ['dialog', '[role="dialog"]', '[role="alertdialog"]', '[aria-modal="true"]',
+                   'tp-yt-paper-dialog', 'yt-confirm-dialog-renderer',
+                   '[class*="dialog" i]', '[class*="modal" i]', '[class*="popup" i]', '[class*="overlay" i]'],
+    "prompt_text": ["still watching", "are you (still )?there", "continue watching", "inactiv"],
+    "buttons": ['button', '[role="button"]', 'tp-yt-paper-button', 'yt-button-renderer', 'a'],
+    "allow": ["yes", "continue watching", "i'm still watching", "yes i'm still watching"],
+}
+
+# returns null (nothing there), {seen} (a prompt, but no allowed button) or {seen, clicked}.
+# `dry` = report what would be clicked without clicking.
+_PROMPT_JS = r"""((rules, dry) => {
+  const norm = s => (s || '').toLowerCase().replace(/[\u2018\u2019`]/g, "'").replace(/[^a-z' ]+/g, ' ')
+                             .replace(/\s+/g, ' ').trim();
+  const shown = e => { const r = e.getBoundingClientRect(), c = getComputedStyle(e);
+                       return r.width > 0 && r.height > 0 && c.visibility !== 'hidden' && c.display !== 'none'; };
+  const res = rules.prompt_text.map(s => new RegExp(s, 'i'));
+  for (const box of document.querySelectorAll(rules.containers.join(','))) {
+    if (!shown(box)) continue;
+    const text = box.innerText || '';
+    if (!res.some(re => re.test(text))) continue;
+    const seen = text.replace(/\s+/g, ' ').trim().slice(0, 160);
+    for (const b of box.querySelectorAll(rules.buttons.join(','))) {
+      const label = norm(b.innerText || b.getAttribute('aria-label'));
+      if (shown(b) && rules.allow.includes(label)) { if (!dry) b.click(); return {seen, clicked: label}; }
+    }
+    return {seen};
+  }
+  return null;
+})(%s, %s)"""
+
+
+def dismiss_prompt(browser, rules=PROMPT_RULES, dry=False):
+    """click the allowed button of an "are you still watching" prompt if one is up. returns the label
+    clicked (or would-be clicked in dry mode), else None. logs what it saw and clicked."""
+    r = browser.eval(_PROMPT_JS % (json.dumps(rules), "true" if dry else "false"))
+    if not r:
+        return None
+    if r.get("clicked"):
+        log.info("prompt %r: %s %r", r.get("seen", "")[:80], "would click" if dry else "clicked", r["clicked"])
+        return r["clicked"]
+    log.warning("prompt %r is up but has no allowed button (allow=%s)", r.get("seen", "")[:80], rules["allow"])
+    return None
+
+
+# the "recording is over" screen: when a recording ends (or a channel window runs out) youtube tv shows its own
+# end/next screen ("JUST WATCHED", "MORE TO WATCH", ...) instead of ending the <video>. data, not code, and
+# read-only: this rule never clicks anything. a hit is a *visible* element whose own short text matches one of
+# `text` (case-insensitive, whitespace squashed); big containers that merely contain such words are ignored via
+# `max_len`. the caller requires the hit to persist for `persist_s` with playback not advancing (see `pos` below).
+END_RULES = {
+    "text": [r"^just watched$", r"^more to watch$", r"^watch again$"],  # not "up next": the up-next tile is always in the player chrome
+    "max_len": 40,
+    "skip": "ytu-up-next, ytu-time-bar, ytu-player-controller, [class*=controls]",  # always-rendered player chrome
+    "persist_s": 60.0,
+}
+
+# returns {label, pos}: the matched label (the element's text, lowercased) or null, and the playback position
+# (the biggest <video>'s currentTime, else the `ytu-time-bar .current-time` text) or null
+_END_JS = r"""((rules) => {
+  const shown = e => { const r = e.getBoundingClientRect(), c = getComputedStyle(e);
+                       return r.width > 0 && r.height > 0 && r.bottom > 0 && r.right > 0
+                              && r.top < innerHeight && r.left < innerWidth
+                              && c.visibility !== 'hidden' && c.display !== 'none' && parseFloat(c.opacity) > 0.05; };
+  const res = rules.text.map(s => new RegExp(s, 'i'));
+  let pos = null, best = 0;
+  for (const v of document.querySelectorAll('video')) {
+    const r = v.getBoundingClientRect(); if (r.width * r.height >= best) { best = r.width * r.height; pos = v.currentTime; } }
+  if (pos === null) { const t = document.querySelector('ytu-time-bar .current-time'); if (t) pos = t.innerText.trim(); }
+  for (const e of document.body ? document.body.querySelectorAll('*') : []) {
+    if (e.tagName === 'VIDEO' || e.tagName === 'SCRIPT' || e.tagName === 'STYLE') continue;
+    const text = (e.innerText || '').replace(/\s+/g, ' ').trim();
+    if (!text || text.length > rules.max_len) continue;
+    if (rules.skip && e.closest(rules.skip)) continue;
+    if (res.some(re => re.test(text)) && shown(e)) return {label: text.toLowerCase(), pos};
+  }
+  return {label: null, pos};
+})(%s)"""
+
+
+def end_screen_state(browser, rules=END_RULES):
+    """(label, pos): the visible end/next-screen label (see END_RULES) or None, and the playback position."""
+    r = browser.eval(_END_JS % json.dumps(rules)) or {}
+    return r.get("label") or None, r.get("pos")
+
+
+def end_screen(browser, rules=END_RULES):
+    """the label of a visible end/next-screen element (see END_RULES), else None. only reads the page."""
+    return end_screen_state(browser, rules)[0]
+
+
+class EndScreenDetector:
+    """end of a recording: `end_screen()` text seen continuously for `persist_s` seconds while playback is not
+    advancing. check() polls the page at most every `every` s; a poll without a hit (or a devtools error), or
+    playback moving, starts the count over."""
+
+    def __init__(self, browser, rules=END_RULES, every=2.0, clock=time.monotonic):
+        self.browser, self.rules, self.every, self.clock = browser, rules, every, clock
+        self.since = self.polled = self.label = self.pos = None
+
+    @staticmethod
+    def _moved(a, b):
+        if isinstance(a, (int, float)) and isinstance(b, (int, float)):
+            return abs(a - b) > 0.25
+        return a != b
+
+    def check(self):
+        """returns (label, seconds it has been up) once it has persisted, else None."""
+        now = self.clock()
+        if self.polled is not None and now - self.polled < self.every:
+            return self._result(now)
+        self.polled = now
+        try:
+            label, pos = end_screen_state(self.browser, self.rules)
+        except Exception as e:  # reconnecting etc.: not evidence of anything
+            log.debug("end-screen check failed: %s", e)
+            label, pos = None, None
+        if not label:
+            self.since = self.label = None
+            return None
+        if self.since is None:
+            log.info("end/next screen text %r is up; stop if it stays %.0fs with playback frozen", label, self.rules["persist_s"])
+        elif self._moved(self.pos, pos):
+            log.debug("end/next screen text %r but playback is advancing (%s -> %s)", label, self.pos, pos)
+        else:
+            self.label = label
+            return self._result(now)
+        self.since, self.label, self.pos = now, label, pos  # (re)start the count
+        return None
+
+    def _result(self, now):
+        if self.since is not None and now - self.since >= self.rules["persist_s"]:
+            return self.label, now - self.since
+        return None
+
+
+def session_env():
+    """the desktop session's environment, so chromium / the overlay can be started from ssh or systemd."""
+    uid = os.getuid()
+    env = dict(os.environ)
+    env.setdefault("XDG_RUNTIME_DIR", f"/run/user/{uid}")
+    env.setdefault("WAYLAND_DISPLAY", "wayland-0")
+    env.setdefault("DBUS_SESSION_BUS_ADDRESS", f"unix:path=/run/user/{uid}/bus")
+    return env
+
+
+def start_chromium(url=URL, profile="~/.config/adswap-chromium", port=PORT):
+    """chromium full screen on the tv, with the devtools port (localhost only). the profile keeps the
+    youtube tv login: sign in once by hand in this profile."""
+    args = ["chromium", "--ozone-platform=wayland", "--password-store=basic", "--start-fullscreen",
+            "--autoplay-policy=no-user-gesture-required", f"--remote-debugging-port={port}",
+            f"--user-data-dir={os.path.expanduser(profile)}", url]
+    return subprocess.Popen(args, env=session_env(), stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
+
+def run_chromium(**kw):
+    """start_chromium, then stay in the foreground until it exits (for a systemd unit). SIGTERM is passed on."""
+    proc = start_chromium(**kw)
+    signal.signal(signal.SIGTERM, lambda *_: proc.terminate())
+    return proc.wait()
+
+
+class Browser:
+    """minimal chromium devtools client for one tab (needs `websocket-client`)."""
+
+    def __init__(self, port=PORT, match="youtube.com", timeout=15.0):
+        self.port, self.match, self.timeout = port, match, timeout
+        self._ws = None
+        self._ids = itertools.count(1)
+
+    def _connect(self):
+        import websocket
+        tabs = json.load(urllib.request.urlopen(f"http://localhost:{self.port}/json/list", timeout=5))
+        pages = [t for t in tabs if t.get("type") == "page"]
+        if not pages:
+            raise ConnectionError("no page tab in chromium")
+        tab = next((t for t in pages if self.match in t.get("url", "")), pages[0])
+        self._ws = websocket.create_connection(tab["webSocketDebuggerUrl"], timeout=self.timeout,
+                                               suppress_origin=True)
+        log.info("devtools: attached to %s", tab.get("url", "?")[:80])
+
+    def call(self, method, **params):
+        if self._ws is None:
+            self._connect()
+        i = next(self._ids)
+        try:
+            self._ws.send(json.dumps({"id": i, "method": method, "params": params}))
+            while True:
+                msg = json.loads(self._ws.recv())
+                if msg.get("id") == i:
+                    break
+        except Exception:
+            self.close()
+            raise
+        if "error" in msg:
+            raise RuntimeError(f"{method}: {msg['error']}")
+        return msg.get("result", {})
+
+    def eval(self, js):
+        r = self.call("Runtime.evaluate", expression=js, returnByValue=True)
+        return r.get("result", {}).get("value")
+
+    def close(self):
+        if self._ws is not None:
+            try:
+                self._ws.close()
+            finally:
+                self._ws = None
+
+    def frame(self, width=640):
+        """BGR picture of the video element (None if no video is playing), scaled to ~`width` px wide."""
+        import cv2
+        rect = self.eval(_VIDEO_RECT_JS)
+        if not rect or rect["w"] < 32 or rect["h"] < 32:
+            return None
+        clip = {"x": rect["x"], "y": rect["y"], "width": rect["w"], "height": rect["h"],
+                "scale": min(1.0, width / rect["w"])}
+        r = self.call("Page.captureScreenshot", format="jpeg", quality=95, clip=clip)
+        img = cv2.imdecode(np.frombuffer(base64.b64decode(r["data"]), np.uint8), cv2.IMREAD_COLOR)
+        return img
+
+    def mute(self, on: bool):
+        self.eval(f"document.querySelectorAll('video').forEach(v => v.muted = {'true' if on else 'false'})")
+
+
+class Backoff:
+    """seconds to wait after the n-th failure in a row: base, 2*base, ... up to cap. ok() starts over."""
+
+    def __init__(self, base=1.0, cap=15.0):
+        self.base, self.cap, self.fails = base, cap, 0
+
+    def fail(self):
+        d = min(self.cap, self.base * 2 ** self.fails)
+        self.fails += 1
+        return d
+
+    def ok(self):
+        self.fails = 0
+
+
+class Watchdog:
+    """keeps the tab playing. call step() every couple of seconds; it
+      - dismisses "are you still watching" prompts (allow-listed buttons only, see PROMPT_RULES),
+      - reloads the tab if the video has not advanced for `frozen_s` while it is not paused (frozen / buffering
+        forever), then restarts playback (on_ready) once the new video is there. repeated reloads back off: the
+        wait doubles each time (up to 8x) until the video plays again,
+      - keeps the tab's mute in line with `muted()` (a reload makes a fresh, unmuted <video>),
+      - with `resume_paused_s`, presses play on a video that has been paused that long (collect: nobody is
+        holding the remote; live leaves pauses alone since a pause may be on purpose).
+    devtools errors are not caught here: the caller reconnects."""
+
+    def __init__(self, browser, frozen_s=20.0, prompt_every=3.0, resume_paused_s=None, muted=None, on_ready=None,
+                 rules=PROMPT_RULES, clock=time.monotonic):
+        self.browser, self.frozen_s, self.prompt_every = browser, frozen_s, prompt_every
+        self.resume_paused_s, self.muted, self.rules, self.clock = resume_paused_s, muted, rules, clock
+        self.on_ready = on_ready or self._play
+        self.recovering = False   # a reload is in flight: callers should not read "no video" as the end
+        self._paused_since = None  # first time we saw it paused in the current pause (play() attempts don't reset it)
+        self.reloads = 0          # reloads in a row without the video playing in between
+        self._last_t = self._last_url = None
+        self._progress_at = self._prompt_at = self._reload_at = self._paused_at = None
+
+    def _play(self, browser):
+        browser.eval(video_js("v.play()"))
+
+    def _reload(self, now):
+        self.reloads += 1
+        log.error("video stuck at t=%s for %.0fs: reloading the tab (reload #%d)", self._last_t,
+                  now - self._progress_at, self.reloads)
+        self.browser.call("Page.reload")
+        self.recovering, self._reload_at, self._progress_at, self._last_t = True, now, now, None
+
+    def step(self, state=None):
+        """one check; `state` = a fresh STATE_JS result if the caller already has one. returns the events
+        (strings) for logging and tests."""
+        now, ev = self.clock(), []
+        if self._prompt_at is None or now - self._prompt_at >= self.prompt_every:
+            self._prompt_at = now
+            label = dismiss_prompt(self.browser, self.rules)
+            if label:
+                ev.append(f"prompt:{label}")
+                self._progress_at, state = now, None  # it paused the video; the state we have is stale
+                self.browser.eval(video_js("v.play()"))
+        s = state if state is not None else self.browser.eval(STATE_JS) or {}
+        if self._progress_at is None:
+            self._progress_at = now
+        if "t" not in s:  # no video (menu, loading, signed out): nothing to judge
+            if self.recovering and now - self._reload_at > 60:
+                self.recovering = False
+            return ev
+        if self.recovering:
+            if s.get("rs", 0) >= 2:
+                self.on_ready(self.browser)
+                self.recovering, self._progress_at = False, now
+                ev.append("ready")
+            elif now - self._reload_at > 60:
+                self.recovering = False  # gave up waiting; the frozen rule will try again, slower
+            return ev
+        if self.muted is not None and "muted" in s and bool(s["muted"]) != bool(self.muted()):
+            self.browser.mute(bool(self.muted()))
+            ev.append("mute")
+        if s.get("ended"):  # an ended video is also paused: check this first, play() would restart it from 0:00
+            self._progress_at, self._paused_at, self._paused_since = now, None, None
+            return ev
+        if s.get("paused"):
+            self._progress_at = now
+            self._paused_at = self._paused_at if self._paused_at is not None else now
+            self._paused_since = self._paused_since if self._paused_since is not None else now
+            if self.resume_paused_s is not None and now - self._paused_since >= max(60.0, 2 * self.frozen_s):
+                self._paused_since = None  # play() keeps failing (error screen, stuck player): reload instead
+                self._reload(now)
+                ev.append("reload (stuck paused)")
+                return ev
+            if self.resume_paused_s is not None and now - self._paused_at >= self.resume_paused_s:
+                self.browser.eval(video_js("v.play()"))
+                self._paused_at = now
+                ev.append("resume")
+            return ev
+        self._paused_at = self._paused_since = None
+        t = s["t"]
+        if self._last_t is None or abs(t - self._last_t) > 0.05 or s.get("url") != self._last_url:
+            self._last_t, self._last_url, self._progress_at = t, s.get("url"), now
+            if self._reload_at is None or now - self._reload_at > 60:
+                self.reloads = 0  # it has been playing for a while since the last reload
+            return ev
+        if now - self._progress_at >= self.frozen_s * min(2 ** self.reloads, 8):
+            self._reload(now)
+            ev.append("reload")
+        return ev
+
+
+def browser_frames(browser: Browser, fps: float, width=640, watchdog=None, on_idle=None, clock=time.monotonic,
+                   sleep=time.sleep):
+    """sample ~fps frames/s from the tab, forever. no video (menu, loading, signed out) = no ticks. the
+    watchdog (if any) is stepped every ~2 s. a lost devtools connection is retried with growing waits (1 s
+    up to 15 s). `on_idle(t, secs_since_last_frame)` is called at least once a second, frames or not
+    (live.py uses it to take the cover down when the frames stop)."""
+    period, t0, next_t, last_err = 1.0 / fps, clock(), 0.0, ""
+    last_frame, last_wd, backoff = 0.0, -1e9, Backoff()
+
+    def nap(secs):  # sleep in slices of <= 1 s so on_idle keeps running
+        end = clock() + secs
+        while (left := end - clock()) > 0:
+            sleep(min(left, 1.0))
+            if on_idle:
+                now = clock() - t0
+                on_idle(now, now - last_frame)
+
+    while True:
+        t = clock() - t0
+        if on_idle:
+            on_idle(t, t - last_frame)
+        if t < next_t:
+            nap(min(next_t - t, 1.0))
+            continue
+        next_t = max(next_t + period, t + period / 2)
+        try:
+            if watchdog is not None and t - last_wd >= 2.0:
+                last_wd = t
+                for e in watchdog.step():
+                    log.info("watchdog: %s", e)
+            img = browser.frame(width)
+        except Exception as e:  # chromium restarting, tab navigating, connection dropped, ...
+            msg = f"{type(e).__name__}: {e}"
+            delay = backoff.fail()
+            if msg != last_err:
+                log.error("devtools failed (%s), retrying in %.0fs", msg, delay)
+                last_err = msg
+            nap(delay)
+            continue
+        if backoff.fails:
+            log.info("devtools: back after %d failed tries", backoff.fails)
+        backoff.ok()
+        last_err = ""
+        if img is not None:
+            last_frame = clock() - t0
+            yield last_frame, img
+
+
+class Cover:
+    """drives cover.py (a separate process holding the overlay) and the tab's mute."""
+
+    def __init__(self, image, browser: Browser | None = None):
+        self.browser = browser
+        self.proc = subprocess.Popen([sys.executable, "-m", "adswap.cover", image], env=session_env(),
+                                     stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True)
+        line = self.proc.stdout.readline()
+        if "ready" not in line:
+            raise RuntimeError(f"cover.py did not start (exit {self.proc.poll()})")
+
+    def _set(self, up: bool):
+        t = time.monotonic()
+        ok = True
+        try:
+            if self.proc.poll() is not None:
+                raise RuntimeError("cover.py exited")
+            self.proc.send_signal(signal.SIGUSR1 if up else signal.SIGUSR2)
+        except Exception as e:
+            log.error("cover %s failed: %s", "up" if up else "down", e)
+            # a dead overlay process is already 'down': taking the cover down is done once the sound is back
+            ok = not up and self.proc.poll() is not None
+        # sound back is always attempted, even when the overlay is gone (else the game stays muted, live-readiness #1).
+        # muting only follows a cover that actually went up (no point muting a game with no picture over it).
+        if self.browser is not None and (ok or not up):
+            try:
+                self.browser.mute(up)
+            except Exception as e:  # the overlay is what counts; the watchdog fixes the mute when devtools is back
+                log.warning("mute %s failed: %s", up, e)
+        return ok, time.monotonic() - t
+
+    def to_pi(self):  # same names as cec.py, so live.Actuator can drive either
+        return self._set(True)
+
+    def to_tv(self):
+        return self._set(False)
+
+    def close(self):
+        """overlay down, sound back, then stop cover.py (never leave the tv stuck on the image)."""
+        try:
+            self._set(False)  # even if cover.py already died: the sound must come back
+        finally:
+            if self.proc.poll() is None:
+                self.proc.terminate()
+
+
+def main(argv=None):
+    """  python3 -m adswap.player chromium          start chromium and wait for it (the systemd unit runs this)
+      python3 -m adswap.player state             print the <video> state
+      python3 -m adswap.player prompt [--click]  look for the "still watching" prompt; says what it would click"""
+    argv = sys.argv[1:] if argv is None else argv
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s", stream=sys.stdout)
+    cmd = argv[0] if argv else ""
+    if cmd == "chromium":
+        sys.exit(run_chromium())
+    if cmd == "state":
+        print(Browser().eval(STATE_JS))
+    elif cmd == "prompt":
+        print(dismiss_prompt(Browser(), dry="--click" not in argv))
+    else:
+        sys.exit(main.__doc__)
+
+
+if __name__ == "__main__":
+    main()
