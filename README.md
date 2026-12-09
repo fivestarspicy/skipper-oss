@@ -34,11 +34,12 @@ On the Pi:
 ```
 git clone https://github.com/fivestarspicy/skipper-oss ~/skipper-src
 cd ~/skipper-src
-./install.sh                 # copies the runtime to ~/adswap-box and makes a venv there
-./install.sh --player        # also installs what player mode needs (GTK layer-shell, websocket client)
+./install.sh --player --systemd
 ```
 
-Then make the ONNX feature extractor (see [Model files](#model-files)), add a cover image at `~/adswap-box/assets/nature.jpg`, sign in to YouTube TV once in the Pi's Chromium (pi/README.md, "pi as player"), and follow [pi/README.md](pi/README.md) to run it (a dry run on a recording first, then live). [pi/systemd/README.md](pi/systemd/README.md) explains how to run it unattended. Looking after a friend's box (a health ping that never says what's on, optional remote access, `--harden`): [docs/friends-boxes.md](docs/friends-boxes.md).
+The installer copies the runtime to `~/adswap-box`, makes a venv there, builds the ONNX feature extractor once (it downloads torch into a throwaway folder, so the first run takes a few minutes; see [Model files](#model-files)), puts a default cover picture at `~/adswap-box/assets/nature.jpg` (replace it with your own if you like), and with `--systemd` copies the service units. `--player` adds what player mode needs (GTK layer-shell, Chromium, websocket client). Leave out both flags for a detector-only install.
+
+Then sign in to YouTube TV once in the Pi's Chromium (pi/README.md, "pi as player"), and follow [pi/README.md](pi/README.md) to run it (a dry run on a recording first, then live). [pi/systemd/README.md](pi/systemd/README.md) explains how to run it unattended. Looking after a friend's box (a health ping that never says what's on, optional remote access, `--harden`): [docs/friends-boxes.md](docs/friends-boxes.md).
 
 ## Model files
 
@@ -46,9 +47,9 @@ The trained detector ships in `pi/model/` (trained on 49 games' worth of per-sec
 
 - `model.npz` (15 KB): the default detector, a GAME/STUDIO/AD head plus a duration-aware filter.
 - `model_ctx.npz` (73 KB): the "game-centroid" variant, slightly better at equal game hidden and the one used in the real-time test. Run it with `--ctx --detector model/model_ctx.npz`.
-- `mobilenet_v3_small.onnx` (about 4 MB): the ImageNet MobileNetV3-Small feature extractor (torchvision weights, BSD-3) with the normalization built in. Both detectors need it. **It is not in the repo yet:** make it once with `tools/export_onnx.py` (needs torch and torchvision, on a laptop or the Pi; the script's docstring has the exact commands), which writes it to `pi/model/`.
+- `mobilenet_v3_small.onnx` (about 4 MB): the ImageNet MobileNetV3-Small feature extractor (torchvision weights, BSD-3) with the normalization built in. Both detectors need it. `install.sh` builds it once with `tools/export_onnx.py` (torch and torchvision in a throwaway venv that is deleted afterwards; the script checks that the ONNX and torch outputs agree). To skip that, set `SKIPPER_SKIP_ONNX=1` and copy a file made elsewhere into `~/adswap-box/model/`.
 
-`install.sh` copies them to `~/adswap-box/model/`. `pi/adswap/detector.py` documents what's inside the `.npz` files.
+`install.sh` copies the `.npz` files to `~/adswap-box/model/`. `pi/adswap/detector.py` documents what's inside the `.npz` files.
 
 ## Repo layout
 

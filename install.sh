@@ -9,7 +9,9 @@
 #   --heartbeat URL       send a health ping every minute to URL (only up/down + a status word, never what's on)
 #   --remote-access [KEYFILE]  join the tailnet of whoever gave you a tailscale auth key, so they can ssh in to help.
 #                     asks for the key (not shown), or reads it from KEYFILE. never put the key itself on the line.
-# safe to re-run: model files are refreshed from the repo; assets/*.jpg and .venv in the target are kept.
+# also, once: builds model/mobilenet_v3_small.onnx (downloads torch into a throwaway venv, a few minutes) and puts a
+# default cover picture at assets/nature.jpg. set SKIPPER_SKIP_ONNX=1 to skip the build (then copy the file in yourself).
+# safe to re-run: model files are refreshed from the repo; assets/*.jpg, the onnx and .venv in the target are kept.
 set -euo pipefail
 
 SRC="$(cd "$(dirname "$0")" && pwd)"
@@ -31,7 +33,7 @@ while [ $# -gt 0 ]; do
         esac
         TSKEYFILE="$2"; shift
       fi ;;
-    -h|--help) sed -n '2,12p' "$0"; exit 0 ;;
+    -h|--help) sed -n '2,14p' "$0"; exit 0 ;;
     *) echo "unknown option: $1" >&2; exit 2 ;;
   esac
   shift
@@ -87,6 +89,32 @@ fi
 "$DEST/.venv/bin/pip" install -r "$DEST/requirements.txt"
 "$DEST/.venv/bin/python" -c "import numpy, onnxruntime, cv2; print('deps ok: onnxruntime', onnxruntime.__version__, 'opencv', cv2.__version__)"
 
+# the picture shown during breaks: a default one unless you already put your own there
+if [ ! -f "$DEST/assets/nature.jpg" ]; then
+  cp "$SRC/pi/assets/default-cover.jpg" "$DEST/assets/nature.jpg"
+  echo "default cover picture at $DEST/assets/nature.jpg (replace it with any 1920x1080 jpg you like)"
+fi
+
+# the feature extractor both detectors need. not shipped as a file: built once from torchvision's published
+# MobileNetV3-Small weights (BSD-3) by tools/export_onnx.py, which checks onnx and torch agree. torch only lives in a
+# throwaway venv under the target (not /tmp, which is a small ram disk on raspberry pi os) and is deleted after.
+ONNX="$DEST/model/mobilenet_v3_small.onnx"
+if [ ! -f "$ONNX" ] && [ "${SKIPPER_SKIP_ONNX:-0}" != 1 ]; then
+  echo "== building $ONNX (one time: downloads about 1 GB of torch, takes a few minutes)"
+  build="$DEST/.onnx-build"
+  rm -rf "$build"; python3 -m venv "$build/venv"
+  if "$build/venv/bin/pip" install --no-cache-dir -q torch torchvision onnx onnxruntime numpy \
+       --index-url https://download.pytorch.org/whl/cpu --extra-index-url https://pypi.org/simple \
+     && TORCH_HOME="$build/torch" "$build/venv/bin/python" "$SRC/tools/export_onnx.py" --out "$ONNX"; then
+    echo "feature extractor ok"
+  else
+    rm -f "$ONNX"
+    echo "could not build the feature extractor (network or disk?). re-run ./install.sh to try again, or make it" >&2
+    echo "on another machine with tools/export_onnx.py and copy it to $ONNX" >&2
+  fi
+  rm -rf "$build"
+fi
+
 if [ "$CEC" = 1 ]; then
   sudo usermod -aG video "$USER"
   # system units ship with user `pi` and /home/pi: point them at this user and folder
@@ -99,6 +127,9 @@ fi
 if [ "$UNITS" = 1 ]; then
   mkdir -p "$HOME/.config/systemd/user"
   cp "$DEST"/systemd/adswap-{chromium,live,queue,remote}.service "$HOME/.config/systemd/user/"
+  # the units point at the desktop session's runtime dir, which is /run/user/<your uid>
+  uid="$(id -u)"
+  [ "$uid" = 1000 ] || sed -i "s|/run/user/1000|/run/user/$uid|g" "$HOME"/.config/systemd/user/adswap-{chromium,live,queue,remote}.service
   systemctl --user daemon-reload || true
   echo "user units copied; enable them as described in $DEST/systemd/README.md"
 fi
@@ -151,5 +182,4 @@ if [ "${#missing[@]}" -gt 0 ]; then
   echo "still needed before it can run (see README):"
   for m in "${missing[@]}"; do echo "  $DEST/$m"; done
 fi
-[ -f "$DEST/model/mobilenet_v3_small.onnx" ] || echo "make the onnx with tools/export_onnx.py (see its docstring), then re-run ./install.sh"
 echo "next: a dry run on a recording, see pi/README.md section 3"

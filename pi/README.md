@@ -3,7 +3,7 @@
 what runs on the box: `adswap/live.py` reads frames from the capture card, scores them with mobilenet_v3_small (onnxruntime) and the numpy detector (`adswap/detector.py`, a port of `methods/best.py` in the private adswap-data repo; opt-in variants: `FusedDetector`, `CtxDetector`), runs the result through `adswap/state.py`, and calls `cec.to_pi()` / `cec.to_tv()` when the state changes. runtime dependencies: numpy, opencv, onnxruntime. no torch, no sklearn, no gpu.
 
 ## 1. model files
-the trained files are in `model/` (`install.sh` puts them in `~/adswap-box/model/`): `model.npz` (default detector), `model_ctx.npz` (`--ctx` variant) and `mobilenet_v3_small.onnx` (feature extractor, used by both). the onnx is not committed yet: make it with `tools/export_onnx.py` in the repo root.
+the trained files are in `model/` (`install.sh` puts them in `~/adswap-box/model/`): `model.npz` (default detector), `model_ctx.npz` (`--ctx` variant) and `mobilenet_v3_small.onnx` (feature extractor, used by both). `install.sh` builds the onnx once with `tools/export_onnx.py` (see the top-level README).
 
 ## 2. install on the pi 5 (debian 13 trixie, python 3.13, aarch64)
 debian's python is "externally managed", so use a venv. onnxruntime and opencv publish aarch64 wheels (manylinux, cp313), so no compiling:

@@ -110,9 +110,9 @@ cd ~/skipper-src
 <pre id="prompt" class="mono">Set up Skipper on this Raspberry Pi: https://github.com/fivestarspicy/skipper-oss
 1. Check this is 64-bit Raspberry Pi OS with a desktop session (uname -m = aarch64). Tell me the Pi model and RAM.
 2. Clone the repo to ~/skipper-src and run ./install.sh --player --systemd.
-3. The installer lists what's still missing. Get the model files into ~/adswap-box/model/ as the README says, and ask me for a calm cover image for ~/adswap-box/assets/nature.jpg.
+3. The first run builds the model file and takes a few minutes. If the installer says anything is still missing, fix it as the README says. Ask me if I want my own cover picture instead of the default one.
 4. Run the tests. Then start Chromium in player mode and tell me when to sign in to YouTube TV.
-5. Do a dry run, then enable the services from pi/systemd/README.md. If my user id isn't 1000, fix the unit files.
+5. Do a dry run, then enable the services from pi/systemd/README.md.
 6. If you had to fix or work around anything (a README gap, a different Pi, a new overlay), offer to open a pull request against fivestarspicy/skipper-oss so the next person doesn't hit it.
 Ask before changing anything outside ~/skipper-src, ~/adswap-box and ~/.config/systemd/user.</pre>
   </div>
