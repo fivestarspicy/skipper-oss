@@ -38,7 +38,7 @@ cd ~/skipper-src
 ./install.sh --player        # also installs what player mode needs (GTK layer-shell, websocket client)
 ```
 
-Then add a cover image at `~/adswap-box/assets/nature.jpg`, and follow [pi/README.md](pi/README.md) to run it (a dry run on a recording first, then live). [pi/systemd/README.md](pi/systemd/README.md) explains how to run it unattended. Looking after a friend's box (a health ping that never says what's on, optional remote access, `--harden`): [docs/friends-boxes.md](docs/friends-boxes.md).
+Then make the ONNX feature extractor (see [Model files](#model-files)), add a cover image at `~/adswap-box/assets/nature.jpg`, sign in to YouTube TV once in the Pi's Chromium (pi/README.md, "pi as player"), and follow [pi/README.md](pi/README.md) to run it (a dry run on a recording first, then live). [pi/systemd/README.md](pi/systemd/README.md) explains how to run it unattended. Looking after a friend's box (a health ping that never says what's on, optional remote access, `--harden`): [docs/friends-boxes.md](docs/friends-boxes.md).
 
 ## Model files
 
@@ -46,7 +46,7 @@ The trained detector ships in `pi/model/` (trained on 49 games' worth of per-sec
 
 - `model.npz` (15 KB): the default detector, a GAME/STUDIO/AD head plus a duration-aware filter.
 - `model_ctx.npz` (73 KB): the "game-centroid" variant, slightly better at equal game hidden and the one used in the real-time test. Run it with `--ctx --detector model/model_ctx.npz`.
-- `mobilenet_v3_small.onnx` (about 4 MB): the ImageNet MobileNetV3-Small feature extractor (torchvision weights, BSD-3) with the normalization built in. Both detectors need it.
+- `mobilenet_v3_small.onnx` (about 4 MB): the ImageNet MobileNetV3-Small feature extractor (torchvision weights, BSD-3) with the normalization built in. Both detectors need it. **It is not in the repo yet:** make it once with `tools/export_onnx.py` (needs torch and torchvision, on a laptop or the Pi; the script's docstring has the exact commands), which writes it to `pi/model/`.
 
 `install.sh` copies them to `~/adswap-box/model/`. `pi/adswap/detector.py` documents what's inside the `.npz` files.
 
@@ -55,6 +55,7 @@ The trained detector ships in `pi/model/` (trained on 49 games' worth of per-sec
 - `pi/adswap/`: the runtime (`live.py` main loop, `detector.py`, `state.py` state machine, `player.py` Chromium/DevTools, `cover.py` overlay, `cec.py`, `guards.py` fail-safes, `collect.py` frame collector)
 - `pi/tests/`: unit tests (synthetic inputs; no hardware needed)
 - `pi/systemd/`: service units for unattended use
+- `tools/export_onnx.py`: makes `mobilenet_v3_small.onnx`
 - `tools/replay_live.py`: run the exact live decision path over saved frames to judge a change before it goes near the TV
 - `tools/pi_bench.py`: CPU / temperature / memory benchmark on the Pi
 - `docs/`: live-readiness review and benchmark notes
@@ -79,3 +80,7 @@ Skipper started life as "adswap", and the code still uses that name internally: 
 [PolyForm Noncommercial 1.0.0](LICENSE). Free to use, change and share for any noncommercial purpose: personal use, hobby projects, friends and family, schools, charities. Commercial use (selling it, building it into a paid product or service) needs a separate license from the author: open an issue to ask.
 
 `mobilenet_v3_small.onnx` is torchvision's ImageNet MobileNetV3-Small, under torchvision's BSD-3-Clause license.
+
+## Website
+
+`site/` is the launch page (plain HTML/CSS/JS, no build step). See [site/README.md](site/README.md) to run it locally or deploy it to Cloudflare Pages.

@@ -121,4 +121,5 @@ if [ "${#missing[@]}" -gt 0 ]; then
   echo "still needed before it can run (see README):"
   for m in "${missing[@]}"; do echo "  $DEST/$m"; done
 fi
+[ -f "$DEST/model/mobilenet_v3_small.onnx" ] || echo "make the onnx with tools/export_onnx.py (see its docstring), then re-run ./install.sh"
 echo "next: a dry run on a recording, see pi/README.md section 3"

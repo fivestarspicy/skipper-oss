@@ -1,0 +1,196 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Skipper: skip the ads, not the game</title>
+<meta name="description" content="A Raspberry Pi side project that spots commercial breaks in live sports and covers them with a calm picture, sound off, until the game comes back.">
+<meta property="og:title" content="Skipper: skip the ads, not the game">
+<meta property="og:description" content="A Raspberry Pi that covers the commercial breaks in live sports. Watch football without the mental junk food.">
+<meta property="og:image" content="https://skipper.ad/img/og.png">
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://skipper.ad/">
+<link rel="canonical" href="https://skipper.ad/">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="theme-color" content="#F3F1EA">
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<link rel="preload" href="/fonts/InterDisplay-ExtraBold.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="/fonts/Inter-Regular.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="/style.css">
+</head>
+<body>
+<div class="w">
+
+<nav class="top">
+  <a class="logo" href="/">Skipper<b>.</b></a>
+  <div class="links">
+    <a href="#how">How it works</a>
+    <a href="#pricing">Pricing</a>
+    <a href="#limits">Limits</a>
+    <a href="https://github.com/fivestarspicy/skipper-oss">GitHub ↗</a>
+  </div>
+</nav>
+
+<header class="hero">
+  <div class="eyebrow">A side project for your Raspberry Pi</div>
+  <h1>Skip the ads,<br>not the game.</h1>
+  <p>Skipper spots commercial breaks in live sports and covers them with a calm picture, sound off, until the game comes back. Watch football without the mental junk food.</p>
+  <div class="btns">
+    <a class="btn primary" href="https://github.com/fivestarspicy/skipper-oss">Get it on GitHub</a>
+    <a class="btn" href="#demo">Watch the demo (no ads)</a>
+  </div>
+</header>
+
+<!-- the demo: a scripted loop, see demo.js -->
+<section id="demo" class="demo" aria-label="Demo: an ad break on the broadcast, covered on your TV">
+  <div class="tv">
+    <div class="screen" data-split="55">
+      <div class="layer broadcast" aria-hidden="true">
+        <div class="game"><img class="field" src="/img/field.svg" alt="">
+          <div class="bug"><span class="a">DUL 17</span><span class="b">NRT 14</span><span class="q">3RD <span class="clock">4:12</span></span><span class="d">3 &amp; 7</span></div>
+          <div class="welcome">WELCOME BACK</div>
+        </div>
+        <div class="ads"></div>
+      </div>
+      <div class="layer yours" aria-hidden="true">
+        <div class="cover">
+          <img src="/img/cover.svg" alt="">
+          <div class="cover-card">
+            <b>Commercial break.</b>
+            <span>Nothing in it needs you. This lifts when the game is back.</span>
+            <em class="mono">ads skipped tonight: <span class="count">22</span></em>
+          </div>
+        </div>
+      </div>
+      <div class="lbl left">ON THE BROADCAST</div>
+      <div class="lbl right">ON YOUR TV</div>
+      <div class="chip"><i></i><span class="chip-text">Skipper · watching</span></div>
+      <div class="handle" role="slider" tabindex="0" aria-label="Compare the broadcast with your TV" aria-valuemin="0" aria-valuemax="100" aria-valuenow="55"><span></span></div>
+    </div>
+  </div>
+  <p class="cap mono">A live loop, not a video. Drag the line. The ads rotate: a sportsbook, a prediction market that is definitely not a sportsbook, and daily fantasy. The brands are made up. The tactics aren't.</p>
+  <ol class="board">
+    <li data-step="game"><div class="thumb"><img src="/img/field.svg" alt=""></div><b class="mono">GAME</b><span>3rd and 7. Football is happening. Nobody is selling anything.</span></li>
+    <li data-step="ad"><div class="thumb ad-thumb"><span>NO-SWEAT BET*</span></div><b class="mono">AD</b><span>An ad cuts in with the next one, and the next one. Skipper squints at it for a few seconds.</span></li>
+    <li data-step="covered"><div class="thumb"><img src="/img/cover.svg" alt=""></div><b class="mono">COVERED</b><span>Cover slides up, sound off. The counter ticks up by one.</span></li>
+    <li data-step="back"><div class="thumb"><img src="/img/field.svg" alt=""></div><b class="mono">GAME</b><span>"Welcome back." The cover lifts about two seconds late, as in real life.</span></li>
+  </ol>
+</section>
+
+<section id="how">
+  <div class="eyebrow">How it works</div>
+  <h2>It watches one frame a second.<br>Which is more than the ads deserve.</h2>
+  <p class="lead">Everything runs on the Pi. Nothing is sent anywhere, mostly because there's nowhere to send it.</p>
+  <div class="three">
+    <div><div class="mono num-s">01</div><h3>Looks</h3><p>A small image model looks at the picture once a second.</p></div>
+    <div><div class="mono num-s">02</div><h3>Decides</h3><p>Game, studio, or ad. It waits a few seconds before believing itself.</p></div>
+    <div><div class="mono num-s">03</div><h3>Covers</h3><p>A still picture goes up, the sound goes off, and both come back when the game does.</p></div>
+  </div>
+</section>
+
+<section>
+  <div class="eyebrow">Measured on 49 recorded broadcasts</div>
+  <h2>Pretty good, for a hobby.</h2>
+  <div class="stats">
+    <div><div class="num">97–98%</div><p>of ad seconds hidden, on games it never trained on.</p></div>
+    <div><div class="num">1–2%</div><p>of game seconds hidden by mistake. Mostly the first few seconds after a break, which is mostly someone saying "welcome back."</p></div>
+  </div>
+</section>
+
+<section id="install">
+  <div class="eyebrow">Install</div>
+  <h2>Three commands and a login.</h2>
+  <p class="lead">On the Pi. Then sign in to YouTube TV once, and point it at a game.</p>
+<pre class="code mono">git clone https://github.com/fivestarspicy/skipper-oss ~/skipper-src
+cd ~/skipper-src
+./install.sh --player</pre>
+  <p class="aside">Have Claude Code? SSH into the Pi, start it, and paste this. It reads the README so you don't have to.</p>
+  <div class="prompt">
+    <div class="prompt-head"><span class="mono">PROMPT FOR CLAUDE CODE</span><button type="button" class="copy" data-copy="#prompt">Copy prompt</button></div>
+<pre id="prompt" class="mono">Set up Skipper on this Raspberry Pi: https://github.com/fivestarspicy/skipper-oss
+1. Check this is 64-bit Raspberry Pi OS with a desktop session (uname -m = aarch64). Tell me the Pi model and RAM.
+2. Clone the repo to ~/skipper-src and run ./install.sh --player --systemd.
+3. The installer lists what's still missing. Get the model files into ~/adswap-box/model/ as the README says, and ask me for a calm cover image for ~/adswap-box/assets/nature.jpg.
+4. Run the tests. Then start Chromium in player mode and tell me when to sign in to YouTube TV.
+5. Do a dry run, then enable the services from pi/systemd/README.md. If my user id isn't 1000, fix the unit files.
+6. If you had to fix or work around anything (a README gap, a different Pi, a new overlay), offer to open a pull request against fivestarspicy/skipper-oss so the next person doesn't hit it.
+Ask before changing anything outside ~/skipper-src, ~/adswap-box and ~/.config/systemd/user.</pre>
+  </div>
+</section>
+
+<section id="pricing">
+  <div class="eyebrow">Pricing</div>
+  <h2>Free, or also free.</h2>
+  <p class="lead">We looked at a lot of pricing pages before landing on this.</p>
+  <div class="price">
+    <div class="pc">
+      <div class="t">Free</div><div class="amt">$0</div><div class="per">forever, per household</div>
+      <ul><li>Hides ads in your living room</li><li>Your kids, your couch, your Pi</li><li>Support: the README</li></ul>
+    </div>
+    <div class="pc hl">
+      <div class="t">Also free <span class="tag mono">MOST POPULAR</span></div><div class="amt">$0</div><div class="per">forever, per anything noncommercial</div>
+      <ul><li>Everything in Free</li><li>Schools, charities, your cousin</li><li>Support: also the README</li></ul>
+    </div>
+  </div>
+</section>
+
+<section id="next">
+  <div class="eyebrow">Work in progress</div>
+  <h2>Or: the break, but useful.</h2>
+  <p class="lead">The cover can be your fantasy matchup, live stats, or whatever you'd actually look at. Put it over the break instead of the lake, or keep a quiet version in the corner during the game. Remix it however you like; if you have Claude Code, just describe what you want. It's half-built: ad-hiding comes first, then this.</p>
+  <div class="wip">
+    <figure>
+      <div class="tv small"><div class="fantasy">
+        <div class="mono f-week">WEEK 14 · YOUR MATCHUP</div>
+        <div class="f-score"><div>You <span class="up">102.6</span></div><div class="f-proj">proj. 104.1</div><div><span class="down">88.4</span> Ben</div></div>
+        <div class="f-rows mono">
+          <div>QB  J. Harlow (DUL)</div><div>18.2</div>
+          <div>RB  T. Okafor (NRT)</div><div>11.7 <span class="dim">· on the field now</span></div>
+          <div>WR  M. Reyes (DUL)</div><div>22.4</div>
+          <div>K   B. Lindqvist</div><div class="dim">0.0</div>
+        </div>
+        <div class="f-foot">Ben is losing. Ben drafted a kicker in the fourth round. Nothing can help Ben. We've tried.</div>
+      </div></div>
+      <figcaption class="mono">Instead of the lake, during the break.</figcaption>
+    </figure>
+    <figure>
+      <div class="tv small"><div class="corner">
+        <img src="/img/field.svg" alt="">
+        <div class="lbl">DURING THE GAME</div>
+        <div class="mini-score mono"><span class="dim">YOU</span> <span class="up">102.6</span> · <span class="down">88.4</span> <span class="dim">BEN</span><br>Okafor on the field · +1.2</div>
+        <div class="bug"><span class="a">DUL 17</span><span class="b">NRT 14</span><span class="q">3RD 4:12</span><span class="d">3 &amp; 7</span></div>
+      </div></div>
+      <figcaption class="mono">Or a quiet corner, while the game is on.</figcaption>
+    </figure>
+  </div>
+</section>
+
+<section id="limits">
+  <div class="eyebrow">Honest limits</div>
+  <h2>Things you should know first.</h2>
+  <p class="lead">It's a working prototype. Here's what that means.</p>
+  <ul class="lim">
+    <li>It works on live games most of the time. Most of the time is the honest number.</li>
+    <li>A cover that runs past nine minutes comes down on its own. Skipper assumes it got something wrong, which is usually right.</li>
+    <li>Basketball is its weakest sport. NBA TV fills breaks with highlights of other games, which, fair.</li>
+    <li>Player mode means the Pi plays YouTube TV itself. The capture-card route isn't ready.</li>
+    <li>Needs YouTube TV, a Raspberry Pi 5, and an afternoon. A Pi 4 with 4 GB probably works. A Pi 3 doesn't; we asked it nicely.</li>
+    <li>Automating a streaming site may break its terms of service. Check yours.</li>
+  </ul>
+  <div class="note"><span class="mono">IN PROGRESS</span>We're still training the model. Every break it misses becomes homework. Basketball is first in line. You'll see the updates in the repo.</div>
+</section>
+
+<section class="about">
+  <p class="big">Skipper is a side project. There is no company, no roadmap deck, and no Series A. There's a Raspberry Pi, a README, and some kids who were learning the odds before the fractions.</p>
+  <p>It gets better when you send what you fixed. Pull requests are welcome: a new overlay, a better model, support for a Pi we haven't tried. <a href="https://github.com/fivestarspicy/skipper-oss/pulls">Open one on GitHub ↗</a></p>
+</section>
+
+<footer>
+  <div><b>Skipper.</b> Skip the ads, not the game.</div>
+  <div><a href="https://github.com/fivestarspicy/skipper-oss/blob/main/LICENSE">PolyForm Noncommercial</a> · <a href="https://github.com/fivestarspicy/skipper-oss">GitHub ↗</a></div>
+</footer>
+
+</div>
+<script src="/demo.js" defer></script>
+</body>
+</html>
