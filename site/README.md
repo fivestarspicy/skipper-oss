@@ -8,7 +8,8 @@ The Skipper launch page. Plain HTML, CSS and a little JS, no build step.
 - `img/field.svg`, `img/cover.svg`: the broadcast and the cover picture, drawn as SVG (no photos, no video)
 - `img/og.png`: the link preview image
 - `fonts/`: Inter and JetBrains Mono, subset to Latin, both under the SIL Open Font License (texts included)
-- `_headers`: cache headers for Cloudflare Pages
+- `.assetsignore`: keeps this README out of the deployed site
+- `_headers`: cache and security headers (CSP, HSTS, no framing); Cloudflare applies it on Pages and on Workers static assets
 
 ## Run it locally
 

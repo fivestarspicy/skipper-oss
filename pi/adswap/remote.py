@@ -1,6 +1,6 @@
 """the phone remote: a small web server on the pi, one page (remote.html) that is the tv remote.
 
-  python -m adswap.remote --port 8080 [--state-dir DIR] [--favorites "KING 5,ESPN,..."] [--token SECRET]
+  python -m adswap.remote --port 8080 [--state-dir DIR] [--favorites "ESPN,FS1,..."] [--token SECRET]
 
 its own process, next to live.py: it talks to chromium's devtools (localhost:9222) for the tv tab and the guide,
 and to live.py only through the shared files in control.py (status.json in, control.json + marks.jsonl out). so it
@@ -56,7 +56,8 @@ TV_HOST = "https://tv.youtube.com/"
 WATCH_URL = "https://tv.youtube.com/watch/"
 SCRATCH_TAG = "#adswap-scratch"
 SCRATCH_URL = "https://tv.youtube.com/live" + SCRATCH_TAG
-DEFAULT_FAVORITES = ("KING 5", "KOMO 4", "KIRO 7", "FOX 13", "ESPN", "ESPN2", "FS1", "NFL Network", "Big Ten Network")
+# national sports channels only: local stations differ per city, add yours with --favorites "KXYZ 5,ESPN,..."
+DEFAULT_FAVORITES = ("ESPN", "ESPN2", "FS1", "NFL Network", "Big Ten Network")
 GUIDE_EVERY_S = 600.0     # background refresh
 GUIDE_MIN_GAP_S = 60.0    # never scrape more often than this, whoever asks
 # channels past the web guide's 128-row cap (measured 2026-11-21): tuned by watch id. ids are stable per channel;
@@ -332,7 +333,7 @@ def _matchup(title):
     return len(words) <= 8 and all(w[0].isupper() or w[0].isdigit() or w in ("&", "-") for w in words)
 
 
-NOT_SPORTS = re.compile(r"\b(news|shop|shopping)\b", re.I)   # "KING 5 News at 5 With ...", "Football Fan Shop"
+NOT_SPORTS = re.compile(r"\b(news|shop|shopping)\b", re.I)   # "Channel 5 News at 5 With ...", "Football Fan Shop"
 
 
 def is_sports(title, sub=""):

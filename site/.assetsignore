@@ -1,0 +1,2 @@
+# files in site/ that should not be served (Workers static assets)
+README.md
