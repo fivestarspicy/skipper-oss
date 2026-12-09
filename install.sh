@@ -28,7 +28,7 @@ fi
 command -v python3 >/dev/null || { echo "python3 not found" >&2; exit 1; }
 
 apt_pkgs=(python3-venv)
-[ "$PLAYER" = 1 ] && apt_pkgs+=(python3-gi gir1.2-gtklayershell-0.1 chromium)
+[ "$PLAYER" = 1 ] && apt_pkgs+=(python3-gi gir1.2-gtklayershell-0.1 chromium wlr-randr wireplumber)
 [ "$CEC" = 1 ] && apt_pkgs+=(v4l-utils mpv)
 if command -v apt-get >/dev/null; then
   echo "== apt: ${apt_pkgs[*]}"
@@ -66,7 +66,7 @@ fi
 
 if [ "$UNITS" = 1 ]; then
   mkdir -p "$HOME/.config/systemd/user"
-  cp "$DEST"/systemd/adswap-{chromium,live,queue}.service "$HOME/.config/systemd/user/"
+  cp "$DEST"/systemd/adswap-{chromium,live,queue,remote}.service "$HOME/.config/systemd/user/"
   systemctl --user daemon-reload || true
   echo "user units copied; enable them as described in $DEST/systemd/README.md"
 fi

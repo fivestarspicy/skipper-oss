@@ -90,6 +90,11 @@ class RespawningCover:
             self.wanted_up = False
         return res
 
+    def relayout(self):
+        fn = getattr(self.cover, "relayout", None)
+        if fn is not None and not self._dead():
+            fn()
+
     def watch(self):
         """call once per tick: a cover that is supposed to be up but whose process died is brought back."""
         if not self.wanted_up:

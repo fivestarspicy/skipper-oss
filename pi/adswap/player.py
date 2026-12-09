@@ -54,6 +54,12 @@ def video_js(body):
       b.clientWidth * b.clientHeight - a.clientWidth * a.clientHeight)[0]; if (!v) return false; {body}; return true; }})()"""
 
 
+def seek(browser, t):
+    """set the biggest <video>'s currentTime (youtube tv ignores js clicks on its own skip buttons; the page holds ~30
+    dead <video>s, hence the biggest). True if there was a video."""
+    return bool(browser.eval(video_js(f"v.currentTime = {float(t):.3f}")))
+
+
 # the "are you still watching" prompt. data, not code: a prompt is a visible container whose text matches
 # one of `prompt_text`; we click a button inside it only if its whole label (lowercased, punctuation
 # squashed) is in `allow`. anything else (no, cancel, settings, ...) is never touched.
@@ -193,6 +199,36 @@ class EndScreenDetector:
         return None
 
 
+# the "stream died" page: overnight youtube tv sometimes swaps the player for a page saying "An error occurred.
+# Please try again later." data, not code, and read-only. the healer (heal.py) only uses a hit to name the problem
+# and to skip play() (there is no video to press play on); it heals on "no advancing video" alone, so a reworded
+# error page still gets healed, just labelled "no_video" / "stalled" instead of "error_page".
+ERROR_RULES = {
+    "text": [r"an error occurred", r"please try again later", r"something went wrong", r"playback error",
+             r"video (is )?unavailable", r"can.t play this"],
+}
+
+# returns the matched snippet of the page's visible text (innerText skips display:none), or null
+_ERROR_JS = r"""((rules) => {
+  const text = ((document.body && document.body.innerText) || '').replace(/\s+/g, ' ');
+  for (const s of rules.text) { const m = text.match(new RegExp(s, 'i')); if (m) return m[0].toLowerCase(); }
+  return null;
+})(%s)"""
+
+
+def error_page(browser, rules=ERROR_RULES):
+    """the matched error text if the tab shows youtube tv's error page (see ERROR_RULES), else None. only reads."""
+    return browser.eval(_ERROR_JS % json.dumps(rules)) or None
+
+
+WATCH_PREFIX = "https://tv.youtube.com/watch"
+
+
+def is_watch_url(url):
+    """a youtube tv player page (as opposed to the guide, home, library, ...)."""
+    return isinstance(url, str) and url.startswith(WATCH_PREFIX)
+
+
 def session_env():
     """the desktop session's environment, so chromium / the overlay can be started from ssh or systemd."""
     uid = os.getuid()
@@ -203,10 +239,16 @@ def session_env():
     return env
 
 
+def sink_mute(on: bool, run=subprocess.run):
+    """mute / unmute the pi's audio output (pipewire default sink). unlike the tab's mute, youtube tv cannot undo
+    it: it hands every new ad an unmuted <video>, which leaked ~1-3 s of ad audio per ad until the watchdog caught it."""
+    run(["wpctl", "set-mute", "@DEFAULT_AUDIO_SINK@", "1" if on else "0"], env=session_env(), timeout=3, check=True)
+
+
 def start_chromium(url=URL, profile="~/.config/adswap-chromium", port=PORT):
     """chromium full screen on the tv, with the devtools port (localhost only). the profile keeps the
     youtube tv login: sign in once by hand in this profile."""
-    args = ["chromium", "--ozone-platform=wayland", "--password-store=basic", "--start-fullscreen",
+    args = ["chromium", "--ozone-platform=wayland", "--password-store=basic", "--start-fullscreen", "--hide-crash-restore-bubble",
             "--autoplay-policy=no-user-gesture-required", f"--remote-debugging-port={port}",
             f"--user-data-dir={os.path.expanduser(profile)}", url]
     return subprocess.Popen(args, env=session_env(), stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
@@ -217,6 +259,20 @@ def run_chromium(**kw):
     proc = start_chromium(**kw)
     signal.signal(signal.SIGTERM, lambda *_: proc.terminate())
     return proc.wait()
+
+
+SCRATCH_MARK = "#adswap-scratch"   # the phone remote's hidden guide tab: never the tv
+
+
+def pick_tab(pages, match="youtube.com"):
+    """the tab that is the tv: a matching page on a watch url if there is one, else the first matching page, else
+    the first page. the remote's scratch tab is never picked (it also matches "youtube.com", and attaching to it
+    after a reconnect would cover and capture a hidden guide page while the tv plays on unwatched)."""
+    pages = [t for t in pages if SCRATCH_MARK not in t.get("url", "")]
+    if not pages:
+        raise ConnectionError("no page tab in chromium")
+    hits = [t for t in pages if match in t.get("url", "")]
+    return next((t for t in hits if is_watch_url(t.get("url"))), (hits or pages)[0])
 
 
 class Browser:
@@ -230,10 +286,7 @@ class Browser:
     def _connect(self):
         import websocket
         tabs = json.load(urllib.request.urlopen(f"http://localhost:{self.port}/json/list", timeout=5))
-        pages = [t for t in tabs if t.get("type") == "page"]
-        if not pages:
-            raise ConnectionError("no page tab in chromium")
-        tab = next((t for t in pages if self.match in t.get("url", "")), pages[0])
+        tab = pick_tab([t for t in tabs if t.get("type") == "page"], self.match)
         self._ws = websocket.create_connection(tab["webSocketDebuggerUrl"], timeout=self.timeout,
                                                suppress_origin=True)
         log.info("devtools: attached to %s", tab.get("url", "?")[:80])
@@ -273,13 +326,90 @@ class Browser:
         if not rect or rect["w"] < 32 or rect["h"] < 32:
             return None
         clip = {"x": rect["x"], "y": rect["y"], "width": rect["w"], "height": rect["h"],
-                "scale": min(1.0, width / rect["w"])}
-        r = self.call("Page.captureScreenshot", format="jpeg", quality=95, clip=clip)
+                "scale": 1.0}
+        r = self.call("Page.captureScreenshot", format="jpeg", quality=int(getattr(self, "capture_quality", 95)), clip=clip, captureBeyondViewport=False)
         img = cv2.imdecode(np.frombuffer(base64.b64decode(r["data"]), np.uint8), cv2.IMREAD_COLOR)
+        if img is not None and img.shape[1] > width:  # scaled here: chromium's own rescale flickered the tv white
+            img = cv2.resize(img, (width, round(img.shape[0] * width / img.shape[1])), interpolation=cv2.INTER_AREA)
+        if img is not None and getattr(self, "peek", None):
+            write_peek(self.peek, img)
         return img
 
+    fade_in_s = 0.0   # live.py --fade-in-s: unmute by ramping the volume up over this many seconds (0 = at once)
+
     def mute(self, on: bool):
-        self.eval(f"document.querySelectorAll('video').forEach(v => v.muted = {'true' if on else 'false'})")
+        if self.fade_in_s and self.fade_in_s > 0:
+            self.eval(mute_js(on, self.fade_in_s))
+        else:
+            self.eval(f"document.querySelectorAll('video').forEach(v => v.muted = {'true' if on else 'false'})")
+
+
+FADE_STEP_S = 0.05
+
+
+def fade_levels(secs, step_s=FADE_STEP_S):
+    """the volume ramp for --fade-in-s, as fractions of the person's own volume, one per step_s: rising, ending at
+    exactly 1.0 (so the last step restores the volume bit for bit). squared: loudness follows volume roughly
+    logarithmically, so a straight line would jump at the start and crawl at the end."""
+    n = max(1, round(float(secs) / step_s))
+    return [round((i / n) ** 2, 4) for i in range(1, n)] + [1.0]
+
+
+# mute / unmute every <video> with the gentle sound return. args: on, levels, step ms.
+#   on (cover up)  at once: a running ramp is stopped and each video gets the volume it had before the ramp back,
+#                  then muted. so the next unmute ramps up to the person's volume again, never to a half-way one.
+#   off (cover down)  each muted video: remember its volume, volume 0, unmute, then step through `levels` (fractions
+#                  of the remembered volume) every step ms; the last step sets it back exactly. videos that were not
+#                  muted are left as they are (no dip when the watchdog unmutes something already audible). a second
+#                  unmute while a ramp runs does not restart it: newly muted videos join it, the rest go on.
+# the ramp runs in the page (setInterval), so it needs one devtools call and goes on even if live.py stops.
+_MUTE_FADE_JS = r"""((on, levels, stepMs) => {
+  const F = window.__adswapFade || (window.__adswapFade = {timer: 0, vids: []});
+  const vids = [...document.querySelectorAll('video')];
+  if (on || !levels.length) {
+    if (F.timer) { clearInterval(F.timer); F.timer = 0; }
+    for (const v of F.vids) if (typeof v.__adswapVol === 'number') { v.volume = v.__adswapVol; delete v.__adswapVol; }
+    F.vids = [];
+    vids.forEach(v => { v.muted = on; });
+    return 0;
+  }
+  for (const v of vids) {
+    if (v.muted && typeof v.__adswapVol !== 'number') { v.__adswapVol = v.volume; v.volume = 0; F.vids.push(v); }
+    v.muted = false;
+  }
+  if (F.timer || !F.vids.length) return F.vids.length;
+  let i = 0;
+  F.timer = setInterval(() => {
+    const k = levels[Math.min(i++, levels.length - 1)], last = i >= levels.length;
+    for (const v of F.vids) if (typeof v.__adswapVol === 'number') {
+      v.volume = last ? v.__adswapVol : Math.min(1, v.__adswapVol * k);
+      if (last) delete v.__adswapVol;
+    }
+    if (last) { clearInterval(F.timer); F.timer = 0; F.vids = []; }
+  }, stepMs);
+  return F.vids.length;
+})(%s, %s, %d)"""
+
+
+def mute_js(on, fade_in_s, step_s=FADE_STEP_S):
+    """the page script for Browser.mute with a fade (see _MUTE_FADE_JS). muting never fades."""
+    levels = [] if on else fade_levels(fade_in_s, step_s)
+    return _MUTE_FADE_JS % ("true" if on else "false", json.dumps(levels), round(step_s * 1000))
+
+
+def write_peek(path, img, quality=70):
+    """opt-in (--peek): the latest frame as a small jpeg, for the cover's train-mode corner and the phone remote.
+    keep it on a tmpfs ($XDG_RUNTIME_DIR): it is rewritten every second. never raises (the detector comes first)."""
+    try:
+        import cv2
+        ok, buf = cv2.imencode(".jpg", img, [cv2.IMWRITE_JPEG_QUALITY, quality])
+        if ok:
+            tmp = f"{path}.tmp"
+            with open(tmp, "wb") as f:
+                f.write(buf.tobytes())
+            os.replace(tmp, path)
+    except Exception as e:
+        log.debug("peek write failed: %s", e)
 
 
 class Backoff:
@@ -439,9 +569,9 @@ def browser_frames(browser: Browser, fps: float, width=640, watchdog=None, on_id
 class Cover:
     """drives cover.py (a separate process holding the overlay) and the tab's mute."""
 
-    def __init__(self, image, browser: Browser | None = None):
-        self.browser = browser
-        self.proc = subprocess.Popen([sys.executable, "-m", "adswap.cover", image], env=session_env(),
+    def __init__(self, image, browser: Browser | None = None, os_mute=False, sink=sink_mute, cover_args=()):
+        self.browser, self.os_mute, self.sink = browser, os_mute, sink
+        self.proc = subprocess.Popen([sys.executable, "-m", "adswap.cover", image, *cover_args], env=session_env(),
                                      stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True)
         line = self.proc.stdout.readline()
         if "ready" not in line:
@@ -465,10 +595,20 @@ class Cover:
                 self.browser.mute(up)
             except Exception as e:  # the overlay is what counts; the watchdog fixes the mute when devtools is back
                 log.warning("mute %s failed: %s", up, e)
+        if getattr(self, "os_mute", False) and (ok or not up):
+            try:
+                self.sink(up)
+            except Exception as e:
+                log.warning("os mute %s failed: %s", up, e)
         return ok, time.monotonic() - t
 
     def to_pi(self):  # same names as cec.py, so live.Actuator can drive either
         return self._set(True)
+
+    def relayout(self):
+        """the screen changed size (display.DisplayGuard): cover.py rebuilds its overlay (SIGHUP)."""
+        if self.proc.poll() is None:
+            self.proc.send_signal(signal.SIGHUP)
 
     def to_tv(self):
         return self._set(False)
