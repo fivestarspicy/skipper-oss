@@ -73,14 +73,14 @@
   }
 
   // ---------- slider ----------
-  let x = 55, auto = !reduce, idleTimer = null, t0 = performance.now();
+  let x = 100, auto = !reduce, idleTimer = null, t0 = performance.now(), split = false, tween = null;
   function setX(v) {
     x = Math.max(0, Math.min(100, v));
     screen.style.setProperty('--x', x + '%');
     handle.setAttribute('aria-valuenow', Math.round(x));
   }
   function takeOver() {
-    auto = false;
+    auto = false; tween = null;
     clearTimeout(idleTimer);
     if (!reduce) idleTimer = setTimeout(() => { auto = true; t0 = performance.now() - phaseFor(x); }, 6000);
   }
@@ -91,7 +91,7 @@
     setX(((e.clientX - r.left) / r.width) * 100);
   }
   let dragging = false;
-  screen.addEventListener('pointerdown', (e) => { dragging = true; screen.setPointerCapture(e.pointerId); takeOver(); fromPointer(e); });
+  screen.addEventListener('pointerdown', (e) => { if (!split) return; dragging = true; screen.setPointerCapture(e.pointerId); takeOver(); fromPointer(e); });
   screen.addEventListener('pointermove', (e) => { if (dragging) { takeOver(); fromPointer(e); } });
   screen.addEventListener('pointerup', () => { dragging = false; });
   screen.addEventListener('pointercancel', () => { dragging = false; });
@@ -100,17 +100,30 @@
     if (d) { e.preventDefault(); takeOver(); setX(x + d); }
   });
   function sweep(now) {
-    if (auto && !document.hidden) setX(50 + 20 * Math.sin((now - t0) * 2 * Math.PI / 9000));
+    if (tween) {
+      const k = Math.min(1, (now - tween.start) / tween.ms), e = k < .5 ? 2 * k * k : 1 - (-2 * k + 2) ** 2 / 2;
+      setX(tween.from + (tween.to - tween.from) * e);
+      if (k === 1) { const done = tween.done; tween = null; if (done) done(); }
+    } else if (split && auto && !document.hidden) setX(50 + 20 * Math.sin((now - t0) * 2 * Math.PI / 9000));
     requestAnimationFrame(sweep);
   }
-  setX(55);
+  setX(100);
+  // slide the line in from the right edge when a break is covered, back out when the game returns
+  function showSplit(on) {
+    split = on;
+    screen.classList.toggle('split', on);
+    if (on) { auto = true; clearTimeout(idleTimer); }
+    tween = { from: x, to: on ? 60 : 100, ms: 900, start: performance.now(),
+      done: on ? () => { t0 = performance.now() - phaseFor(60); } : null };
+  }
 
   // ---------- the break ----------
   if (reduce) {
     // one still frame: an ad on the broadcast, covered on your TV
     adEls[0].classList.add('on');
     ADS[0].lines.forEach((_, i) => addLine(0, i));
-    screen.classList.add('covered');
+    screen.classList.add('covered', 'split');
+    split = true; setX(55);
     setChip('hidden', 'Skipper · ad hidden · muted');
     count.textContent = '23';
     setStep('covered');
@@ -138,27 +151,27 @@
       adEls[i].classList.add('on');
       setStep('ad');
       setChip('thinking', 'Skipper · hmm. AD 0.41');
-      ADS[i].lines.forEach((_, n) => at(n === 0 ? 0 : 900 + n * 1300, () => addLine(i, n)));
+      ADS[i].lines.forEach((_, n) => at(n === 0 ? 0 : 900 + n * 1500, () => addLine(i, n)));
     });
-    at(8600, () => setChip('thinking', 'Skipper · hmm. AD 0.78'));
-    at(10000, () => {                         // the cover goes up
+    at(7800, () => setChip('thinking', 'Skipper · hmm. AD 0.78'));
+    at(8600, () => {                          // the cover goes up
       screen.classList.add('covered');
+      showSplit(true);
       setChip('hidden', 'Skipper · ad hidden · muted');
       skipped += 1; count.textContent = skipped;
       setStep('covered');
     });
-    at(24000, () => {                         // back to the game on the broadcast
+    at(24000, () => {                         // the game is back: so is your TV
       adEls[i].classList.remove('on');
-      screen.classList.add('welcome-on');
-      ticking = setInterval(tick, 1000);
-    });
-    at(26200, () => {                         // the cover lifts, a little late
       screen.classList.remove('covered');
+      showSplit(false);
+      screen.classList.add('welcome-on');
       setChip('', 'Skipper · watching');
       setStep('back');
+      ticking = setInterval(tick, 1000);
     });
-    at(29000, () => screen.classList.remove('welcome-on'));
-    at(31000, () => { adIdx = (adIdx + 1) % ADS.length; loop(); });
+    at(27000, () => screen.classList.remove('welcome-on'));
+    at(30000, () => { adIdx = (adIdx + 1) % ADS.length; loop(); });
   }
   loop();
 })();
