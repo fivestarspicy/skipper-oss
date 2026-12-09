@@ -1,5 +1,5 @@
 [Unit]
-Description=adswap: hide commercials (live.py --player: overlay + mute)
+Description=skipper: hide commercials (live.py --player: overlay + mute, self-healing, 1080p pin, status file)
 After=adswap-chromium.service graphical-session.target
 Wants=adswap-chromium.service
 PartOf=graphical-session.target
@@ -11,10 +11,14 @@ Environment=WAYLAND_DISPLAY=wayland-0
 Environment=XDG_RUNTIME_DIR=/run/user/1000
 Environment=DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/1000/bus
 WorkingDirectory=%h/adswap-box
-ExecStart=%h/adswap-box/.venv/bin/python -m adswap.live --model model/mobilenet_v3_small.onnx --detector model/model.npz --player --cover assets/nature.jpg
-# SIGTERM = live.py takes the overlay down and unmutes before it exits
+# status.json / control.json and the log file live here; the log handler needs the folder before python starts
+ExecStartPre=/bin/mkdir -p %h/.local/state/adswap
+ExecStart=%h/adswap-box/.venv/bin/python -m adswap.live --player --ctx --model model/mobilenet_v3_small.onnx --detector model/model_ctx.npz --enter 0.6 --leave 0.3 --exit-delay 3 --max-cover-s 540 --os-mute --cover assets/nature.jpg --pin-output 1920x1080@60 --heal-s 45 --state-dir %h/.local/state/adswap --log-file %h/.local/state/adswap/live.log --log-max-mb 50 --log-backups 2
+# SIGTERM (systemctl stop) = live.py takes the overlay down, unmutes and exits 0: not restarted.
+# a crash, or a deliberate non-zero exit (3 = cover.py keeps dying, 4 = devtools gone for minutes), restarts it.
+# RestartSec=10 keeps it under systemd's default start limit (5 starts in 10 s), so it never gives up for good.
 Restart=on-failure
-RestartSec=5
+RestartSec=10
 TimeoutStopSec=15
 
 [Install]

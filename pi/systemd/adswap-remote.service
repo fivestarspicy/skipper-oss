@@ -1,0 +1,18 @@
+[Unit]
+Description=skipper: phone remote (web page on :8080: channels, play/pause, adswap on/off, ad / not-ad taps)
+After=adswap-chromium.service graphical-session.target
+Wants=adswap-chromium.service
+PartOf=graphical-session.target
+
+[Service]
+WorkingDirectory=%h/adswap-box
+# guide.json lives next to live.py's status.json / control.json
+ExecStartPre=/bin/mkdir -p %h/.local/state/adswap
+ExecStart=%h/adswap-box/.venv/bin/python -m adswap.remote --port 8080 --state-dir %h/.local/state/adswap
+# always: the remote is the only way to change the channel without ssh, so it comes back even after a clean exit
+Restart=always
+RestartSec=5
+TimeoutStopSec=10
+
+[Install]
+WantedBy=graphical-session.target

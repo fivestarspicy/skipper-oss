@@ -1,6 +1,7 @@
 import configparser
 import json
 import unittest
+from unittest import mock
 from pathlib import Path
 
 import numpy as np
@@ -448,3 +449,36 @@ def test_stuck_paused_video_gets_reloaded():
         events += dog.step({"t": 50.0, "paused": True, "ended": False, "rs": 4, "url": "u"})
         now[0] += 1.0
     assert "resume" in events and any(e.startswith("reload") for e in events)
+
+
+class OsMuteTest(unittest.TestCase):
+    def _cover(self, os_mute):
+        from adswap import player
+        calls = []
+        c = player.Cover.__new__(player.Cover)
+        c.browser, c.os_mute, c.sink = None, os_mute, calls.append
+        c.proc = mock.Mock()
+        c.proc.poll.return_value = None
+        return c, calls
+
+    def test_sink_follows_cover(self):
+        c, calls = self._cover(True)
+        c.to_pi(); c.to_tv()
+        self.assertEqual(calls, [True, False])
+
+    def test_off_by_default(self):
+        c, calls = self._cover(False)
+        c.to_pi(); c.to_tv()
+        self.assertEqual(calls, [])
+
+    def test_unmute_even_if_overlay_died(self):
+        c, calls = self._cover(True)
+        c.proc.poll.return_value = 1
+        c.to_tv()
+        self.assertEqual(calls, [False])
+
+    def test_sink_mute_command(self):
+        from adswap import player
+        run = mock.Mock()
+        player.sink_mute(True, run=run)
+        self.assertEqual(run.call_args[0][0], ["wpctl", "set-mute", "@DEFAULT_AUDIO_SINK@", "1"])

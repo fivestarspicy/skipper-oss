@@ -1,0 +1,10 @@
+[Unit]
+Description=skipper: one health ping to your monitor (only up/down, a fixed status word, version, cpu temp)
+# does nothing until ~/.config/skipper/heartbeat.url exists (install.sh --heartbeat URL)
+ConditionPathExists=%h/.config/skipper/heartbeat.url
+
+[Service]
+Type=oneshot
+WorkingDirectory=%h/adswap-box
+ExecStart=%h/adswap-box/.venv/bin/python -m adswap.heartbeat --state-dir %h/.local/state/adswap
+TimeoutStartSec=30

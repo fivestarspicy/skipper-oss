@@ -44,3 +44,21 @@ notes
 - if you already have a chromium open on `~/.config/adswap-chromium` (by hand), the unit's chromium hands off to it and exits 0, so systemd will not restart it. close the hand-started one first.
 - the unit environment is the same one `player.session_env()` sets (`WAYLAND_DISPLAY=wayland-0`, `XDG_RUNTIME_DIR=/run/user/1000`, `DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/1000/bus`); on a different user or uid, edit the three `Environment=` lines and `%h` paths.
 - `run_queue.sh` still writes its per-game logs in `~/collect/`; the journal only has its own status lines.
+
+## hardened defaults (player mode)
+
+`adswap-live.service` now runs with the fixes from the maintainer's own box turned on:
+
+| flag | what it fixes |
+| --- | --- |
+| `--heal-s 45` | youtube tv sometimes swaps the stream for an error page overnight; without this the box sits there until someone restarts it. the healer presses play, reloads, then goes back to the last channel that was playing, backing off up to one try per 5 min. devtools gone for minutes = exit 4, systemd restarts it |
+| `--os-mute` | mutes the pi's audio output (pipewire, `wpctl`) while covered. youtube tv gives each new ad an unmuted video, so the tab mute alone leaked 1-3 s blips of ad sound |
+| `--pin-output 1920x1080@60` | the tv re-sending its EDID can flip the pi to 4k mid-game: frames drop, youtube tv lowers the quality and the cover fills a quarter of the screen. every 5 s this puts the output back (needs `wlr-randr`), refits chromium and rebuilds the cover. use your tv's mode if it is not 1080p60 |
+| `--max-cover-s 540` | the cover never stays up more than 9 min in one go |
+| `--state-dir`, `--log-file` | `~/.local/state/adswap/status.json` (health, about once a second) and a size-capped log that survives a reboot |
+
+frames are captured at full size and scaled in python (chromium's own rescale made the tv flicker), and live.py never attaches to the phone remote's hidden guide tab.
+
+## optional: phone remote
+
+`adswap-remote.service` serves a remote control page on `http://<pi>:8080/` on the home network (channels, play/pause, skipper on/off, "that's not an ad"). copy it with the others and `systemctl --user enable --now adswap-remote.service` if you want it.
