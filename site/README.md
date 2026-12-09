@@ -32,4 +32,4 @@ Or from a terminal, without connecting the repo:
 npx wrangler pages deploy site --project-name skipper
 ```
 
-Once it has a domain, change the `og:image` meta tag in `index.html` to the full URL (`https://<domain>/img/og.png`); some link previews ignore relative image paths.
+The page's link-preview tags (`og:image`, `og:url`, canonical) point at https://skipper.ad. Change them in `index.html` if the domain changes.
