@@ -4,7 +4,7 @@ Skipper is a Raspberry Pi box that watches live sports, detects commercial break
 
 Detection runs entirely on the Pi, once per second: a small image model (MobileNetV3-Small, ONNX) turns each frame into features, a tiny classifier labels it GAME / STUDIO / AD, and a duration-aware filter smooths those labels over time so a single odd frame doesn't flip the screen.
 
-> **Status: working prototype, not a finished product.** The detector is well tested offline, and it works on live broadcasts most of the time. There is a known audio-leak bug (below).
+> **Status: working prototype, not a finished product.** The detector is well tested offline, and the player route has been used for live games every weekend since November 2026 on the maintainer's Pi 5.
 
 ## How well it works
 
@@ -14,7 +14,7 @@ Measured offline on 49 recorded broadcasts (NFL, college football, NBA, WNBA, ML
 - basketball is the weakest sport, and NBA TV is the hardest network (it fills breaks with highlights of other games);
 - first real-time run on a Pi 5 (3.2 h game replay): 95.5% of ad seconds covered, 2.1% of game covered, the same as the offline replay of the same frames.
 
-**Known issue:** in player mode, YouTube TV gives each new ad an unmuted video element. The watchdog re-mutes within about 2 s, so short bursts of ad audio get through during covered breaks.
+**Fixed:** in player mode, YouTube TV gives each new ad an unmuted video element, which used to leak 1-3 s of ad sound. The systemd unit now also mutes the Pi's audio output while covered (`--os-mute`). It also heals a stream that died overnight, pins the TV output to 1080p, and caps a cover at 9 minutes: see [pi/systemd/README.md](pi/systemd/README.md).
 
 ## Two ways to run it
 
@@ -23,7 +23,8 @@ Measured offline on 49 recorded broadcasts (NFL, college football, NBA, WNBA, ML
 
 ## Hardware
 
-- Raspberry Pi 5 (4 GB+), 64-bit Raspberry Pi OS / Debian 13, desktop session (Wayland/labwc) for player mode
+- Raspberry Pi 5 (4 GB+) recommended; a Pi 4 with 4 GB is the untested minimum. A Pi 3 is not supported: with 1 GB of RAM it cannot run Chromium, YouTube TV and the detector together (the Pi 5 already drops a frame per screen grab)
+- 64-bit Raspberry Pi OS / Debian 13, desktop session (Wayland/labwc, PipeWire) for player mode
 - A TV on HDMI; for the CEC route, a CEC-capable TV and a working HDMI capture card
 
 ## Install
@@ -37,7 +38,7 @@ cd ~/skipper-src
 ./install.sh --player        # also installs what player mode needs (GTK layer-shell, websocket client)
 ```
 
-Then make the ONNX feature extractor (see [Model files](#model-files)), add a cover image at `~/adswap-box/assets/nature.jpg`, sign in to YouTube TV once in the Pi's Chromium (pi/README.md, "pi as player"), and follow [pi/README.md](pi/README.md) to run it (a dry run on a recording first, then live). [pi/systemd/README.md](pi/systemd/README.md) explains how to run it unattended.
+Then make the ONNX feature extractor (see [Model files](#model-files)), add a cover image at `~/adswap-box/assets/nature.jpg`, sign in to YouTube TV once in the Pi's Chromium (pi/README.md, "pi as player"), and follow [pi/README.md](pi/README.md) to run it (a dry run on a recording first, then live). [pi/systemd/README.md](pi/systemd/README.md) explains how to run it unattended. Looking after a friend's box (a health ping that never says what's on, optional remote access, `--harden`): [docs/friends-boxes.md](docs/friends-boxes.md).
 
 ## Model files
 

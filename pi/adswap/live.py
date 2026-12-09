@@ -22,6 +22,18 @@ opt-in game-centroid detector (methods/r5_pi_ctx.py, mobilenet only, no second e
   python3 -m adswap.live --model model/mobilenet_v3_small.onnx --detector model/model_ctx.npz --ctx
 without --ctx nothing changes (a ctx npz given to the plain loader is refused).
 
+opt-in dvr ad skipping (--player only): skip maps from tools/skipmap.py in a folder, <watch_id>.json each. when the tab
+plays a recording that has a map, its ad breaks are seeked over (adswap/skip.py); the detector keeps running as the
+fallback. without --skip-maps nothing changes:
+  python3 -m adswap.live --player ... --skip-maps ~/.local/state/adswap/skipmaps
+
+opt-in live survivor (any show a clip "show head" was fit on, adswap/showhead.py): --show-head head.npz (tools/skipmap.py
+fit) + --clip-model clip_vitb32.onnx. while the tab plays a show whose title matches --show-titles (or control.json
+"mode" is "show", set from the phone), clip + the head score each frame, a causal median + hysteresis decides, and that
+verdict covers / mutes instead of the sports detector (which keeps running). a skip map still wins. with --show-head,
+--clip-model feeds the show head only (no clip fusion for the sports detector). without --show-head nothing changes:
+  python3 -m adswap.live --player ... --show-head model/head_e4.npz --clip-model model/clip_vitb32.onnx
+
 cv2 / onnxruntime are imported lazily so the logic and its tests run without them.
 """
 import argparse
@@ -37,6 +49,7 @@ import numpy as np
 from adswap import cec
 from adswap.detector import CLASSES, CtxDetector, Detector, FusedDetector
 from adswap.guards import CoverFatal, RateLimiter, RespawningCover, StaleFeedGuard, setup_logging
+from adswap.heal import EXIT_DEVTOOLS, DevtoolsGone
 from adswap.state import BREAK, GAME, Config, Signals, StateMachine
 
 log = logging.getLogger("adswap.live")
@@ -111,7 +124,7 @@ class Actuator:
         """call once per tick. returns (state, ok, secs) if it sent a command, else None."""
         if state == self.tv_shows:
             return None
-        if self._failed_at is not None and now - self._failed_at < self.retry_s:
+        if self._failed_at is not None and 0 <= now - self._failed_at < self.retry_s:  # a clock mix-up never blocks a retry
             return None
         ok, dt = self._cmd[state]()
         self._failed_at = None if ok else now
@@ -351,6 +364,7 @@ class Tick:
     hide: bool          # detector verdict
     state: str          # state machine output
     changed: bool
+    feat: np.ndarray | None = None   # the vector the detector scored; only kept with --save-label-features
 
 
 class Pipeline:
@@ -365,6 +379,7 @@ class Pipeline:
         self.max_cover_s, self.cooldown_s = max_cover_s, cooldown_s
         self._break_since: float | None = None
         self._lockout_until = -1.0
+        self.keep_feat = False   # --save-label-features: hand each tick's vector on (Tick.feat)
 
     @property
     def state(self) -> str:
@@ -399,15 +414,18 @@ class Pipeline:
             state = self.sm.update(to_signals(r.hide), tt)
             if self.max_cover_s:
                 state = self._cap(state, tt)
-            out.append(Tick(tt, r.probs, r.p_ad, r.hide, state, state != before))
+            out.append(Tick(tt, r.probs, r.p_ad, r.hide, state, state != before,
+                            mean_feat if self.keep_feat else None))
         return out
 
 
 def run(frames, extract, pipeline, actuator, dry_run, stale=None, on_tick=None, hold_s=5.0, log_tick_s=0.0,
-        err_log_s=30.0):
+        err_log_s=30.0, steer=None, on_result=None):
     """the live loop. stale: a StaleFeedGuard (opt-in); on_tick(t): per-frame hook (cover respawn watch);
     hold_s: after this many seconds of failing ticks the cover is dropped; log_tick_s: >0 = per-tick lines at most
-    that often (state changes always logged); default 0 = one line per tick as before."""
+    that often (state changes always logged); default 0 = one line per tick as before. steer(tick) -> the state to
+    show (opt-in, steer.Steering: control.json + healer); only good ticks ask it, the cover-down paths never do.
+    on_result(tick): opt-in, called with each Tick after the actuator (the --record recorder)."""
     t_first = t_last = None
     hid = 0.0
     switches = 0
@@ -461,9 +479,11 @@ def run(frames, extract, pipeline, actuator, dry_run, stale=None, on_tick=None, 
                     if dry_run:
                         log.info("DRY RUN: would %s", "to_pi() (show nature)" if k.state == BREAK else "to_tv() (back to game)")
                 if not dry_run:
-                    res = actuator.apply(k.state, k.t)
+                    res = actuator.apply(steer(k) if steer is not None else k.state, k.t)
                     if res:
                         log_cec(*res)
+                if on_result is not None:
+                    on_result(k)
             if err_since is not None:
                 log.info("ticks are working again after %d failures", err_n)
             err_since, err_n, fell_back = None, 0, False
@@ -499,6 +519,74 @@ def load_detector(path, clip_model=None, ctx=False):
     return FusedDetector.load(path) if clip_model else CtxDetector.load(path) if ctx else Detector.load(path)
 
 
+def _then(first, second):
+    """on_idle chain: first(t, since) as before, then second(t, since)."""
+    def run(t, since):
+        if first is not None:
+            first(t, since)
+        second(t, since)
+    return run
+
+
+def make_hooks(a, pipe, actuator, cover=None, browser=None):
+    """--heal-s / --state-dir (steer.Hooks). both off: a no-op that hands everything back unchanged."""
+    from adswap.steer import Hooks
+    return Hooks(getattr(a, "heal_s", 0.0), getattr(a, "state_dir", None), pipe, actuator, cover=cover, browser=browser)
+
+
+def make_skip(folder, browser, actuator, pipe, hooks, clock=time.monotonic, show=None):
+    """--skip-maps: the skip.SkipPlayback hook, wired into what --state-dir / --heal-s already set up. returns
+    (skipper, wrap_idle, run_kwargs): wrap_idle(on_idle) runs the skipper after the existing on_idle chain;
+    run_kwargs replaces hooks.run_kwargs() (a steer that keeps the cover up while a skip lands)."""
+    from adswap import skip
+    st = hooks.steering
+    skipper = skip.SkipPlayback(
+        skip.SkipDecider(skip.MapStore(folder, clock=clock)), browser, actuator, clock=clock,
+        show=None if st is not None else (lambda: GAME if skipper.mapped() else pipe.state),       # steering takes it down itself after the pin
+        allowed=None if st is None else (lambda: (st.refresh() or {}).get("enabled") is not False),
+        cover_ok=None if st is None else st.would_cover)
+    if st is not None:
+        st.pin, st.mapped = skipper.holding, skipper.mapped
+        kw = hooks.run_kwargs()
+    else:
+        kw = {"steer": lambda k: BREAK if skipper.holding() else GAME if skipper.mapped() else
+              (show.decide(k.state) if show is not None else k.state)}
+    prev = hooks.extra_status   # --show-head may have added its own fields first
+    hooks.extra_status = lambda: {**(prev() if prev is not None else {}), "skipmap": skipper.status()}
+
+    def wrap_idle(first):
+        def on_idle(t, since):
+            if first is not None:
+                first(t, since)
+            skipper.idle(t, since)
+        return on_idle
+    log.info("skip maps: on, from %s", skipper.decider.maps.dir)
+    return skipper, wrap_idle, kw
+
+
+def make_show(a, hooks, browser=None):
+    """--show-head: the showhead.ShowMode, wired into steering (or not: then the caller makes run()'s steer from
+    show.decide) and status.json. the caller adds show.idle to on_idle and wraps the extractor with show.extract."""
+    from adswap import showhead
+    det = showhead.ShowDetector(a.show_median, a.show_enter, a.show_leave)
+    st = hooks.steering
+    jump_s = getattr(a, "show_jump_s", 0) or 0
+    jumper = (showhead.Jumper(showhead.browser_seek_by(browser), jump_s, getattr(a, "show_jump_back_s", None))
+              if jump_s > 0 and browser is not None else None)
+    show = showhead.ShowMode(showhead.ClipEncoder(a.clip_model, getattr(a, "show_threads", None) or a.threads), showhead.load_head(a.show_head), det,
+                             a.show_titles, browser=browser, control=st.refresh if st is not None else None,
+                             jumper=jumper, skip_sports=bool(getattr(a, "show_skip_sports", False)))
+    if jumper is not None:
+        log.info("show head: jumping through breaks, +%gs at a time, back %gs on landing", jump_s, jumper.back_s)
+    if st is not None:
+        st.show = show.decide
+    prev = hooks.extra_status
+    hooks.extra_status = lambda: {**(prev() if prev is not None else {}), **show.status()}
+    log.info("show head: on, %s + %s, titles /%s/, median %d enter %g leave %g", a.show_head, a.clip_model,
+             a.show_titles, det.median, det.enter, det.leave)
+    return show
+
+
 class _Fmt(logging.Formatter):
     def formatTime(self, record, datefmt=None):
         return datetime.fromtimestamp(record.created).isoformat(timespec="milliseconds")
@@ -525,6 +613,27 @@ def main(argv=None):
     ap.add_argument("--player", action="store_true",
                     help="pi as player: read the youtube tv tab over chromium's devtools port, hide with an overlay + mute (no cec)")
     ap.add_argument("--cover", default="assets/nature.jpg", help="--player: the image shown during breaks")
+    ap.add_argument("--pin-output", metavar="WxH[@HZ]",
+                    help="--player, opt-in: keep the tv output at this mode (e.g. 1920x1080@60). checks every "
+                         "--pin-output-every s; when the tv has flipped the pi to another mode (4k after an EDID "
+                         "change) it sets it back, refits chromium's window and rebuilds the cover. see adswap/display.py")
+    ap.add_argument("--pin-output-name", metavar="NAME", help="with --pin-output: the wlr-randr output (default: the first "
+                    "enabled HDMI one)")
+    ap.add_argument("--pin-output-every", type=float, default=5.0, help="with --pin-output: seconds between checks")
+    ap.add_argument("--cover-ticker", metavar="TXT",
+                    help="with --fancy-cover: show this file's lines top-left on the cover while it is < 3 min old")
+    ap.add_argument("--fancy-cover", action="store_true",
+                    help="--player, opt-in: fade the cover in/out, --cover may be a folder of images (one per break), "
+                         "a break clock, and in train mode (remote) a small live peek of the tv in a corner")
+    ap.add_argument("--peek", metavar="JPG",
+                    help="--player, opt-in: write the latest frame here each second for the train-mode peek "
+                         "(cover + phone remote). use a tmpfs, e.g. $XDG_RUNTIME_DIR/adswap-peek.jpg")
+    ap.add_argument("--os-mute", action="store_true",
+                    help="--player, opt-in: also mute the pi's audio output (wpctl) while covered; the tab mute alone leaks "
+                         "~1-3 s at the start of many ads. unmuted at startup and on exit")
+    ap.add_argument("--fade-in-s", type=float, default=0.0,
+                    help="--player, opt-in (default 0 = unmute at once): when the cover comes down, ramp the tab's volume "
+                         "from 0 back to the person's own level over this many seconds (e.g. 1.0). muting stays instant")
     ap.add_argument("--cover-timeout", type=float, default=60.0,
                     help="--player: take the cover down if no frame arrives for this many seconds")
     ap.add_argument("--frozen", type=float, default=20.0,
@@ -553,7 +662,48 @@ def main(argv=None):
     ap.add_argument("--selftest", action="store_true",
                     help="pre-flight: load models, check capture / cec-ctl / devtools, write+read the cover state once, "
                          "print a pass/fail table and exit (stop adswap-live first)")
+    ap.add_argument("--heal-s", type=float, default=0.0,
+                    help="--player, opt-in (default 0 = off): if the tab is on a watch page and no video has advanced for this "
+                         "many seconds (error page, stuck, paused but not by the user), cover down + sound on, then play / "
+                         "reload / re-navigate with backoff, forever; devtools gone for minutes = exit 4. see adswap/heal.py")
+    ap.add_argument("--state-dir", help="opt-in: write status.json about once a second and obey control.json (the phone "
+                                        "remote) in this folder. omitted = neither")
     ap.add_argument("--start-chromium", action="store_true", help="--player: launch chromium on tv.youtube.com first")
+    ap.add_argument("--record", metavar="DIR", help="--player, opt-in: also save every scored frame + each tick's decision "
+                                                    "under DIR (adswap/recorder.py; refused inside a git work tree). omitted = nothing saved")
+    ap.add_argument("--skip-maps", metavar="DIR",
+                    help="--player, opt-in: skip maps (<watch_id>.json from tools/skipmap.py) in DIR; a dvr recording with a "
+                         "map gets its ad breaks seeked over (the detector stays on as the fallback). omitted = no seeking")
+    ap.add_argument("--save-label-features", action="store_true",
+                    help="opt-in, needs --state-dir: keep the detector's feature vectors from the --label-window-s seconds "
+                         "before each phone-remote ad / not-ad tap in <state-dir>/label_features/ (numbers only, no "
+                         "frames) for tools/refit.py. omitted = nothing kept")
+    ap.add_argument("--label-window-s", type=float, default=5.0,
+                    help="--save-label-features: seconds of ticks before a tap that get its label")
+    ap.add_argument("--show-head", metavar="NPZ",
+                    help="opt-in, needs --clip-model: a clip show head (tools/skipmap.py fit, e.g. survivor's head_e4.npz). "
+                         "shows matching --show-titles (or control.json mode=show) are covered by its verdict instead of "
+                         "the sports detector's. omitted = nothing changes")
+    ap.add_argument("--show-titles", default=r"\bsurvivor\b",
+                    help="--show-head: regex (case-insensitive) on the playing title that switches to the show head")
+    ap.add_argument("--show-median", type=int, default=5, help="--show-head: causal running median over this many frames")
+    ap.add_argument("--show-enter", type=float, default=0.8, help="--show-head: cover when the smoothed P(ad) >= this")
+    ap.add_argument("--show-skip-sports", action="store_true",
+                    help="--show-head, opt-in: in show mode skip the sports model (its verdict is unused there; saves cpu)")
+    ap.add_argument("--show-threads", type=int, help="--show-head: onnxruntime threads for clip (default --threads)")
+    ap.add_argument("--capture-quality", type=int, default=95,
+                    help="--player: jpeg quality of the per-second screen grab (lower = cheaper for chromium)")
+    ap.add_argument("--show-jump-s", type=float, default=0.0,
+                    help="--show-head, opt-in (0 = off): watching on a delay, once the show head covers a break "
+                         "jump ahead this many seconds at a time until the show is back (then back --show-jump-back-s)")
+    ap.add_argument("--show-jump-back-s", type=float, default=None,
+                    help="--show-jump-s: on landing in the show, seek back this far before the last jump's target "
+                         "(plus what played while checking). default = --show-jump-s: back to the last ad spot, "
+                         "the rest of the break plays covered, nothing of the show is skipped")
+    ap.add_argument("--show-leave", type=float, default=0.5, help="--show-head: uncover when the smoothed P(ad) < this")
+    ap.add_argument("--record-max-gb", type=float, default=20.0, help="--record: stop saving frames once DIR holds this many GB")
+    ap.add_argument("--record-min-free-gb", type=float, default=10.0,
+                    help="--record: stop saving frames when the disk has less than this many GB free (ticks go on)")
     a = ap.parse_args(argv)
 
     setup_logging(_Fmt("%(asctime)s %(levelname)s %(message)s"), a.log_rate_s, a.log_file,
@@ -562,9 +712,13 @@ def main(argv=None):
         from adswap import selftest
         sys.exit(selftest.selftest(a))
 
-    if a.ctx and a.clip_model:
+    show_head = getattr(a, "show_head", None)
+    if show_head and not a.clip_model:
+        sys.exit("--show-head needs --clip-model (the clip onnx it scores frames with)")
+    fuse_clip = None if show_head else a.clip_model   # with --show-head, clip feeds the show head only
+    if a.ctx and fuse_clip:
         sys.exit("--ctx is mobilenet-only, drop --clip-model")
-    det = load_detector(a.detector, a.clip_model, a.ctx)
+    det = load_detector(a.detector, fuse_clip, a.ctx)
     if a.enter is not None or a.leave is not None:
         det.enter = a.enter if a.enter is not None else det.enter
         det.leave = a.leave if a.leave is not None else det.leave
@@ -572,7 +726,7 @@ def main(argv=None):
             sys.exit("--leave must be below --enter")
     crop = tuple(int(v) for v in a.crop.split(",")) if a.crop else None
     extract = Extractor(a.model, a.threads, crop)
-    if a.clip_model:
+    if fuse_clip:
         extract = FusedExtractor(extract, a.clip_model, a.threads)
         log.info("clip fusion on: %s, fuse_w=%g", a.clip_model, det.fuse_w)
     if a.ctx:
@@ -583,6 +737,9 @@ def main(argv=None):
              det.enter, det.leave, det.d_max, a.fps, a.enter_delay, a.exit_delay, "DRY RUN" if a.dry_run else "LIVE")
     signal.signal(signal.SIGTERM, lambda *_: (_ for _ in ()).throw(KeyboardInterrupt()))  # systemd stop: clean up below
     cover, on_tick, code = None, None, 0
+    rec = None   # --record (player route)
+    skip_kw = None   # --skip-maps (player route): run()'s steer
+    show = None      # --show-head
     actuator = Actuator()
     if a.dry_run:
         frames = video_frames(a.dry_run, a.fps)
@@ -592,31 +749,95 @@ def main(argv=None):
             player.start_chromium()
             time.sleep(10)
         browser = player.Browser()
-        cover = RespawningCover(lambda: player.Cover(a.cover, browser), max_fails=a.cover_respawn_max)
+        if (getattr(a, "capture_quality", 95) or 95) != 95:   # tests pass fake browsers: only touch it when set
+            browser.capture_quality = a.capture_quality
+        if getattr(a, "peek", None):
+            browser.peek = a.peek
+        if (getattr(a, "fade_in_s", 0) or 0) > 0:   # opt-in: gentle sound return (player.mute_js)
+            browser.fade_in_s = a.fade_in_s
+            log.info("sound fades back in over %g s when the cover comes down", a.fade_in_s)
+        if getattr(a, "os_mute", False):
+            player.sink_mute(False)  # a killed run may have left the output muted
+        extra = {"os_mute": True} if getattr(a, "os_mute", False) else {}
+        if getattr(a, "fancy_cover", False):   # opt-in: fades, an image folder, train-mode peek (cover.py --fx)
+            extra["cover_args"] = ["--fx"] + (["--peek", a.peek] if getattr(a, "peek", None) else []) + \
+                (["--state-dir", a.state_dir] if getattr(a, "state_dir", None) else []) + \
+                (["--ticker", a.cover_ticker] if getattr(a, "cover_ticker", None) else [])
+        cover = RespawningCover(lambda: player.Cover(a.cover, browser, **extra), max_fails=a.cover_respawn_max)
         on_tick = lambda t: cover.watch()  # noqa: E731
         actuator = Actuator(cover.to_pi, cover.to_tv)
         dog = player.Watchdog(browser, frozen_s=a.frozen, muted=lambda: actuator.tv_shows == BREAK)
         guard = CoverGuard(actuator, a.cover_timeout)
-        frames = player.browser_frames(browser, a.fps, watchdog=dog, on_idle=guard.idle)
+        hooks = make_hooks(a, pipe, actuator, cover, browser)
+        on_idle = hooks.on_idle(guard.idle)
+        if show_head:
+            show = make_show(a, hooks, browser)
+        if getattr(a, "skip_maps", None):
+            skipper, wrap_idle, skip_kw = make_skip(a.skip_maps, browser, actuator, pipe, hooks,
+                                                    **({"show": show} if show is not None else {}))
+            on_idle = wrap_idle(on_idle)
+            if show is not None:
+                show.mapped = skipper.mapped
+        if show is not None:
+            on_idle = _then(on_idle, show.idle)
+        if getattr(a, "pin_output", None):   # opt-in: the tv flipping the pi to 4k (adswap/display.py)
+            from adswap.display import DisplayGuard
+            dguard = DisplayGuard(a.pin_output, output=a.pin_output_name, browser=browser, cover=cover,
+                                  every=a.pin_output_every, env=player.session_env())
+            dguard.idle()   # at startup too, not only after the first frame
+            on_idle = _then(on_idle, dguard.idle)
+            log.info("display: pinning the tv output to %s", a.pin_output)
+        frames = player.browser_frames(browser, a.fps, watchdog=hooks.watchdog(dog), on_idle=on_idle)
+        if getattr(a, "record", None):   # same frames the detector scores, never a second capture
+            from adswap import recorder
+            rec = recorder.from_args(a, url=lambda: browser.eval("location.href"), shown=lambda: actuator.tv_shows)
+            frames = rec.wrap(frames) if rec else frames
+            if rec and skip_kw is not None:
+                skipper.on_event = rec.event
     else:
         w, hh = (int(x) for x in a.res.lower().split("x"))
         if not a.no_startup_to_tv:
             actuator.reset_tv()
         frames = camera_frames(a.source, a.fps, w, hh)
+    if getattr(a, "skip_maps", None) and (not a.player or a.dry_run):
+        log.warning("--skip-maps only works with --player; ignored")
+    if not a.player or a.dry_run:
+        hooks = make_hooks(a, pipe, actuator)
+        if show_head:   # no tab, no title: show mode only via control.json mode=show (needs --state-dir)
+            show = make_show(a, hooks)
+        on_tick = hooks.on_tick(on_tick)
+    if show is not None:
+        extract = show.extract(extract)
+    labels = None
+    if getattr(a, "save_label_features", False):   # opt-in: vectors behind the remote's taps (adswap/labelcap.py)
+        from adswap import labelcap
+        labels = labelcap.from_args(a, pipe)
+    run_kw = skip_kw if skip_kw is not None else hooks.run_kwargs()
+    if show is not None and "steer" not in run_kw:
+        run_kw = {"steer": lambda k: show.decide(k.state)}
+    results = [f for f in (rec.on_tick if rec else None, labels.on_tick if labels else None) if f is not None]
     try:
         stale = StaleFeedGuard(a.stale_feed_s) if a.stale_feed_s > 0 else None
         run(frames, extract, pipe, actuator, bool(a.dry_run), stale=stale, on_tick=on_tick, hold_s=a.tick_fail_hold_s,
-            log_tick_s=a.log_tick_s)
+            log_tick_s=a.log_tick_s, **({"on_result": results[0] if len(results) == 1 else
+                                         (lambda k: [f(k) for f in results])} if results else {}),
+            **run_kw)
     except KeyboardInterrupt:
         log.info("stopped")
     except CoverFatal as e:
         log.error("giving up: %s; the sound is restored below and the process exits 3 (systemd restarts it)", e)
         code = 3
+    except DevtoolsGone as e:
+        log.error("giving up: %s; the sound is restored below and the process exits %d (systemd restarts it)", e,
+                  EXIT_DEVTOOLS)
+        code = EXIT_DEVTOOLS
     finally:
         if cover is not None:
             cover.close()
         elif not a.dry_run:
             actuator.release()  # cec route: never leave the tv on the nature image (live-readiness #2)
+        if labels is not None:   # after the tv is given back: this may wait a few seconds for its thread
+            labels.close()
     if code:
         sys.exit(code)
 
