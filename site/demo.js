@@ -1,0 +1,174 @@
+// the hero demo: a scripted ad break, compared with a draggable divider.
+// left of the line is what the network sends; right of it is what Skipper puts on your TV.
+(function () {
+  const screen = document.querySelector('.screen');
+  if (!screen) return;
+  const adsBox = screen.querySelector('.ads');
+  const chip = screen.querySelector('.chip');
+  const chipText = screen.querySelector('.chip-text');
+  const count = screen.querySelector('.count');
+  const clock = screen.querySelector('.clock');
+  const handle = screen.querySelector('.handle');
+  const steps = document.querySelectorAll('.board li');
+  const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+  const GAMBLER = ' Gambling problem? Call 1-800-GAMBLER.';
+  const ADS = [
+    {
+      cls: 'ad-palace',
+      brand: 'Parlay<br>Palace',
+      lines: ["Bet on the game you're watching.", 'Then on the next one.', 'And the next one.', 'and the next one', 'and the next one', 'and the next', 'and the', 'and'],
+      sticker: 'NO-SWEAT BET*',
+      chips: ['14-LEG PARLAY <b>+48000</b>', "KICKER'S MOOD <b>+210</b>"],
+      fine: '*There is sweat. Bonus bets are not money. Neither, eventually, is yours. 21+.' + GAMBLER,
+    },
+    {
+      cls: 'ad-predicto',
+      brand: 'predicto<i>.</i>',
+      lines: ["It's not betting. It's trading.", 'Trade on the next play.', 'Then the next one.', 'then the next one', 'then the next one', 'then the next', 'then the', 'then'],
+      sticker: 'Not gambling.*',
+      chips: ['COIN TOSS: HEADS <b>YES 51¢</b>', 'KICKER CRIES <b>YES 34¢</b>', 'REF SEES IT <s>NO 71¢</s>'],
+      fine: '*Says our lawyer. Event contracts are regulated financial products, which sounds much better than what they are. 21+.' + GAMBLER,
+    },
+    {
+      cls: 'ad-lineup',
+      brand: 'Lineup<br>Lock',
+      lines: ['Draft a team tonight.', 'Lose it by Thursday.', 'Then draft the next one.', 'and the next one', 'and the next one', 'and the next', 'and the', 'and'],
+      sticker: '100% DEPOSIT MATCH*',
+      chips: ['$2M PRIZE POOL <b>(not you)</b>', 'ENTRY <b>$20</b>', 'MAX ENTRIES <b>150</b>'],
+      fine: '*Matched in site credit: money that only works here. Like casino chips, but in your pocket. 21+.' + GAMBLER,
+    },
+  ];
+
+  // build the three ads once
+  const adEls = ADS.map((a) => {
+    const el = document.createElement('div');
+    el.className = 'ad ' + a.cls;
+    el.innerHTML =
+      '<div class="brand">' + a.brand + '</div>' +
+      '<div class="lines"></div>' +
+      '<div class="sticker">' + a.sticker + '</div>' +
+      '<div class="chips">' + a.chips.map((c) => '<div>' + c + '</div>').join('') + '</div>' +
+      '<div class="fine">' + a.fine + '</div>';
+    adsBox.appendChild(el);
+    return el;
+  });
+
+  function addLine(adIdx, i) {
+    const box = adEls[adIdx].querySelector('.lines');
+    const s = document.createElement('span');
+    s.textContent = ADS[adIdx].lines[i];
+    s.style.fontSize = (1.35 * Math.pow(0.86, i)).toFixed(3) + 'em';
+    s.style.opacity = Math.max(0.22, 1 - i * 0.11).toFixed(2);
+    box.appendChild(s);
+  }
+  function clearLines(adIdx) { adEls[adIdx].querySelector('.lines').innerHTML = ''; }
+
+  function setChip(state, text) {
+    chip.className = 'chip' + (state ? ' ' + state : '');
+    chipText.textContent = text;
+  }
+  function setStep(name) {
+    steps.forEach((li) => li.classList.toggle('active', li.dataset.step === name));
+  }
+
+  // ---------- slider ----------
+  let x = 55, auto = !reduce, idleTimer = null, t0 = performance.now();
+  function setX(v) {
+    x = Math.max(0, Math.min(100, v));
+    screen.style.setProperty('--x', x + '%');
+    handle.setAttribute('aria-valuenow', Math.round(x));
+  }
+  function takeOver() {
+    auto = false;
+    clearTimeout(idleTimer);
+    if (!reduce) idleTimer = setTimeout(() => { auto = true; t0 = performance.now() - phaseFor(x); }, 6000);
+  }
+  // resume the sweep from wherever the user left the line
+  function phaseFor(v) { return Math.asin(Math.max(-1, Math.min(1, (v - 50) / 20))) / (2 * Math.PI / 9000); }
+  function fromPointer(e) {
+    const r = screen.getBoundingClientRect();
+    setX(((e.clientX - r.left) / r.width) * 100);
+  }
+  let dragging = false;
+  screen.addEventListener('pointerdown', (e) => { dragging = true; screen.setPointerCapture(e.pointerId); takeOver(); fromPointer(e); });
+  screen.addEventListener('pointermove', (e) => { if (dragging) { takeOver(); fromPointer(e); } });
+  screen.addEventListener('pointerup', () => { dragging = false; });
+  screen.addEventListener('pointercancel', () => { dragging = false; });
+  handle.addEventListener('keydown', (e) => {
+    const d = e.key === 'ArrowLeft' ? -5 : e.key === 'ArrowRight' ? 5 : 0;
+    if (d) { e.preventDefault(); takeOver(); setX(x + d); }
+  });
+  function sweep(now) {
+    if (auto && !document.hidden) setX(50 + 20 * Math.sin((now - t0) * 2 * Math.PI / 9000));
+    requestAnimationFrame(sweep);
+  }
+  setX(55);
+
+  // ---------- the break ----------
+  if (reduce) {
+    // one still frame: an ad on the broadcast, covered on your TV
+    adEls[0].classList.add('on');
+    ADS[0].lines.forEach((_, i) => addLine(0, i));
+    screen.classList.add('covered');
+    setChip('hidden', 'Skipper · ad hidden · muted');
+    count.textContent = '23';
+    setStep('covered');
+    return;
+  }
+  requestAnimationFrame(sweep);
+
+  let skipped = 22, secs = 4 * 60 + 12, adIdx = 0, timers = [];
+  function at(ms, fn) { timers.push(setTimeout(fn, ms)); }
+  function tick() {
+    secs = secs > 20 ? secs - 1 : 4 * 60 + 12;
+    clock.textContent = Math.floor(secs / 60) + ':' + String(secs % 60).padStart(2, '0');
+  }
+  let ticking = setInterval(tick, 1000);
+
+  function loop() {
+    timers = [];
+    const i = adIdx;
+    clearLines(i);
+    setChip('', 'Skipper · watching');
+    setStep('game');
+
+    at(7000, () => {                          // hard cut to the ad
+      clearInterval(ticking);
+      adEls[i].classList.add('on');
+      setStep('ad');
+      setChip('thinking', 'Skipper · hmm. AD 0.41');
+      ADS[i].lines.forEach((_, n) => at(n === 0 ? 0 : 900 + n * 1300, () => addLine(i, n)));
+    });
+    at(8600, () => setChip('thinking', 'Skipper · hmm. AD 0.78'));
+    at(10000, () => {                         // the cover goes up
+      screen.classList.add('covered');
+      setChip('hidden', 'Skipper · ad hidden · muted');
+      skipped += 1; count.textContent = skipped;
+      setStep('covered');
+    });
+    at(24000, () => {                         // back to the game on the broadcast
+      adEls[i].classList.remove('on');
+      screen.classList.add('welcome-on');
+      ticking = setInterval(tick, 1000);
+    });
+    at(26200, () => {                         // the cover lifts, a little late
+      screen.classList.remove('covered');
+      setChip('', 'Skipper · watching');
+      setStep('back');
+    });
+    at(29000, () => screen.classList.remove('welcome-on'));
+    at(31000, () => { adIdx = (adIdx + 1) % ADS.length; loop(); });
+  }
+  loop();
+})();
+
+// copy buttons
+document.querySelectorAll('[data-copy]').forEach((b) => {
+  b.addEventListener('click', async () => {
+    const text = document.querySelector(b.dataset.copy).textContent;
+    try { await navigator.clipboard.writeText(text); b.textContent = 'Copied'; }
+    catch (e) { b.textContent = 'Select and copy'; }
+    setTimeout(() => { b.textContent = 'Copy prompt'; }, 1800);
+  });
+});
