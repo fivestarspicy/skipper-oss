@@ -1,19 +1,20 @@
 #!/usr/bin/env bash
 # install the skipper runtime on a raspberry pi (64-bit raspberry pi os / debian, python 3.11+).
 # copies pi/ to ~/adswap-box (or $ADSWAP_HOME), makes a venv there and installs the python deps.
-# usage: ./install.sh [--player] [--cec] [--systemd] [--harden] [--heartbeat URL] [--remote-access KEY]
+# usage: ./install.sh [--player] [--cec] [--systemd] [--harden] [--heartbeat URL] [--remote-access [KEYFILE]]
 #   --player   also install what "pi as player" needs (gtk layer-shell overlay, websocket client)
 #   --cec      also install cec-ctl / v4l2 tools and add you to the video group (capture card + cec route)
 #   --systemd  copy the player-mode user units to ~/.config/systemd/user (does not enable them)
 #   --harden   keep logs across reboots (200 MB cap), reboot by itself if the pi hangs, start units without a login
 #   --heartbeat URL       send a health ping every minute to URL (only up/down + a status word, never what's on)
-#   --remote-access KEY   join the tailnet of whoever gave you KEY (tailscale), so they can ssh in to help
+#   --remote-access [KEYFILE]  join the tailnet of whoever gave you a tailscale auth key, so they can ssh in to help.
+#                     asks for the key (not shown), or reads it from KEYFILE. never put the key itself on the line.
 # safe to re-run: model files are refreshed from the repo; assets/*.jpg and .venv in the target are kept.
 set -euo pipefail
 
 SRC="$(cd "$(dirname "$0")" && pwd)"
 DEST="${ADSWAP_HOME:-$HOME/adswap-box}"
-PLAYER=0; CEC=0; UNITS=0; HARDEN=0; HEARTBEAT=""; TSKEY=""
+PLAYER=0; CEC=0; UNITS=0; HARDEN=0; HEARTBEAT=""; TSREMOTE=0; TSKEYFILE=""; TSKEY=""
 while [ $# -gt 0 ]; do
   case "$1" in
     --player) PLAYER=1 ;;
@@ -22,13 +23,33 @@ while [ $# -gt 0 ]; do
     --harden) HARDEN=1 ;;
     --heartbeat) HEARTBEAT="${2:-}"; shift
       case "$HEARTBEAT" in http://*|https://*) ;; *) echo "--heartbeat needs the push url (http:// or https://)" >&2; exit 2 ;; esac ;;
-    --remote-access) TSKEY="${2:-}"; shift
-      case "$TSKEY" in tskey-*) ;; *) echo "--remote-access needs the tailscale auth key (tskey-...)" >&2; exit 2 ;; esac ;;
-    -h|--help) sed -n '2,11p' "$0"; exit 0 ;;
+    --remote-access) TSREMOTE=1
+      if [ -n "${2:-}" ] && [ "${2#-}" = "$2" ]; then
+        case "$2" in
+          tskey-*) echo "don't put the tailscale key on the command line: it would stay in your shell history and the sudo log." >&2
+                   echo "use --remote-access on its own (you'll be asked for it), or save it to a file and pass the file." >&2; exit 2 ;;
+        esac
+        TSKEYFILE="$2"; shift
+      fi ;;
+    -h|--help) sed -n '2,12p' "$0"; exit 0 ;;
     *) echo "unknown option: $1" >&2; exit 2 ;;
   esac
   shift
 done
+
+# read the tailscale key now, before the long install, so a typo fails fast. it stays in memory only.
+if [ "$TSREMOTE" = 1 ]; then
+  if [ -n "$TSKEYFILE" ]; then
+    [ -r "$TSKEYFILE" ] || { echo "cannot read $TSKEYFILE" >&2; exit 2; }
+    TSKEY="$(head -n1 "$TSKEYFILE" | tr -d '[:space:]')"
+  elif { exec 3</dev/tty; } 2>/dev/null; then
+    read -rsp "tailscale auth key from whoever looks after your box (tskey-..., not shown): " TSKEY <&3 || true; echo
+    exec 3<&-
+  else
+    echo "--remote-access needs a terminal to ask for the key, or a key file: --remote-access FILE" >&2; exit 2
+  fi
+  case "$TSKEY" in tskey-*) ;; *) echo "that doesn't look like a tailscale auth key (tskey-...)" >&2; exit 2 ;; esac
+fi
 
 arch="$(uname -m)"
 if [ "$arch" != "aarch64" ] && [ "$arch" != "x86_64" ]; then
@@ -103,11 +124,20 @@ if [ -n "$HEARTBEAT" ]; then
   "$DEST/.venv/bin/python" -m adswap.heartbeat --dry-run | sed 's|/api/push/[^?]*|/api/push/<hidden>|' || true
 fi
 
-if [ -n "$TSKEY" ]; then
+if [ "$TSREMOTE" = 1 ]; then
   echo "== remote access (tailscale)"
-  command -v tailscale >/dev/null || curl -fsSL https://tailscale.com/install.sh | sh
+  if ! command -v tailscale >/dev/null; then
+    echo "installing tailscale with its official script (https://tailscale.com/install.sh, runs as root)"
+    curl -fsSL https://tailscale.com/install.sh | sh
+  fi
+  # the key goes to tailscale through a private temp file, never on a command line (ps, sudo log, history)
+  keyfile="$(mktemp)"; chmod 600 "$keyfile"
+  trap 'rm -f "$keyfile"' EXIT
+  printf '%s' "$TSKEY" > "$keyfile"; TSKEY=""
   # --ssh: the tailnet owner can open a shell here to fix things, nobody else can. undo: sudo tailscale logout
-  sudo tailscale up --auth-key="$TSKEY" --ssh --hostname="skipper-$(hostname -s)"
+  sudo tailscale up --auth-key="file:$keyfile" --ssh --hostname="skipper-$(hostname -s)"
+  rm -f "$keyfile"
+  if [ -n "$TSKEYFILE" ]; then echo "connected: you can delete $TSKEYFILE now"; fi
   echo "connected as $(tailscale status --self --json 2>/dev/null | python3 -c 'import json,sys; print(json.load(sys.stdin)["Self"]["DNSName"])' 2>/dev/null || echo '?')"
 fi
 

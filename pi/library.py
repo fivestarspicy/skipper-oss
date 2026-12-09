@@ -1,4 +1,4 @@
-"""list youtube tv recordings for a library tile (e.g. "NBA", "Seattle Seahawks"), in a tab that is NOT playing.
+"""list youtube tv recordings for a library tile (e.g. "NBA", "NFL"), in a tab that is NOT playing.
 
 usage: python library.py "<tile name>"      -> lines: watch_url | title | network/when | duration
 opens (or reuses) a second tab on tv.youtube.com/library, clicks the tile, and reads the RECENT list.

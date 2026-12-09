@@ -61,4 +61,4 @@ frames are captured at full size and scaled in python (chromium's own rescale ma
 
 ## optional: phone remote
 
-`adswap-remote.service` serves a remote control page on `http://<pi>:8080/` on the home network (channels, play/pause, skipper on/off, "that's not an ad"). copy it with the others and `systemctl --user enable --now adswap-remote.service` if you want it.
+`adswap-remote.service` serves a remote control page on `http://<pi>:8080/` on the home network (channels, play/pause, skipper on/off, "that's not an ad"). copy it with the others and `systemctl --user enable --now adswap-remote.service` if you want it. only devices on the home network (private / loopback addresses) can use it; on a shared network add `--token SOME-LONG-RANDOM-STRING` to its `ExecStart` and open `http://<pi>:8080/?token=...` once on each phone. the channel list starts with national sports channels: add your local stations with `--favorites "ESPN,FS1,<your local CBS>,..."` (names as the youtube tv guide spells them).

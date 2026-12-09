@@ -46,14 +46,21 @@ your friends do not need a tailscale account or app. the box joins **your** tail
      { "src": ["tag:skipper"], "dst": ["tag:kuma"], "ip": ["tcp:3001"] }
    ],
    "ssh": [
-     { "action": "accept", "src": ["autogroup:admin"], "dst": ["tag:skipper"], "users": ["autogroup:nonroot", "root"] }
+     { "action": "accept", "src": ["autogroup:admin"], "dst": ["tag:skipper"], "users": ["autogroup:nonroot"] }
    ]
    ```
-2. settings → keys → generate auth key: **reusable**, **pre-approved**, tag `tag:skipper`. it is only used at
-   install time (90 days at most); tagged devices do not expire after that. revoke it in the admin when you are done.
+   ssh is as their normal user, not root: enough to fix skipper (it runs as user units). if a fix needs root, ask
+   them to run the `sudo` line, or add `"root"` to `users` knowing it gives you the whole box.
+2. per friend: settings → keys → generate auth key: **one-off** (not reusable), **pre-approved**, tag `tag:skipper`,
+   shortest expiry that works (a day is plenty). it is only used at install time; tagged devices do not expire after
+   that. send it over a private message, not a group chat, and revoke it once their box shows up. a reusable key
+   that leaks lets anyone add devices to your tailnet until it expires.
 
-**their side:** add `--remote-access tskey-...` to the install line. the box shows up as `skipper-<hostname>`;
-`ssh <user>@skipper-<hostname>` from your machine. to leave: `sudo tailscale logout` on the box.
+**their side:** add `--remote-access` to the install line. the installer asks for the key and doesn't show it
+(or pass a file that holds it: `--remote-access ~/tskey.txt`, then delete the file). it never goes on the command
+line, so it doesn't end up in shell history or the sudo log. tailscale is installed with its official script
+(`https://tailscale.com/install.sh`, runs as root) if it isn't there yet. the box shows up as
+`skipper-<hostname>`; `ssh <user>@skipper-<hostname>` from your machine. to leave: `sudo tailscale logout` on the box.
 
 ## 3. hardening (`--harden`)
 
@@ -63,5 +70,12 @@ your friends do not need a tailscale account or app. the box joins **your** tail
 
 ## privacy
 
-with remote access you can open a shell on their box, so you could see what is on if you went looking: tell them.
-the ping itself never carries it.
+with remote access you can open a shell on their box as the user that runs skipper. that user owns the chromium
+profile (`~/.config/adswap-chromium`) where they are signed in to youtube tv, and the browser's devtools port, so
+you could see what is on and act as their google account in that browser if you went looking. tell them that
+plainly. if it matters to them, they can sign in to youtube tv with a google account that isn't their main one.
+the ping itself never carries any of it.
+
+the phone remote (`adswap-remote.service`) has no password: anyone on the same home network can change the channel.
+on a shared network (dorm, office, guest wifi) start it with `--token SOME-LONG-RANDOM-STRING` and open the page
+once as `http://<pi>:8080/?token=...` on each phone.
