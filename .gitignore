@@ -4,6 +4,7 @@ __pycache__/
 .venv/
 # model files live in pi/model/ and are committed; ignore stray local exports elsewhere
 /model/
-# cover image: add your own
+# cover image: add your own (a default one ships)
 pi/assets/*.jpg
+!pi/assets/default-cover.jpg
 pi/assets/*.png
