@@ -38,7 +38,7 @@ cd ~/skipper-src
 ./install.sh --player        # also installs what player mode needs (GTK layer-shell, websocket client)
 ```
 
-Then add a cover image at `~/adswap-box/assets/nature.jpg`, and follow [pi/README.md](pi/README.md) to run it (a dry run on a recording first, then live). [pi/systemd/README.md](pi/systemd/README.md) explains how to run it unattended.
+Then add a cover image at `~/adswap-box/assets/nature.jpg`, and follow [pi/README.md](pi/README.md) to run it (a dry run on a recording first, then live). [pi/systemd/README.md](pi/systemd/README.md) explains how to run it unattended. Looking after a friend's box (a health ping that never says what's on, optional remote access, `--harden`): [docs/friends-boxes.md](docs/friends-boxes.md).
 
 ## Model files
 
