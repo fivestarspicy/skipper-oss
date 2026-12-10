@@ -1,10 +1,14 @@
 #!/usr/bin/env bash
 # install the skipper runtime on a raspberry pi (64-bit raspberry pi os / debian, python 3.11+).
 # copies pi/ to ~/adswap-box (or $ADSWAP_HOME), makes a venv there and installs the python deps.
-# usage: ./install.sh [--player] [--cec] [--systemd] [--harden] [--heartbeat URL] [--remote-access [KEYFILE]]
+# usage: ./install.sh [--player] [--cec] [--systemd] [--no-auto-update] [--harden] [--heartbeat URL] [--remote-access [KEYFILE]]
 #   --player   also install what "pi as player" needs (gtk layer-shell overlay, websocket client)
 #   --cec      also install cec-ctl / v4l2 tools and add you to the video group (capture card + cec route)
-#   --systemd  copy the player-mode user units to ~/.config/systemd/user (does not enable them)
+#   --systemd  copy the player-mode user units to ~/.config/systemd/user (does not enable them), and turn on
+#              nightly automatic updates from the latest github release (adswap-update.timer, see docs/updates.md)
+#   --no-auto-update  with --systemd: don't turn on automatic updates
+#   --update   what the auto-updater runs from a new release: no apt/sudo/prompts, copy the runtime, pip install,
+#              refresh the user units already installed. not for first installs.
 #   --harden   keep logs across reboots (200 MB cap), reboot by itself if the pi hangs, start units without a login
 #   --heartbeat URL       send a health ping every minute to URL (only up/down + a status word, never what's on)
 #   --remote-access [KEYFILE]  join the tailnet of whoever gave you a tailscale auth key, so they can ssh in to help.
@@ -16,7 +20,7 @@ set -euo pipefail
 
 SRC="$(cd "$(dirname "$0")" && pwd)"
 DEST="${ADSWAP_HOME:-$HOME/adswap-box}"
-PLAYER=0; CEC=0; UNITS=0; HARDEN=0; HEARTBEAT=""; TSREMOTE=0; TSKEYFILE=""; TSKEY=""
+PLAYER=0; CEC=0; UNITS=0; HARDEN=0; AUTOUPDATE=1; UPDATE=0; HEARTBEAT=""; TSREMOTE=0; TSKEYFILE=""; TSKEY=""
 while [ $# -gt 0 ]; do
   case "$1" in
     --player) PLAYER=1 ;;
@@ -33,11 +37,20 @@ while [ $# -gt 0 ]; do
         esac
         TSKEYFILE="$2"; shift
       fi ;;
-    -h|--help) sed -n '2,14p' "$0"; exit 0 ;;
+    --no-auto-update) AUTOUPDATE=0 ;;
+    --update) UPDATE=1 ;;
+    -h|--help) sed -n '2,20p' "$0"; exit 0 ;;
     *) echo "unknown option: $1" >&2; exit 2 ;;
   esac
   shift
 done
+
+if [ "$UPDATE" = 1 ] && { [ "$PLAYER$CEC$UNITS$HARDEN$TSREMOTE" != 00000 ] || [ -n "$HEARTBEAT" ]; }; then
+  echo "--update takes no other options (it keeps whatever the first install set up)" >&2; exit 2
+fi
+if [ "$UPDATE" = 1 ] && [ ! -x "$DEST/.venv/bin/python" ]; then
+  echo "--update: nothing installed at $DEST yet; run ./install.sh first" >&2; exit 2
+fi
 
 # read the tailscale key now, before the long install, so a typo fails fast. it stays in memory only.
 if [ "$TSREMOTE" = 1 ]; then
@@ -62,7 +75,9 @@ command -v python3 >/dev/null || { echo "python3 not found" >&2; exit 1; }
 apt_pkgs=(python3-venv)
 [ "$PLAYER" = 1 ] && apt_pkgs+=(python3-gi gir1.2-gtklayershell-0.1 chromium wlr-randr wireplumber)
 [ "$CEC" = 1 ] && apt_pkgs+=(v4l-utils mpv)
-if command -v apt-get >/dev/null; then
+if [ "$UPDATE" = 1 ]; then
+  :   # unattended: no sudo. a release that needs a new apt package says so in its notes
+elif command -v apt-get >/dev/null; then
   echo "== apt: ${apt_pkgs[*]}"
   sudo apt-get install -y "${apt_pkgs[@]}"
 else
@@ -74,8 +89,13 @@ mkdir -p "$DEST/model" "$DEST/assets"
 # pi/ contents become the box layout the systemd units expect (adswap/, scripts/, systemd/, run_queue.sh ...)
 (cd "$SRC/pi" && tar --exclude='__pycache__' --exclude='assets/*.jpg' -cf - .) | (cd "$DEST" && tar -xf -)
 cp "$SRC/requirements.txt" "$DEST/"
-# the version the health ping reports (a commit id, nothing else)
-(git -C "$SRC" describe --tags --always --dirty 2>/dev/null || echo unknown) > "$DEST/VERSION"
+# the installed version (the health ping reports it, the updater compares it): a release tarball carries a VERSION
+# file; a git checkout uses git describe (v1.2.3, or v1.2.3-4-gabc1234 past a tag, -dirty with local edits)
+if [ -f "$SRC/VERSION" ]; then
+  head -n1 "$SRC/VERSION" > "$DEST/VERSION"
+else
+  (git -C "$SRC" describe --tags --always --dirty 2>/dev/null || echo unknown) > "$DEST/VERSION"
+fi
 
 if [ ! -x "$DEST/.venv/bin/python" ]; then
   echo "== creating venv"
@@ -99,7 +119,9 @@ fi
 # MobileNetV3-Small weights (BSD-3) by tools/export_onnx.py, which checks onnx and torch agree. torch only lives in a
 # throwaway venv under the target (not /tmp, which is a small ram disk on raspberry pi os) and is deleted after.
 ONNX="$DEST/model/mobilenet_v3_small.onnx"
-if [ ! -f "$ONNX" ] && [ "${SKIPPER_SKIP_ONNX:-0}" != 1 ]; then
+if [ ! -f "$ONNX" ] && [ "$UPDATE" = 1 ]; then
+  echo "note: $ONNX is missing; run ./install.sh by hand to build it" >&2
+elif [ ! -f "$ONNX" ] && [ "${SKIPPER_SKIP_ONNX:-0}" != 1 ]; then
   echo "== building $ONNX (one time: downloads about 1 GB of torch, takes a few minutes)"
   build="$DEST/.onnx-build"
   rm -rf "$build"; python3 -m venv "$build/venv"
@@ -124,14 +146,33 @@ if [ "$CEC" = 1 ]; then
   echo "added $USER to the video group: log out and back in for it to take effect"
 fi
 
+# the units point at the desktop session's runtime dir, which is /run/user/<your uid>
+fix_uid() { uid="$(id -u)"; [ "$uid" = 1000 ] || sed -i "s|/run/user/1000|/run/user/$uid|g" "$@"; }
+
 if [ "$UNITS" = 1 ]; then
   mkdir -p "$HOME/.config/systemd/user"
   cp "$DEST"/systemd/adswap-{chromium,live,queue,remote}.service "$HOME/.config/systemd/user/"
-  # the units point at the desktop session's runtime dir, which is /run/user/<your uid>
-  uid="$(id -u)"
-  [ "$uid" = 1000 ] || sed -i "s|/run/user/1000|/run/user/$uid|g" "$HOME"/.config/systemd/user/adswap-{chromium,live,queue,remote}.service
+  fix_uid "$HOME"/.config/systemd/user/adswap-{chromium,live,queue,remote}.service
   systemctl --user daemon-reload || true
   echo "user units copied; enable them as described in $DEST/systemd/README.md"
+  if [ "$AUTOUPDATE" = 1 ]; then
+    cp "$DEST"/systemd/adswap-update.{service,timer} "$HOME/.config/systemd/user/"
+    systemctl --user daemon-reload || true
+    if systemctl --user enable --now adswap-update.timer; then
+      echo "automatic updates on: checks for a new release nightly around 4 am (turn off: touch ~/.config/skipper/no-auto-update)"
+    else
+      echo "could not enable automatic updates: run 'systemctl --user enable --now adswap-update.timer' from the desktop" >&2
+    fi
+  fi
+fi
+
+if [ "$UPDATE" = 1 ] && [ -d "$HOME/.config/systemd/user" ]; then
+  # refresh the units this box already has (a release may change their flags). units it doesn't have stay off.
+  for u in "$HOME"/.config/systemd/user/adswap-*.service "$HOME"/.config/systemd/user/adswap-*.timer; do
+    [ -f "$u" ] && [ -f "$DEST/systemd/$(basename "$u")" ] || continue
+    cp "$DEST/systemd/$(basename "$u")" "$u"; fix_uid "$u"
+  done
+  systemctl --user daemon-reload || true
 fi
 
 if [ "$HARDEN" = 1 ]; then

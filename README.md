@@ -29,15 +29,19 @@ Measured offline on 49 recorded broadcasts (NFL, college football, NBA, WNBA, ML
 
 ## Install
 
-On the Pi:
+On the Pi, from the latest release:
 
 ```
-git clone https://github.com/fivestarspicy/skipper-oss ~/skipper-src
-cd ~/skipper-src
+mkdir -p ~/skipper-src && cd ~/skipper-src
+curl -fsSL https://github.com/fivestarspicy/skipper-oss/releases/latest/download/skipper.tar.gz | tar -xz --strip-components=1
 ./install.sh --player --systemd
 ```
 
+(or `git clone https://github.com/fivestarspicy/skipper-oss ~/skipper-src` to follow `main`.)
+
 The installer copies the runtime to `~/adswap-box`, makes a venv there, builds the ONNX feature extractor once (it downloads torch into a throwaway folder, so the first run takes a few minutes; see [Model files](#model-files)), puts a default cover picture at `~/adswap-box/assets/nature.jpg` (replace it with your own if you like), and with `--systemd` copies the service units. `--player` adds what player mode needs (GTK layer-shell, Chromium, websocket client). Leave out both flags for a detector-only install.
+
+With `--systemd` the box also **updates itself**: every night around 4 am it installs the newest release if there is one, checks the download's SHA-256, and goes back to the version it had if the new one doesn't start. Add `--no-auto-update` to leave it off. How it works, how to ship a release (`./release.sh`) and how to stop or roll back an update: [docs/updates.md](docs/updates.md).
 
 Then sign in to YouTube TV once in the Pi's Chromium (pi/README.md, "pi as player"), and follow [pi/README.md](pi/README.md) to run it (a dry run on a recording first, then live). [pi/systemd/README.md](pi/systemd/README.md) explains how to run it unattended. Looking after a friend's box (a health ping that never says what's on, optional remote access, `--harden`): [docs/friends-boxes.md](docs/friends-boxes.md).
 
