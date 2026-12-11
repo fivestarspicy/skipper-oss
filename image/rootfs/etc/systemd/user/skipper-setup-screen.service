@@ -1,0 +1,10 @@
+[Unit]
+Description=Skipper: first-time setup screen on the TV
+After=graphical-session.target
+
+[Service]
+# fallbacks for a unit started before the session exported its environment (session-start imports the real one)
+Environment=WAYLAND_DISPLAY=wayland-0
+ExecStart=/usr/local/lib/skipper-setup/setup-screen
+Restart=on-failure
+RestartSec=3

@@ -1,0 +1,13 @@
+[Unit]
+Description=Skipper: give this box its own password, SSH host keys and name (first boot only)
+After=local-fs.target systemd-remount-fs.service
+Before=ssh.service sshd.service NetworkManager.service avahi-daemon.service display-manager.service skipper-setup.service
+ConditionPathExists=!/var/lib/skipper/firstboot.done
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/local/lib/skipper-setup/firstboot
+
+[Install]
+WantedBy=multi-user.target

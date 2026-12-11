@@ -1,5 +1,6 @@
 # a pushed vX.Y.Z tag (./release.sh makes one) -> run the tests -> build the tarball -> publish a github release.
-# boxes with automatic updates pick it up the next night. nothing else ships.
+# boxes with automatic updates pick it up the next night. then the sd card image (image/build.sh) is built from that
+# same tarball and added to the release: skipper-rpi.img.xz + .sha256. if the image fails, the update still ships.
 name: release
 on:
   push:
@@ -30,3 +31,37 @@ jobs:
         run: |
           gh release create "$GITHUB_REF_NAME" dist/skipper-"$GITHUB_REF_NAME".tar.gz dist/skipper.tar.gz dist/SHA256SUMS \
             --title "Skipper $GITHUB_REF_NAME" --generate-notes --verify-tag
+
+  image:
+    needs: release
+    # native arm64: the raspberry pi os root runs directly, no emulation (free for public repos)
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: setup page tests
+        run: |
+          python -m pip install -q pytest qrcode websocket-client
+          python -m pytest -q image/tests
+      - name: tools
+        run: sudo apt-get update -q && sudo apt-get install -y -q parted fdisk e2fsprogs xz-utils
+      - name: the release tarball (what the boxes install)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download "$GITHUB_REF_NAME" -p "skipper-$GITHUB_REF_NAME.tar.gz" -p SHA256SUMS -D dist
+          (cd dist && sha256sum -c --ignore-missing SHA256SUMS)
+      - name: build
+        run: |
+          df -h / /mnt || true
+          # work wherever there's more room (the base image unpacks to ~6 GB, plus the build)
+          work="$PWD/.work"
+          if [ -d /mnt ] && [ "$(df --output=avail /mnt | tail -1)" -gt "$(df --output=avail . | tail -1)" ]; then work=/mnt/skipper-work; fi
+          sudo WORK="$work" image/build.sh "dist/skipper-$GITHUB_REF_NAME.tar.gz" out
+      - name: attach to the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release upload "$GITHUB_REF_NAME" out/skipper-rpi.img.xz out/skipper-rpi.img.xz.sha256 --clobber
