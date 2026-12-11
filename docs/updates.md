@@ -18,6 +18,9 @@ file) and publishes a github release with three files:
 | `skipper.tar.gz` | the same bytes under a fixed name, so `releases/latest/download/skipper.tar.gz` (the site and README install line) is always the newest |
 | `SHA256SUMS` | hashes of both |
 
+no terminal handy? on github.com: releases → draft a new release → choose a tag → type the next version
+(`v0.1.1`) → "create new tag on publish" → publish. the same workflow then tests, builds and attaches the three files.
+
 if the tests fail on github, nothing is published; delete the tag (`git push --delete origin vX.Y.Z && git tag -d vX.Y.Z`),
 fix, and run `./release.sh` again.
 
