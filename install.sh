@@ -7,6 +7,8 @@
 #   --systemd  copy the player-mode user units to ~/.config/systemd/user (does not enable them), and turn on
 #              nightly automatic updates from the latest github release (adswap-update.timer, see docs/updates.md)
 #   --no-auto-update  with --systemd: don't turn on automatic updates
+#   --github-token [FILE]  while the repo is private: save a read-only github token for the updater. asks for it
+#                     (not shown), or reads it from FILE. never put the token itself on the line.
 #   --update   what the auto-updater runs from a new release: no apt/sudo/prompts, copy the runtime, pip install,
 #              refresh the user units already installed. not for first installs.
 #   --harden   keep logs across reboots (200 MB cap), reboot by itself if the pi hangs, start units without a login
@@ -20,7 +22,7 @@ set -euo pipefail
 
 SRC="$(cd "$(dirname "$0")" && pwd)"
 DEST="${ADSWAP_HOME:-$HOME/adswap-box}"
-PLAYER=0; CEC=0; UNITS=0; HARDEN=0; AUTOUPDATE=1; UPDATE=0; HEARTBEAT=""; TSREMOTE=0; TSKEYFILE=""; TSKEY=""
+PLAYER=0; CEC=0; UNITS=0; HARDEN=0; AUTOUPDATE=1; UPDATE=0; HEARTBEAT=""; TSREMOTE=0; TSKEYFILE=""; TSKEY=""; GHTOK=0; GHTOKFILE=""; GHTOKEN=""
 while [ $# -gt 0 ]; do
   case "$1" in
     --player) PLAYER=1 ;;
@@ -38,18 +40,44 @@ while [ $# -gt 0 ]; do
         TSKEYFILE="$2"; shift
       fi ;;
     --no-auto-update) AUTOUPDATE=0 ;;
+    --github-token) GHTOK=1
+      if [ -n "${2:-}" ] && [ "${2#-}" = "$2" ]; then
+        case "$2" in
+          github_pat_*|ghp_*) echo "don't put the github token on the command line: it would stay in your shell history." >&2
+                              echo "use --github-token on its own (you'll be asked for it), or save it to a file and pass the file." >&2; exit 2 ;;
+        esac
+        GHTOKFILE="$2"; shift
+      fi ;;
     --update) UPDATE=1 ;;
-    -h|--help) sed -n '2,20p' "$0"; exit 0 ;;
+    -h|--help) sed -n '2,22p' "$0"; exit 0 ;;
     *) echo "unknown option: $1" >&2; exit 2 ;;
   esac
   shift
 done
 
-if [ "$UPDATE" = 1 ] && { [ "$PLAYER$CEC$UNITS$HARDEN$TSREMOTE" != 00000 ] || [ -n "$HEARTBEAT" ]; }; then
+if [ "$UPDATE" = 1 ] && { [ "$PLAYER$CEC$UNITS$HARDEN$TSREMOTE$GHTOK" != 000000 ] || [ -n "$HEARTBEAT" ]; }; then
   echo "--update takes no other options (it keeps whatever the first install set up)" >&2; exit 2
 fi
 if [ "$UPDATE" = 1 ] && [ ! -x "$DEST/.venv/bin/python" ]; then
   echo "--update: nothing installed at $DEST yet; run ./install.sh first" >&2; exit 2
+fi
+
+# the github token (private repo), read before the long install like the tailscale key; written to a 600 file below
+if [ "$GHTOK" = 1 ]; then
+  if [ -n "$GHTOKFILE" ]; then
+    [ -r "$GHTOKFILE" ] || { echo "cannot read $GHTOKFILE" >&2; exit 2; }
+    GHTOKEN="$(head -n1 "$GHTOKFILE" | tr -d '[:space:]')"
+  elif { exec 3</dev/tty; } 2>/dev/null; then
+    read -rsp "read-only github token for updates (github_pat_..., not shown): " GHTOKEN <&3 || true; echo
+    exec 3<&-
+  else
+    echo "--github-token needs a terminal to ask for the token, or a file: --github-token FILE" >&2; exit 2
+  fi
+  case "$GHTOKEN" in github_pat_*|ghp_*) ;; *) echo "that doesn't look like a github token (github_pat_... or ghp_...)" >&2; exit 2 ;; esac
+  mkdir -p "$HOME/.config/skipper"
+  (umask 077; printf '%s\n' "$GHTOKEN" > "$HOME/.config/skipper/github.token"); GHTOKEN=""
+  echo "github token saved to ~/.config/skipper/github.token (only you can read it)"
+  if [ -n "$GHTOKFILE" ]; then echo "you can delete $GHTOKFILE now"; fi
 fi
 
 # read the tailscale key now, before the long install, so a typo fails fast. it stays in memory only.

@@ -283,6 +283,12 @@ class ShippedFilesTests(unittest.TestCase):
         self.assertIn("--update) UPDATE=1", sh)
         self.assertIn('if [ -f "$SRC/VERSION" ]', sh)
 
+    def test_install_saves_the_token_privately(self):
+        sh = (ROOT / "install.sh").read_text()
+        self.assertIn('(umask 077; printf', sh)
+        self.assertIn('/.config/skipper/github.token"', sh)
+        self.assertIn("don't put the github token on the command line", sh)
+
 
 if __name__ == "__main__":
     unittest.main()

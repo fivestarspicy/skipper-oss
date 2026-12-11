@@ -67,11 +67,27 @@ cd ~/skipper-src && git pull && ./install.sh --player --systemd
 
 ## private repo
 
-while `fivestarspicy/skipper-oss` is private, github answers "not found" to anyone without access: the install
-line on the site and the updater both need the repo public. for a private repo, give each box a read-only token:
-a fine-grained personal access token with **Contents: read** on only this repo, saved as the first line of
-`~/.config/skipper/github.token` (`chmod 600`). the updater only sends it to `api.github.com`, never to the
-download mirror github redirects to.
+while `fivestarspicy/skipper-oss` is private, github answers "not found" to anyone without access, so the
+`curl ... releases/latest/download/...` install line doesn't work and the updater needs a token.
+
+**your side, once per box:** github → settings → developer settings → fine-grained tokens → generate:
+repository access **only skipper-oss**, permissions **Contents: read-only** (nothing else), an expiry you'll
+remember to renew. send it privately. a token that leaks lets someone read the repo until you revoke it, nothing more.
+
+**their side** (someone added as a collaborator can clone with their own github login; anyone else, send them the
+tarball from the release page):
+
+```
+git clone https://github.com/fivestarspicy/skipper-oss ~/skipper-src && cd ~/skipper-src
+./install.sh --player --systemd --github-token
+```
+
+`--github-token` asks for the token without showing it (or `--github-token FILE`, then delete the file) and saves it
+to `~/.config/skipper/github.token`, readable only by that user. the updater only sends it to `api.github.com`,
+never to the download mirror github redirects to. when the token expires, updates stop (the journal says why) until
+they run `./install.sh --github-token` again or you go public, after which the token file is simply not needed.
+
+check it works: `~/adswap-box/.venv/bin/python -m adswap.update --check`
 
 ## trust
 
