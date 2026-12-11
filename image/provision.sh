@@ -46,6 +46,11 @@ passwd -l "$U" >/dev/null       # no password at all until first boot makes this
 for g in adm dialout cdrom sudo audio video plugdev games users input render netdev gpio i2c spi lpadmin bluetooth; do
   getent group "$g" >/dev/null && usermod -aG "$g" "$U"
 done
+# raspberry pi os (trixie) also runs cloud-init on first boot: it would make a passwordless-sudo user `pi` again
+# (system_info.default_user) and reset the hostname on every boot (preserve_hostname: false). skipper's first boot
+# does the hostname, password and ssh keys itself, so cloud-init stays off. (raspberry pi imager's "os
+# customisation" is cloud-init too: on this image, skip it.)
+if [ -d /etc/cloud ]; then touch /etc/cloud/cloud-init.disabled; echo "cloud-init: off"; fi
 # raspberry pi os lets the first user sudo without a password. here sudo asks for this box's own password.
 rm -f /etc/sudoers.d/010_pi-nopasswd
 

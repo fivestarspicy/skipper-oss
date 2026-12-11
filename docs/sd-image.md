@@ -38,7 +38,9 @@ setup and on your phone at the end. you don't need it to watch. it's the passwor
 the official raspberry pi os (64-bit, with desktop) at build time, plus:
 
 - user `skipper` (uid 1000) that logs in to the desktop by itself. no password until the first boot makes one.
-  raspberry pi os's own first-boot wizard (piwiz) is removed: it needs a keyboard.
+  raspberry pi os's own first-boot wizard (piwiz) is removed: it needs a keyboard. cloud-init is off
+  (`/etc/cloud/cloud-init.disabled`): on raspberry pi os it would make a passwordless-sudo user `pi` again and reset
+  the hostname on every boot. that's also why imager's os customisation (which is cloud-init) has no effect here.
 - skipper, installed by its own `./install.sh --player --systemd` from the release tarball (so `~/adswap-box/VERSION`
   is the release tag and the updater knows what it has), the onnx feature extractor already built, the
   `--harden` settings (persistent capped journal, hardware watchdog, units start without a login), nightly updates on.
