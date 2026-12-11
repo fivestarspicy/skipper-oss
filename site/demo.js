@@ -178,10 +178,11 @@
 
 // copy buttons
 document.querySelectorAll('[data-copy]').forEach((b) => {
+  const label = b.textContent;
   b.addEventListener('click', async () => {
-    const text = document.querySelector(b.dataset.copy).textContent;
+    const text = document.querySelector(b.dataset.copy).textContent.trim();
     try { await navigator.clipboard.writeText(text); b.textContent = 'Copied'; }
     catch (e) { b.textContent = 'Select and copy'; }
-    setTimeout(() => { b.textContent = 'Copy prompt'; }, 1800);
+    setTimeout(() => { b.textContent = label; }, 1800);
   });
 });

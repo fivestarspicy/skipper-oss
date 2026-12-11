@@ -1,0 +1,52 @@
+#!/usr/bin/env bash
+# skipper: everyday commands for this box (also on your PATH as `skipper` after ./install.sh --box).
+#   skipper                 same as `skipper doctor`
+#   skipper doctor [--json] is everything installed, signed in and running? says the one thing to do next
+#   skipper signin          wait until YouTube TV is signed in on the TV, then run the doctor
+#   skipper selftest        put the cover up for half a second and take it down (stops skipper ~10 s)
+#   skipper status          what skipper sees right now (state, health, channel)
+#   skipper logs            follow skipper's log (ctrl-c to stop)
+#   skipper restart | stop | start
+#   skipper off | on        stop hiding breaks until `skipper on` (keeps running; same as the phone remote's switch)
+#   skipper update          install the newest release now, instead of waiting for tonight
+#   skipper version
+set -euo pipefail
+SELF="$(readlink -f "$0")"
+BOX="$(dirname "$SELF")"
+PY="$BOX/.venv/bin/python"
+export XDG_RUNTIME_DIR="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}"
+export DBUS_SESSION_BUS_ADDRESS="${DBUS_SESSION_BUS_ADDRESS:-unix:path=$XDG_RUNTIME_DIR/bus}"
+cd "$BOX"
+case "${1:-}" in -h|--help|help) sed -n '2,/^set /{/^#/p}' "$SELF" | sed 's/^# \{0,1\}//'; exit 0 ;; esac
+[ -x "$PY" ] || { echo "skipper is not installed properly ($PY missing): cd ~/skipper-src && ./install.sh --box" >&2; exit 1; }
+cmd="${1:-doctor}"; [ $# -gt 0 ] && shift
+case "$cmd" in
+  doctor)   exec "$PY" -m adswap.doctor "$@" ;;
+  signin)   exec "$PY" -m adswap.doctor --wait-signin "$@" ;;
+  selftest) exec "$PY" -m adswap.doctor --selftest-only ;;
+  status)   "$PY" - <<'PY'
+from adswap import control
+s = control.read_status(control.state_dir())
+if not s.get("alive"):
+    print("skipper is not running (try: skipper doctor)"); raise SystemExit(1)
+print(f"health {s.get('health')}, {'COVERED' if s.get('covered') else 'showing the game'}, state {s.get('state')}, "
+      f"P(ad) {s.get('p_ad', 0):.2f}, {'on' if s.get('enabled', True) else 'switched off'}")
+print(s.get("url") or "")
+PY
+  ;;
+  logs)     exec journalctl --user -u adswap-live -u adswap-chromium -f -n 30 ;;
+  restart|stop|start) exec systemctl --user "$cmd" adswap-live.service ;;
+  off|on)   "$PY" - "$cmd" <<'PY'
+import sys
+from adswap import control
+d = control.state_dir()
+c = control.read_json(d / "control.json", dict(control.DEFAULT_CONTROL)) or dict(control.DEFAULT_CONTROL)
+c["enabled"] = sys.argv[1] == "on"
+control.write_json(d / "control.json", c)
+print("skipper is", "on: hiding breaks" if c["enabled"] else "off: nothing is covered until `skipper on`")
+PY
+  ;;
+  update)   exec "$PY" -m adswap.update "$@" ;;
+  version)  cat "$BOX/VERSION" 2>/dev/null || echo unknown ;;
+  *) echo "unknown command: $cmd (try: skipper help)" >&2; exit 2 ;;
+esac

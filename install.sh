@@ -1,7 +1,13 @@
 #!/usr/bin/env bash
 # install the skipper runtime on a raspberry pi (64-bit raspberry pi os / debian, python 3.11+).
 # copies pi/ to ~/adswap-box (or $ADSWAP_HOME), makes a venv there and installs the python deps.
-# usage: ./install.sh [--player] [--cec] [--systemd] [--no-auto-update] [--harden] [--heartbeat URL] [--remote-access [KEYFILE]]
+# usage: ./install.sh --box          the whole box, ready to watch: what almost everyone wants (= --player --systemd --enable)
+#        ./install.sh --box --check  only check this pi can run it (changes nothing)
+#        ./install.sh [--player] [--cec] [--systemd] [--enable] [--no-auto-update] [--harden] [--heartbeat URL] [--remote-access [KEYFILE]]
+#   --box      --player --systemd --enable: installs, starts youtube tv on the tv, and runs the doctor at the end
+#   --check    run the preflight checks (pi model, os, ram, disk, sudo, network, desktop, screen) and stop
+#   --no-preflight  skip the preflight checks (not recommended; for unusual setups you know work)
+#   --enable   with --systemd: enable + start chromium and skipper, make them come back after a reboot
 #   --player   also install what "pi as player" needs (gtk layer-shell overlay, websocket client)
 #   --cec      also install cec-ctl / v4l2 tools and add you to the video group (capture card + cec route)
 #   --systemd  copy the player-mode user units to ~/.config/systemd/user (does not enable them), and turn on
@@ -22,9 +28,13 @@ set -euo pipefail
 
 SRC="$(cd "$(dirname "$0")" && pwd)"
 DEST="${ADSWAP_HOME:-$HOME/adswap-box}"
-PLAYER=0; CEC=0; UNITS=0; HARDEN=0; AUTOUPDATE=1; UPDATE=0; HEARTBEAT=""; TSREMOTE=0; TSKEYFILE=""; TSKEY=""; GHTOK=0; GHTOKFILE=""; GHTOKEN=""
+CHECK=0; PREFLIGHT=1; ENABLE=0; PLAYER=0; CEC=0; UNITS=0; HARDEN=0; AUTOUPDATE=1; UPDATE=0; HEARTBEAT=""; TSREMOTE=0; TSKEYFILE=""; TSKEY=""; GHTOK=0; GHTOKFILE=""; GHTOKEN=""
 while [ $# -gt 0 ]; do
   case "$1" in
+    --box) PLAYER=1; UNITS=1; ENABLE=1 ;;
+    --check) CHECK=1 ;;
+    --no-preflight) PREFLIGHT=0 ;;
+    --enable) ENABLE=1 ;;
     --player) PLAYER=1 ;;
     --cec) CEC=1 ;;
     --systemd) UNITS=1 ;;
@@ -49,17 +59,50 @@ while [ $# -gt 0 ]; do
         GHTOKFILE="$2"; shift
       fi ;;
     --update) UPDATE=1 ;;
-    -h|--help) sed -n '2,22p' "$0"; exit 0 ;;
+    -h|--help) sed -n '2,28p' "$0"; exit 0 ;;
     *) echo "unknown option: $1" >&2; exit 2 ;;
   esac
   shift
 done
 
-if [ "$UPDATE" = 1 ] && { [ "$PLAYER$CEC$UNITS$HARDEN$TSREMOTE$GHTOK" != 000000 ] || [ -n "$HEARTBEAT" ]; }; then
+if [ "$UPDATE" = 1 ] && { [ "$PLAYER$CEC$UNITS$HARDEN$TSREMOTE$GHTOK$ENABLE$CHECK" != 00000000 ] || [ -n "$HEARTBEAT" ]; }; then
   echo "--update takes no other options (it keeps whatever the first install set up)" >&2; exit 2
 fi
 if [ "$UPDATE" = 1 ] && [ ! -x "$DEST/.venv/bin/python" ]; then
   echo "--update: nothing installed at $DEST yet; run ./install.sh first" >&2; exit 2
+fi
+if [ "${SKIPPER_IMAGE_BUILD:-0}" = 1 ] && [ "$ENABLE" = 1 ]; then
+  echo "SKIPPER_IMAGE_BUILD=1: not enabling or starting anything (no desktop in an image build); first boot does that" >&2
+  ENABLE=0
+fi
+if [ "$ENABLE" = 1 ] && [ "$UNITS" = 0 ]; then
+  echo "--enable needs --systemd (or use --box)" >&2; exit 2
+fi
+
+# preflight: everything we can check before touching the machine. a FAIL stops here with a fix line for each problem
+# (adswap/preflight.py, stdlib only, read-only). --check stops after it either way.
+if [ "$UPDATE" = 0 ] && { [ "$PREFLIGHT" = 1 ] || [ "$CHECK" = 1 ]; }; then
+  echo "== checking this pi can run skipper"
+  pf=(); [ "$PLAYER" = 1 ] && pf+=(--player)
+  if ! command -v python3 >/dev/null; then
+    echo "python3 not found: use Raspberry Pi OS (64-bit), which has it" >&2; exit 3
+  fi
+  if ! ADSWAP_HOME="$DEST" PYTHONPATH="$SRC/pi" python3 -m adswap.preflight "${pf[@]}"; then
+    echo >&2
+    echo "stopped before changing anything: fix the FAIL lines above, then run the same command again." >&2
+    echo "(your coding agent can do most of these; --no-preflight skips the checks if you know better)" >&2
+    exit 3
+  fi
+  [ "$CHECK" = 1 ] && exit 0
+  echo
+fi
+
+# every first install / re-install is logged, so a failure can be read back later (an agent's output gets cut off)
+if [ "$UPDATE" = 0 ]; then
+  LOG="$HOME/.local/state/adswap/install.log"
+  mkdir -p "$(dirname "$LOG")"
+  echo "== install $(date -Is) $*" >> "$LOG"
+  exec > >(tee -a "$LOG") 2>&1
 fi
 
 # the github token (private repo), read before the long install like the tailscale key; written to a 600 file below
@@ -125,6 +168,12 @@ else
   (git -C "$SRC" describe --tags --always --dirty 2>/dev/null || echo unknown) > "$DEST/VERSION"
 fi
 
+# player mode needs the venv to see the system's python3-gi (the overlay). a venv made by an earlier detector-only
+# install can't: make it again (only the venv; models, pictures and settings stay)
+if [ "$PLAYER" = 1 ] && [ -f "$DEST/.venv/pyvenv.cfg" ] && ! grep -qi '^include-system-site-packages *= *true' "$DEST/.venv/pyvenv.cfg"; then
+  echo "== re-creating the venv so the overlay can use the system's gtk"
+  rm -rf "$DEST/.venv"
+fi
 if [ ! -x "$DEST/.venv/bin/python" ]; then
   echo "== creating venv"
   if [ "$PLAYER" = 1 ]; then
@@ -194,6 +243,31 @@ if [ "$UNITS" = 1 ]; then
   fi
 fi
 
+# --enable: chromium + skipper on now and after every reboot. the desktop must activate graphical-session.target
+# for WantedBy= to start them; raspberry pi os' labwc session may not, so then labwc's autostart starts them instead.
+if [ "$ENABLE" = 1 ]; then
+  echo "== turning skipper on (chromium on youtube tv + the break hider)"
+  systemctl --user enable adswap-chromium.service adswap-live.service \
+    || echo "could not enable the services (no desktop session for this user?): 'skipper doctor' says what to do" >&2
+  sudo loginctl enable-linger "$USER" || echo "could not enable linger (fine on a desktop that logs in by itself)" >&2
+  if [ "$(systemctl --user is-active graphical-session.target 2>/dev/null)" != active ]; then
+    as="$HOME/.config/labwc/autostart"
+    mkdir -p "$(dirname "$as")"
+    if ! grep -qs 'systemctl --user start adswap-live.service' "$as"; then
+      echo 'systemctl --user start adswap-live.service &' >> "$as"
+      echo "the desktop doesn't start graphical-session.target: added a start line to $as"
+    fi
+  fi
+  if systemctl --user restart adswap-live.service; then   # pulls in chromium (Wants=)
+    echo "started: the TV should show YouTube TV in a few seconds"
+  else
+    echo "could not start skipper yet: 'skipper doctor' says why" >&2
+  fi
+  # `skipper` on the PATH (~/.local/bin is on raspberry pi os' PATH once it exists, from the next login)
+  mkdir -p "$HOME/.local/bin"
+  ln -sf "$DEST/skipper" "$HOME/.local/bin/skipper"
+fi
+
 if [ "$UPDATE" = 1 ] && [ -d "$HOME/.config/systemd/user" ]; then
   # refresh the units this box already has (a release may change their flags). units it doesn't have stay off.
   for u in "$HOME"/.config/systemd/user/adswap-*.service "$HOME"/.config/systemd/user/adswap-*.timer; do
@@ -246,9 +320,25 @@ missing=()
 [ -f "$DEST/model/mobilenet_v3_small.onnx" ] || missing+=("model/mobilenet_v3_small.onnx")
 [ -f "$DEST/assets/nature.jpg" ] || missing+=("assets/nature.jpg")
 echo
-echo "installed to $DEST"
+echo "installed to $DEST ($(cat "$DEST/VERSION"))"
 if [ "${#missing[@]}" -gt 0 ]; then
   echo "still needed before it can run (see README):"
   for m in "${missing[@]}"; do echo "  $DEST/$m"; done
 fi
-echo "next: a dry run on a recording, see pi/README.md section 3"
+if [ "$ENABLE" = 1 ]; then
+  # the end-to-end check: says what works, and the one thing left (almost always: sign in to youtube tv on the tv)
+  sleep 8   # let chromium open its window and live.py write its first status
+  echo
+  echo "== checking the box end to end (skipper doctor)"
+  set +e; "$DEST/skipper" doctor; rc=$?; set -e
+  echo
+  case "$rc" in
+    0) echo "done. Skipper is running: pick a game on the TV." ;;
+    2) echo "almost done: sign in to YouTube TV on the TV (once). then run: skipper doctor" ;;
+    *) echo "installed, but something needs fixing: see the fix lines above, then run: skipper doctor" ;;
+  esac
+  echo "everyday commands: skipper help   (full path: $DEST/skipper)"
+  exit 0   # the install itself worked; the doctor's verdict is for the next step
+elif [ "$UPDATE" = 0 ]; then
+  echo "next: a dry run on a recording, see pi/README.md section 3"
+fi
