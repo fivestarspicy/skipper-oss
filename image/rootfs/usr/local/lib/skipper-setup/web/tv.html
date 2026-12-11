@@ -1,0 +1,136 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Skipper setup</title>
+<link rel="stylesheet" href="/setup.css">
+<style>
+  /* designed for a 1920x1080 tv seen from the couch: everything in vw, big type, high contrast */
+  html,body{height:100%;overflow:hidden;cursor:default}
+  body{background:#121212;color:#f3f1ea;font-size:1.25vw}
+  p{color:#c9c6bc}
+  .frame{position:absolute;inset:0;padding:4vw 5.5vw;display:flex;flex-direction:column}
+  header{display:flex;justify-content:space-between;align-items:center}
+  .logo{font-size:2vw;color:#f3f1ea}
+  .steps{display:flex;gap:2.2vw;font:500 .95vw var(--mono);text-transform:uppercase;letter-spacing:.08em;color:#6e6c66}
+  .steps span{display:flex;align-items:center;gap:.6vw}
+  .steps i{font-style:normal;width:1.7vw;height:1.7vw;border-radius:50%;border:2px solid currentColor;display:grid;place-items:center;font-size:.85vw}
+  .steps .on{color:#f3f1ea}.steps .on i{background:var(--acc);border-color:var(--acc);color:#fff}
+  .steps .did{color:#9bc8a9}.steps .did i{border-color:#9bc8a9}
+  main{flex:1;display:grid;grid-template-columns:1.25fr 1fr;gap:5vw;align-items:center}
+  main.solo{grid-template-columns:1fr}
+  h1{font-size:4.6vw;letter-spacing:-.035em;margin:1vw 0 2vw;color:#fff}
+  .eyebrow{font-size:.95vw;color:#8d8a82}
+  ol{list-style:none;counter-reset:s;display:grid;gap:1.6vw;margin-top:1vw}
+  ol li{counter-increment:s;display:grid;grid-template-columns:2.6vw 1fr;gap:1vw;font-size:1.45vw;color:#dedbd2;line-height:1.4}
+  ol li::before{content:counter(s);width:2.3vw;height:2.3vw;border-radius:50%;background:#262624;color:#f3f1ea;display:grid;place-items:center;font:600 1.1vw Inter}
+  b,strong{color:#fff}
+  code,.mono{font-family:var(--mono)}
+  .chip{display:inline-block;background:#262624;border:1px solid #3a3936;border-radius:.5vw;padding:.1vw .7vw;font:600 1.4vw var(--mono);color:#fff}
+  .qrcard{justify-self:center;background:#fff;border-radius:1.6vw;padding:2.2vw;box-shadow:0 2vw 5vw -2vw rgba(0,0,0,.6);text-align:center;color:#151515}
+  .qrcard .qr{width:20vw;height:20vw}
+  .qrcard .qr svg{width:100%;height:100%;display:block}
+  .qrcard .cap{margin-top:1.3vw;font:600 1.15vw Inter;color:#151515}
+  .qrcard .sub{font:400 .95vw var(--mono);color:#6b6a64;margin-top:.3vw}
+  .err{font-size:1.3vw;padding:1vw 1.4vw;border-radius:.8vw;background:#3a1715;border-color:#6b2a24;color:#ffb4a8;margin:0 0 2vw}
+  .ok{color:#7fd19b}
+  .big{font-size:1.6vw;color:#c9c6bc;max-width:60vw}
+  .spin{width:3vw;height:3vw;border-width:.35vw;border-color:#333;border-top-color:var(--acc);margin-right:1.4vw}
+  .center{display:flex;flex-direction:column;justify-content:center}
+  footer{display:flex;justify-content:space-between;font:400 .95vw var(--mono);color:#77746d}
+  footer b{color:#c9c6bc;font-weight:600}
+  .kbd{margin-top:2.4vw;display:flex;align-items:center;gap:1.2vw;font-size:1.15vw;color:#9a978f}
+  .kbd button{font:600 1.1vw Inter;background:transparent;color:#f3f1ea;border:2px solid #4a4945;border-radius:.6vw;padding:.7vw 1.2vw;cursor:pointer}
+  .kbd button:hover{border-color:var(--acc);color:#fff}
+  .fade{animation:fade .5s ease-out both}
+  @keyframes fade{from{opacity:0;transform:translateY(.6vw)}}
+</style>
+</head>
+<body>
+<div class="frame">
+  <header>
+    <div class="logo">Skipper<b>.</b></div>
+    <div class="steps" id="steps">
+      <span data-s="1"><i>1</i>Wi-Fi</span><span data-s="2"><i>2</i>Sign in</span><span data-s="3"><i>3</i>Watch</span>
+    </div>
+  </header>
+  <main id="main" class="solo"><div class="center"><div><span class="spin"></span><span class="big">Getting ready…</span></div></div></main>
+  <footer><span id="fl"></span><span id="fr"></span></footer>
+</div>
+<script>
+const $ = s => document.querySelector(s);
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"})[c]);
+let last = "";
+// keep the screen awake while it's showing instructions
+try { navigator.wakeLock && navigator.wakeLock.request("screen").catch(() => {}); } catch (e) {}
+
+function steps(n) {
+  document.querySelectorAll("#steps span").forEach(el => {
+    const s = +el.dataset.s;
+    el.className = s < n ? "did" : s === n ? "on" : "";
+    el.querySelector("i").textContent = s < n ? "✓" : s;
+  });
+}
+
+function view(v) {
+  switch (v.phase) {
+    case "wifi": steps(1); return `
+      <div class="fade">
+        ${v.error ? `<div class="err">${esc(v.error)}</div>` : ""}
+        <div class="eyebrow">Welcome to Skipper</div>
+        <h1>Let's get you online.</h1>
+        <ol>
+          <li><span>Open your phone's camera and scan the code. It joins <b>${esc(v.hotspot)}</b>, Skipper's own Wi-Fi.</span></li>
+          <li><span>A setup page opens. Pick your home Wi-Fi and type its password.</span></li>
+          <li><span>That's it. This screen shows the next step.</span></li>
+        </ol>
+        <p style="margin-top:2.4vw;font-size:1.15vw;color:#8d8a82">No camera? Join <span class="chip">${esc(v.hotspot)}</span> with password <span class="chip">${esc(v.psk)}</span>, then open <span class="chip">10.42.0.1</span> in a browser.</p>
+      </div>
+      <div class="qrcard fade"><div class="qr">${v.wifi_qr || ""}</div><div class="cap">Join Skipper's Wi-Fi</div><div class="sub">${esc(v.hotspot)}</div></div>`;
+    case "connecting": steps(1); return `
+      <div class="center fade">
+        <div><span class="spin"></span><span class="big">Joining <b>${esc(v.target)}</b>…</span></div>
+        <p class="big" style="margin-top:2vw">Your phone will drop off Skipper's Wi-Fi now. That's expected. It takes about 20 seconds.</p>
+      </div>`;
+    case "online": steps(2); return `
+      <div class="fade">
+        <div class="eyebrow ok">✓ Online${v.via === "ethernet" ? " with a network cable" : v.ssid ? ` on ${esc(v.ssid)}` : ""}</div>
+        <h1>Now, sign in to YouTube TV.</h1>
+        <ol>
+          <li><span>Make sure your phone is on <b>${v.via === "ethernet" ? "your home Wi-Fi" : esc(v.ssid || "your home Wi-Fi")}</b> again.</span></li>
+          <li><span>Scan the code. Your phone becomes a remote and keyboard for this TV.</span></li>
+          <li><span>Sign in to YouTube TV like you normally would. Skipper takes it from there.</span></li>
+        </ol>
+        <div class="kbd"><span>Have a USB keyboard and mouse plugged in?</span><button id="kbd" type="button">Sign in with them instead</button></div>
+      </div>
+      <div class="qrcard fade"><div class="qr">${v.setup_qr || ""}</div><div class="cap">Sign in from your phone</div><div class="sub">${esc(v.url_short)}</div></div>`;
+    case "no-network": steps(1); return `
+      <div class="center fade"><div class="eyebrow">No Wi-Fi on this box</div><h1>Plug in a network cable.</h1>
+      <p class="big">This Raspberry Pi has no Wi-Fi we can use. Connect it to your router with a cable and it carries on by itself.</p></div>`;
+    case "signin": case "done": steps(3); return `
+      <div class="center fade"><div><span class="spin"></span><span class="big">Opening YouTube TV…</span></div></div>`;
+    default: steps(1); return `<div class="center"><div><span class="spin"></span><span class="big">Getting ready…</span></div><p class="big" style="margin-top:2vw">This takes a few seconds.</p></div>`;
+  }
+}
+
+async function tick() {
+  try {
+    const v = await (await fetch("/api/tv", {cache: "no-store"})).json();
+    const key = JSON.stringify(v);
+    if (key !== last) {
+      last = key;
+      const m = $("#main");
+      m.className = ["wifi", "online"].includes(v.phase) ? "" : "solo";
+      m.innerHTML = view(v);
+      $("#fl").innerHTML = v.hostname ? `Box name <b>${esc(v.hostname)}</b>` : "";
+      $("#fr").innerHTML = v.password ? `Admin password <b>${esc(v.password)}</b> · you won't need it to watch, keep it somewhere safe` : "";
+      const k = $("#kbd");
+      if (k) k.onclick = () => fetch("/api/signin", {method: "POST", headers: {"Content-Type": "application/json", "X-Skipper": "1"}, body: "{}"});
+    }
+  } catch (e) { /* the setup server restarting: keep the last screen */ }
+  setTimeout(tick, 1000);
+}
+tick();
+</script>
+</body>
+</html>

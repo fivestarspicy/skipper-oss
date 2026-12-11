@@ -1,6 +1,7 @@
 # a pushed vX.Y.Z tag (./release.sh makes one), or a release published on github.com (releases -> draft a new
 # release -> new tag vX.Y.Z -> publish) -> run the tests -> build the tarball -> attach it to the release.
-# boxes with automatic updates pick it up the next night. nothing else ships.
+# boxes with automatic updates pick it up the next night. then the sd card image (image/build.sh) is built from that
+# same tarball and attached too: skipper-rpi.img.xz + .sha256. if the image fails, the update still ships.
 name: release
 on:
   push:
@@ -44,3 +45,55 @@ jobs:
           else
             gh release create "$TAG" "${files[@]}" --title "Skipper $TAG" --generate-notes --verify-tag
           fi
+
+  image:
+    needs: release
+    # native arm64: the raspberry pi os root runs directly, no emulation (free for public repos)
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 120
+    steps:
+      - name: already built?
+        id: have
+        env:
+          GH_TOKEN: ${{ github.token }}
+        # the tag push and the website's "published" event both get here; build the image once
+        run: |
+          if gh release view "$TAG" -R "$GITHUB_REPOSITORY" --json assets -q '.assets[].name' | grep -qx skipper-rpi.img.xz; then
+            echo "skipper-rpi.img.xz is already on $TAG"; echo "skip=1" >> "$GITHUB_OUTPUT"
+          fi
+      - uses: actions/checkout@v4
+        if: steps.have.outputs.skip != '1'
+        with:
+          ref: ${{ env.TAG }}
+      - uses: actions/setup-python@v5
+        if: steps.have.outputs.skip != '1'
+        with:
+          python-version: "3.11"
+      - name: setup page tests
+        if: steps.have.outputs.skip != '1'
+        run: |
+          python -m pip install -q pytest qrcode websocket-client
+          python -m pytest -q image/tests
+      - name: tools
+        if: steps.have.outputs.skip != '1'
+        run: sudo apt-get update -q && sudo apt-get install -y -q parted fdisk e2fsprogs xz-utils
+      - name: the release tarball (what the boxes install)
+        if: steps.have.outputs.skip != '1'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download "$TAG" -p "skipper-$TAG.tar.gz" -p SHA256SUMS -D dist
+          (cd dist && sha256sum -c --ignore-missing SHA256SUMS)
+      - name: build
+        if: steps.have.outputs.skip != '1'
+        run: |
+          df -h / /mnt || true
+          # work wherever there's more room (the base image unpacks to ~6 GB, plus the build)
+          work="$PWD/.work"
+          if [ -d /mnt ] && [ "$(df --output=avail /mnt | tail -1)" -gt "$(df --output=avail . | tail -1)" ]; then work=/mnt/skipper-work; fi
+          sudo WORK="$work" image/build.sh "dist/skipper-$TAG.tar.gz" out
+      - name: attach to the release
+        if: steps.have.outputs.skip != '1'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release upload "$TAG" out/skipper-rpi.img.xz out/skipper-rpi.img.xz.sha256 --clobber
