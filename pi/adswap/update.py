@@ -1,0 +1,461 @@
+"""self-update: install the latest github release of skipper on this box, safely.
+
+run by adswap-update.timer once a night (04:00 + up to an hour, so a fleet doesn't all restart at once). one run:
+
+  1. asks github for the latest release. not newer than what is installed = nothing to do.
+  2. downloads the release tarball and its SHA256SUMS, checks the hash, checks the tarball holds only plain files
+     under one folder and that its VERSION matches the release tag. any mismatch = stop, nothing changed.
+  3. snapshots the installed code (everything install.sh replaces, plus the user units it copied) to
+     ~/adswap-box/.updates/rollback-<old version>.tar.gz. the venv, model/*.onnx and your cover pictures are kept as-is.
+  4. runs the NEW release's `install.sh --update` (no apt, no sudo, no prompts): copies the runtime, pip installs
+     requirements, refreshes the user units that are already installed.
+  5. checks the new code imports, restarts the skipper units that were running, waits, and checks they stay up.
+  6. if 4 or 5 fails: puts the snapshot back, reinstalls the old requirements, restarts the units again.
+
+the result goes to ~/.local/state/adswap/update.json and the journal (journalctl --user -u adswap-update).
+
+  python -m adswap.update --check      what's installed, what's out, would it update
+  python -m adswap.update              update now if there is something newer (what the timer runs)
+  python -m adswap.update --rollback   put the previous version back by hand
+  python -m adswap.update --force      install the latest release even if it isn't newer, or was rolled back before
+
+stop automatic updates: touch ~/.config/skipper/no-auto-update (or systemctl --user disable --now adswap-update.timer).
+a private repo: put a read-only github token (fine-grained, contents: read on that repo) in
+~/.config/skipper/github.token. it is only ever sent to api.github.com, never to the download mirror.
+"""
+import argparse
+import fcntl
+import hashlib
+import io
+import json
+import logging
+import os
+import re
+import shutil
+import subprocess
+import sys
+import tarfile
+import tempfile
+import time
+import urllib.error
+import urllib.parse
+import urllib.request
+from pathlib import Path
+
+log = logging.getLogger("adswap.update")
+
+REPO = "fivestarspicy/skipper-oss"
+API = "https://api.github.com"
+BOX = Path(__file__).resolve().parents[1]                       # ~/adswap-box
+CONF = Path.home() / ".config/skipper"
+STATE = Path.home() / ".local/state/adswap"
+UNIT_DIR = Path.home() / ".config/systemd/user"
+UNITS = ("adswap-chromium.service", "adswap-live.service", "adswap-queue.service", "adswap-remote.service")
+KEEP = (".venv", ".updates", ".onnx-build", "assets", "model/mobilenet_v3_small.onnx")  # never snapshot/replace
+SETTLE_S = 45.0          # how long the restarted units must stay up
+KEEP_SNAPSHOTS = 2
+MAX_DOWNLOAD = 200 * 1024 * 1024
+
+
+# ---------------------------------------------------------------- versions
+
+_VER = re.compile(r"^v?(\d+)\.(\d+)\.(\d+)(?:-(\d+)-g[0-9a-f]+)?(-dirty)?$")
+
+
+def parse_version(s):
+    """'v1.2.3' -> (1, 2, 3, 0). 'v1.2.3-4-gabc' (4 commits past the tag) -> (1, 2, 3, 4). else None."""
+    m = _VER.match((s or "").strip())
+    if not m:
+        return None
+    return (int(m[1]), int(m[2]), int(m[3]), int(m[4] or 0))
+
+
+def installed_version(box=BOX):
+    try:
+        return (Path(box) / "VERSION").read_text().split()[0]
+    except (OSError, IndexError):
+        return "unknown"
+
+
+def should_update(installed, latest):
+    """(yes/no, why). a box built from a git checkout with local edits ('-dirty') is never touched."""
+    lv = parse_version(latest)
+    if lv is None:
+        return False, f"latest release tag {latest!r} is not vX.Y.Z"
+    if (installed or "").endswith("-dirty"):
+        return False, f"installed {installed} has local changes; not overwriting them"
+    iv = parse_version(installed)
+    if iv is None:
+        return True, f"installed version {installed!r} is not a release; moving to {latest}"
+    if lv[:3] > iv[:3]:
+        return True, f"{installed} -> {latest}"
+    return False, f"up to date ({installed}, latest {latest})"
+
+
+# ---------------------------------------------------------------- github
+
+def read_token(path=None):
+    p = Path(path) if path else CONF / "github.token"
+    try:
+        t = p.read_text().splitlines()[0].strip()
+    except (OSError, IndexError):
+        return None
+    return t or None
+
+
+class _DropAuthOnRedirect(urllib.request.HTTPRedirectHandler):
+    """github answers asset downloads with a redirect to a signed storage url. urllib would carry our token along;
+    drop it when the host changes, so the token only ever goes to api.github.com."""
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        new = super().redirect_request(req, fp, code, msg, headers, newurl)
+        if new is not None and urllib.parse.urlsplit(newurl).hostname != urllib.parse.urlsplit(req.full_url).hostname:
+            for h in ("Authorization", "authorization"):
+                new.headers.pop(h, None)
+                new.unredirected_hdrs.pop(h, None)
+        return new
+
+
+_opener = urllib.request.build_opener(_DropAuthOnRedirect)
+
+
+def http_get(url, token=None, accept="application/vnd.github+json", limit=MAX_DOWNLOAD, timeout=60.0):
+    headers = {"User-Agent": "skipper-update", "Accept": accept}
+    if token and urllib.parse.urlsplit(url).hostname == "api.github.com":
+        headers["Authorization"] = f"Bearer {token}"
+    with _opener.open(urllib.request.Request(url, headers=headers), timeout=timeout) as r:
+        data = r.read(limit + 1)
+    if len(data) > limit:
+        raise ValueError(f"{url}: bigger than {limit} bytes")
+    return data
+
+
+def latest_release(repo=REPO, token=None, get=http_get):
+    """{'tag': 'v1.2.3', 'assets': {name: api url}} for the newest published (non-draft, non-prerelease) release."""
+    try:
+        rel = json.loads(get(f"{API}/repos/{repo}/releases/latest", token=token, limit=1 << 20))
+    except urllib.error.HTTPError as e:
+        if e.code == 404:
+            raise RuntimeError(f"no release found for {repo} (none published yet, or the repo is private and "
+                               f"{CONF / 'github.token'} is missing)") from None
+        raise
+    return {"tag": rel["tag_name"], "assets": {a["name"]: a["url"] for a in rel.get("assets", [])}}
+
+
+def tarball_name(tag):
+    return f"skipper-{tag}.tar.gz"
+
+
+# ---------------------------------------------------------------- verify + unpack
+
+def check_sha256(data, sums_text, name):
+    want = None
+    for line in sums_text.splitlines():
+        parts = line.split()
+        if len(parts) == 2 and parts[1].lstrip("*") == name:
+            want = parts[0].lower()
+    if want is None:
+        raise ValueError(f"SHA256SUMS has no line for {name}")
+    got = hashlib.sha256(data).hexdigest()
+    if got != want:
+        raise ValueError(f"{name}: sha256 {got} does not match the release's {want}")
+
+
+def safe_extract(data, dest, tag):
+    """unpack the release tarball into dest. only regular files and folders, all under one top folder, no '..',
+    no absolute paths, no links, no devices. returns the top folder. checks VERSION == tag."""
+    dest = Path(dest)
+    with tarfile.open(fileobj=io.BytesIO(data), mode="r:gz") as tf:
+        members = tf.getmembers()
+        tops = set()
+        for m in members:
+            p = Path(m.name)
+            if m.name.startswith("/") or ".." in p.parts or not (m.isfile() or m.isdir()):
+                raise ValueError(f"refusing tarball entry {m.name!r}")
+            if p.parts and p.parts[0] not in ("", "."):
+                tops.add(p.parts[0])
+        if len(tops) != 1:
+            raise ValueError(f"tarball should hold one top folder, has {sorted(tops)}")
+        kw = {"filter": "data"} if hasattr(tarfile, "data_filter") else {}
+        tf.extractall(dest, members=members, **kw)
+    top = dest / tops.pop()
+    v = installed_version(top)
+    if v != tag:
+        raise ValueError(f"tarball VERSION says {v!r}, release tag is {tag!r}")
+    for need in ("install.sh", "pi/adswap/update.py", "requirements.txt"):
+        if not (top / need).is_file():
+            raise ValueError(f"tarball is missing {need}")
+    return top
+
+
+# ---------------------------------------------------------------- snapshot / rollback
+
+def _kept(rel):
+    return any(rel == k or rel.startswith(k + "/") for k in KEEP)
+
+
+def code_files(box):
+    """every file under the box that an install replaces (not the venv, the onnx, cover pictures, snapshots)."""
+    box = Path(box)
+    out = []
+    for p in sorted(box.rglob("*")):
+        rel = p.relative_to(box).as_posix()
+        if p.is_file() and not p.is_symlink() and not _kept(rel) and "__pycache__" not in p.parts:
+            out.append(rel)
+    return out
+
+
+def snapshot(box, unit_dir, out_path):
+    """tar.gz of the installed code + the adswap-* user units. returns the list of code files in it."""
+    files = code_files(box)
+    out_path = Path(out_path)
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = out_path.with_suffix(".part")
+    with tarfile.open(tmp, "w:gz") as tf:
+        for rel in files:
+            tf.add(Path(box) / rel, arcname=f"box/{rel}", recursive=False)
+        for u in sorted(Path(unit_dir).glob("adswap-*")) if Path(unit_dir).is_dir() else []:
+            if u.is_file():
+                tf.add(u, arcname=f"units/{u.name}", recursive=False)
+    os.replace(tmp, out_path)
+    return files
+
+
+def restore(box, unit_dir, snap_path):
+    """put a snapshot back: code files as they were, files the newer version added removed, units as they were."""
+    box, unit_dir = Path(box), Path(unit_dir)
+    (box / ".updates").mkdir(parents=True, exist_ok=True)
+    with tarfile.open(snap_path, "r:gz") as tf:
+        members = tf.getmembers()
+        old_code = {m.name[4:] for m in members if m.name.startswith("box/")}
+        for rel in code_files(box):
+            if rel not in old_code:
+                (box / rel).unlink()
+        kw = {"filter": "data"} if hasattr(tarfile, "data_filter") else {}
+        with tempfile.TemporaryDirectory(dir=box / ".updates") as t:
+            tf.extractall(t, members=members, **kw)
+            for rel in old_code:
+                dst = box / rel
+                dst.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copy2(Path(t) / "box" / rel, dst)
+            units = Path(t) / "units"
+            if units.is_dir():
+                unit_dir.mkdir(parents=True, exist_ok=True)
+                for u in units.iterdir():
+                    shutil.copy2(u, unit_dir / u.name)
+
+
+def prune(updates_dir, keep=KEEP_SNAPSHOTS):
+    snaps = sorted(Path(updates_dir).glob("rollback-*.tar.gz"), key=lambda p: p.stat().st_mtime, reverse=True)
+    for p in snaps[keep:]:
+        p.unlink(missing_ok=True)
+
+
+# ---------------------------------------------------------------- units
+
+def systemctl(*args, run=subprocess.run):
+    try:
+        return run(["systemctl", "--user", *args], capture_output=True, text=True, timeout=60)
+    except (OSError, subprocess.TimeoutExpired) as e:
+        return subprocess.CompletedProcess(args, 1, "", str(e))
+
+
+def active_units(run=subprocess.run):
+    return [u for u in UNITS if systemctl("is-active", u, run=run).stdout.strip() == "active"]
+
+
+def n_restarts(unit, run=subprocess.run):
+    out = systemctl("show", "-p", "NRestarts", "--value", unit, run=run).stdout.strip()
+    return int(out) if out.isdigit() else 0
+
+
+def restart_and_settle(units, settle_s=SETTLE_S, run=subprocess.run, sleep=time.sleep):
+    """restart units, wait, and say which ones are not up (or crashed and were restarted by systemd meanwhile)."""
+    if not units:
+        return []
+    systemctl("daemon-reload", run=run)
+    systemctl("restart", *units, run=run)
+    before = {u: n_restarts(u, run) for u in units}
+    sleep(settle_s)
+    bad = []
+    for u in units:
+        if systemctl("is-active", u, run=run).stdout.strip() != "active" or n_restarts(u, run) > before[u]:
+            bad.append(u)
+    return bad
+
+
+# ---------------------------------------------------------------- the update
+
+def smoke_test(box, run=subprocess.run):
+    """the new code imports with the venv it will run in."""
+    py = Path(box) / ".venv/bin/python"
+    r = run([str(py), "-c", "import adswap.live, adswap.heartbeat, adswap.update, adswap.remote"],
+            cwd=box, capture_output=True, text=True, timeout=120)
+    if r.returncode != 0:
+        raise RuntimeError("new version does not import: " + (r.stderr.strip().splitlines() or ["?"])[-1])
+
+
+def run_install(src, box, run=subprocess.run):
+    env = dict(os.environ, ADSWAP_HOME=str(box))
+    r = run(["bash", str(Path(src) / "install.sh"), "--update"], cwd=src, env=env,
+            capture_output=True, text=True, timeout=1800)
+    for line in (r.stdout + r.stderr).splitlines()[-30:]:
+        log.info("install: %s", line)
+    if r.returncode != 0:
+        raise RuntimeError(f"install.sh --update failed (exit {r.returncode})")
+
+
+def pip_reinstall(box, run=subprocess.run):
+    run([str(Path(box) / ".venv/bin/pip"), "install", "-q", "-r", str(Path(box) / "requirements.txt")],
+        capture_output=True, text=True, timeout=1800)
+
+
+def _snap_name(version):
+    return f"rollback-{re.sub(r'[^A-Za-z0-9._-]', '_', version)}.tar.gz"
+
+
+def _read_json(p):
+    try:
+        return json.loads(Path(p).read_text())
+    except (OSError, ValueError):
+        return {}
+
+
+def write_result(state_dir, **fields):
+    try:
+        d = Path(state_dir)
+        d.mkdir(parents=True, exist_ok=True)
+        tmp = d / "update.json.tmp"
+        tmp.write_text(json.dumps({"ts": time.time(), **fields}, indent=1))
+        os.replace(tmp, d / "update.json")
+    except OSError as e:
+        log.warning("cannot write update.json: %s", e)
+
+
+def rollback(box, unit_dir, snap, units, run=subprocess.run, sleep=time.sleep, settle_s=SETTLE_S):
+    log.warning("rolling back to %s", snap.name)
+    restore(box, unit_dir, snap)
+    pip_reinstall(box, run)
+    bad = restart_and_settle(units, settle_s, run, sleep)
+    if bad:
+        log.error("after rollback these units are still not up: %s", " ".join(bad))
+    return bad
+
+
+def update(box=BOX, repo=REPO, token=None, unit_dir=UNIT_DIR, state_dir=STATE, force=False,
+           get=http_get, run=subprocess.run, sleep=time.sleep, settle_s=SETTLE_S):
+    """one update attempt. returns a short result word: up_to_date, updated, rolled_back, failed, skipped."""
+    box = Path(box)
+    current = installed_version(box)
+    rel = latest_release(repo, token, get)
+    tag = rel["tag"]
+    yes, why = should_update(current, tag)
+    if force and not yes and parse_version(tag) and not current.endswith("-dirty"):
+        yes, why = True, f"forced: {current} -> {tag}"
+    last = _read_json(Path(state_dir) / "update.json")
+    if yes and not force and last.get("result") == "rolled_back" and last.get("latest") == tag:
+        yes, why = False, f"{tag} was rolled back here before ({last.get('detail', '?')}); waiting for a newer release"
+    log.info(why)
+    if not yes:
+        if last.get("result") == "rolled_back" and last.get("latest") == tag:
+            return "skipped"     # keep the record of the failed release so the next night skips it too
+        write_result(state_dir, result="up_to_date", installed=current, latest=tag, detail=why)
+        return "up_to_date"
+
+    name = tarball_name(tag)
+    if name not in rel["assets"] or "SHA256SUMS" not in rel["assets"]:
+        write_result(state_dir, result="failed", installed=current, latest=tag, detail=f"release lacks {name}/SHA256SUMS")
+        raise RuntimeError(f"release {tag} has no {name} or SHA256SUMS")
+    data = get(rel["assets"][name], token=token, accept="application/octet-stream")
+    sums = get(rel["assets"]["SHA256SUMS"], token=token, accept="application/octet-stream", limit=1 << 16)
+    check_sha256(data, sums.decode("utf-8", "replace"), name)
+    log.info("downloaded %s (%d KB), sha256 ok", name, len(data) // 1024)
+
+    updates = box / ".updates"
+    updates.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(dir=updates) as work:
+        src = safe_extract(data, work, tag)
+        snap = updates / _snap_name(current)
+        snapshot(box, unit_dir, snap)
+        units = active_units(run)
+        log.info("snapshot %s; running units: %s", snap.name, " ".join(units) or "none")
+        try:
+            run_install(src, box, run)
+            smoke_test(box, run)
+        except Exception as e:
+            log.error("%s", e)
+            rollback(box, unit_dir, snap, units, run, sleep, settle_s)
+            write_result(state_dir, result="rolled_back", installed=current, latest=tag, detail=str(e)[:300])
+            return "rolled_back"
+    bad = restart_and_settle(units, settle_s, run, sleep)
+    if bad:
+        detail = f"units not staying up on {tag}: {' '.join(bad)}"
+        log.error(detail)
+        rollback(box, unit_dir, snap, units, run, sleep, settle_s)
+        write_result(state_dir, result="rolled_back", installed=current, latest=tag, detail=detail)
+        return "rolled_back"
+    prune(updates)
+    log.info("updated %s -> %s", current, tag)
+    write_result(state_dir, result="updated", installed=tag, previous=current, latest=tag)
+    return "updated"
+
+
+def manual_rollback(box=BOX, unit_dir=UNIT_DIR, state_dir=STATE, run=subprocess.run, sleep=time.sleep, settle_s=SETTLE_S):
+    now = installed_version(box)
+    mine = _snap_name(now)
+    snaps = sorted((p for p in (Path(box) / ".updates").glob("rollback-*.tar.gz") if p.name != mine),
+                   key=lambda p: p.stat().st_mtime, reverse=True)
+    if not snaps:
+        print("no earlier version to roll back to", file=sys.stderr)
+        return 1
+    units = active_units(run)
+    bad = rollback(box, unit_dir, snaps[0], units, run, sleep, settle_s)
+    write_result(state_dir, result="manual_rollback", installed=installed_version(box), previous=now)
+    print(f"rolled back {now} -> {installed_version(box)}" + (f" (still down: {' '.join(bad)})" if bad else ""))
+    return 1 if bad else 0
+
+
+def main(argv=None):
+    ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
+    ap.add_argument("--check", action="store_true", help="only say what is installed and what is out")
+    ap.add_argument("--auto", action="store_true", help="timer run: do nothing if ~/.config/skipper/no-auto-update exists")
+    ap.add_argument("--force", action="store_true", help="reinstall the latest release even if it is not newer")
+    ap.add_argument("--rollback", action="store_true", help="put the version before the last update back")
+    ap.add_argument("--repo", default=os.environ.get("SKIPPER_REPO", REPO))
+    ap.add_argument("--box", default=str(BOX))
+    a = ap.parse_args(argv)
+    logging.basicConfig(level=logging.INFO, format="%(levelname)s %(message)s")
+    box = Path(a.box)
+
+    if a.rollback:
+        return manual_rollback(box)
+    token = read_token()
+    if a.check:
+        rel = latest_release(a.repo, token)
+        cur = installed_version(box)
+        yes, why = should_update(cur, rel["tag"])
+        print(f"installed {cur}\nlatest    {rel['tag']}\n{'would update' if yes else 'no update'}: {why}")
+        return 0
+    if a.auto and (CONF / "no-auto-update").exists():
+        log.info("automatic updates are off (%s exists)", CONF / "no-auto-update")
+        return 0
+    lock_path = box / ".updates" / "lock"
+    lock_path.parent.mkdir(parents=True, exist_ok=True)
+    with open(lock_path, "w") as lock:
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            log.info("another update is running")
+            return 0
+        try:
+            res = update(box, a.repo, token, force=a.force)
+        except Exception as e:
+            # network down, github hiccup, bad download: nothing was changed, the next run tries again
+            log.error("update not applied: %s", e)
+            write_result(STATE, result="failed", installed=installed_version(box), detail=str(e)[:300])
+            return 0 if a.auto else 1
+    return 1 if res == "rolled_back" else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

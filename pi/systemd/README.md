@@ -45,6 +45,14 @@ notes
 - the unit environment is the same one `player.session_env()` sets (`WAYLAND_DISPLAY=wayland-0`, `XDG_RUNTIME_DIR=/run/user/1000`, `DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/1000/bus`); on a different user or uid, edit the three `Environment=` lines and `%h` paths.
 - `run_queue.sh` still writes its per-game logs in `~/collect/`; the journal only has its own status lines.
 
+## automatic updates: `adswap-update.timer`
+`install.sh --systemd` copies `adswap-update.{service,timer}` and enables the timer (leave it off with `--no-auto-update`). once a night it installs the newest github release if there is one, verified, and rolls back if the units don't come back up. details: [docs/updates.md](../../docs/updates.md).
+```
+systemctl --user list-timers adswap-update.timer           # next run
+journalctl --user -u adswap-update                         # what it did
+touch ~/.config/skipper/no-auto-update                     # pause automatic updates
+```
+
 ## hardened defaults (player mode)
 
 `adswap-live.service` now runs with the fixes from the maintainer's own box turned on:

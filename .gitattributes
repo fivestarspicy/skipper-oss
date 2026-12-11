@@ -1,0 +1,3 @@
+# kept out of release tarballs (tools/build_release.sh): the website and ci config aren't needed on a box
+site/ export-ignore
+.github/ export-ignore

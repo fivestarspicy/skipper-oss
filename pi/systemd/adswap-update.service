@@ -1,0 +1,14 @@
+[Unit]
+Description=skipper: install the latest release if there is a newer one (verified, rolls back if it doesn't come up)
+After=network-online.target
+# touch ~/.config/skipper/no-auto-update to stop automatic updates without removing anything
+ConditionPathExists=!%h/.config/skipper/no-auto-update
+
+[Service]
+Type=oneshot
+WorkingDirectory=%h/adswap-box
+ExecStartPre=/bin/mkdir -p %h/.local/state/adswap
+ExecStart=%h/adswap-box/.venv/bin/python -m adswap.update --auto
+# pip may need a while on a pi when a release changes requirements
+TimeoutStartSec=45min
+Nice=10
