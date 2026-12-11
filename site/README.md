@@ -4,7 +4,7 @@ The Skipper launch page. Plain HTML, CSS and a little JS, no build step.
 
 - `index.html`: the page
 - `style.css`: all the styles
-- `demo.js`: the hero demo (a scripted ad break with a draggable before/after line) and the copy-prompt button
+- `demo.js`: the hero demo (a scripted ad break with a draggable before/after line) and the copy buttons (install command, agent prompt)
 - `img/field.svg`, `img/cover.svg`: the broadcast and the cover picture, drawn as SVG (no photos, no video)
 - `img/og.png`: the link preview image
 - `fonts/`: Inter and JetBrains Mono, subset to Latin, both under the SIL Open Font License (texts included)

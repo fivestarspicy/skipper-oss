@@ -29,21 +29,28 @@ Measured offline on 49 recorded broadcasts (NFL, college football, NBA, WNBA, ML
 
 ## Install
 
-On the Pi, from the latest release:
+On the Pi, as your normal desktop user, in a terminal:
 
 ```
-mkdir -p ~/skipper-src && cd ~/skipper-src
-curl -fsSL https://github.com/fivestarspicy/skipper-oss/releases/latest/download/skipper.tar.gz | tar -xz --strip-components=1
-./install.sh --player --systemd
+curl -fsSL https://raw.githubusercontent.com/fivestarspicy/skipper-oss/main/get.sh | bash
 ```
 
-(or `git clone https://github.com/fivestarspicy/skipper-oss ~/skipper-src` to follow `main`.)
+That one command:
 
-The installer copies the runtime to `~/adswap-box`, makes a venv there, builds the ONNX feature extractor once (it downloads torch into a throwaway folder, so the first run takes a few minutes; see [Model files](#model-files)), puts a default cover picture at `~/adswap-box/assets/nature.jpg` (replace it with your own if you like), and with `--systemd` copies the service units. `--player` adds what player mode needs (GTK layer-shell, Chromium, websocket client). Leave out both flags for a detector-only install.
+1. **Checks the Pi first, before changing anything.** It looks at the Pi model and RAM, a 64-bit OS, the desktop session, the screen, disk space, sudo and the network. If anything fails, it stops and prints one `fix:` line for each problem. To run only the check: `... | bash -s -- --check`.
+2. **Installs.** It downloads the latest release to `~/skipper-src`, or `main` while there's no release yet. Then it runs `./install.sh --box`, which installs the runtime to `~/adswap-box`, builds the ONNX feature extractor once (about 1 GB of torch in a throwaway folder, so the first run takes 5 to 15 minutes; see [Model files](#model-files)), enables the services and turns on nightly updates.
+3. **Opens YouTube TV on the TV** and runs `skipper doctor`, an end-to-end check that says what works and what to do next.
+4. **Your turn:** sign in to YouTube TV once on the TV, with the Pi's keyboard and mouse. That's the only manual step. `skipper signin` waits for it and then checks everything again.
 
-With `--systemd` the box also **updates itself**: every night around 4 am it installs the newest release if there is one, checks the download's SHA-256, and goes back to the version it had if the new one doesn't start. Add `--no-auto-update` to leave it off. While the repo is private, boxes also need a read-only GitHub token (`--github-token`). How it works, how to ship a release (`./release.sh`) and how to stop or roll back an update: [docs/updates.md](docs/updates.md).
+From then on, Skipper starts with the Pi and covers the breaks. Type `skipper` to check it's healthy, and `skipper help` for the everyday commands (`status`, `logs`, `off`/`on`, `restart`, `selftest`, `update`).
 
-Then sign in to YouTube TV once in the Pi's Chromium (pi/README.md, "pi as player"), and follow [pi/README.md](pi/README.md) to run it (a dry run on a recording first, then live). [pi/systemd/README.md](pi/systemd/README.md) explains how to run it unattended. Looking after a friend's box (a health ping that never says what's on, optional remote access, `--harden`): [docs/friends-boxes.md](docs/friends-boxes.md).
+**With a coding agent:** start Claude Code (or another agent) on the Pi and give it the prompt from the website. It follows [AGENTS.md](AGENTS.md): preflight, install, doctor, then it tells you when it's your turn to sign in. It never asks for your password.
+
+**By hand:** `git clone https://github.com/fivestarspicy/skipper-oss ~/skipper-src && cd ~/skipper-src && ./install.sh --box`. `./install.sh --help` lists the separate flags (`--player`, `--systemd`, `--enable`, `--check`, ...). Leave them all out for a detector-only install.
+
+**Updates:** with `--box` (or `--systemd`) the box **updates itself**. Every night around 4 am it installs the newest release if there is one, checks the download's SHA-256, and goes back to the version it had if the new one doesn't start. Add `--no-auto-update` to leave this off. How it works, how to ship a release (`./release.sh`) and how to stop or roll back an update: [docs/updates.md](docs/updates.md).
+
+[pi/README.md](pi/README.md) covers running it by hand, including a dry run on a recording. [pi/systemd/README.md](pi/systemd/README.md) covers the services. If you look after a friend's box (a health ping that never says what's on, optional remote access, `--harden`), see [docs/friends-boxes.md](docs/friends-boxes.md).
 
 ## Model files
 
@@ -57,7 +64,8 @@ The trained detector ships in `pi/model/` (trained on 49 games' worth of per-sec
 
 ## Repo layout
 
-- `pi/adswap/`: the runtime (`live.py` main loop, `detector.py`, `state.py` state machine, `player.py` Chromium/DevTools, `cover.py` overlay, `cec.py`, `guards.py` fail-safes, `collect.py` frame collector)
+- `get.sh`: the one-command install; `AGENTS.md`: the install playbook for coding agents
+- `pi/adswap/`: the runtime (`live.py` main loop, `preflight.py` / `doctor.py` install checks, `detector.py`, `state.py` state machine, `player.py` Chromium/DevTools, `cover.py` overlay, `cec.py`, `guards.py` fail-safes, `collect.py` frame collector)
 - `pi/tests/`: unit tests (synthetic inputs; no hardware needed)
 - `pi/systemd/`: service units for unattended use
 - `tools/export_onnx.py`: makes `mobilenet_v3_small.onnx`
