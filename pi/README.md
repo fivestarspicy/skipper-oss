@@ -94,13 +94,27 @@ the devtools port (`localhost:9222`) is bound to localhost on the pi only, same 
 ```
 ssh -L 9222:localhost:9222 <user>@<pi-host>
 ```
-then on the laptop, open `chrome://inspect` in chrome, add `localhost:9222` under "discover network targets", and the adswap chromium tab shows up with a live screencast (devtools' remote-debugging viewer, not full video quality — it's for inspecting, not for watching the game). simpler alternative if you just want to see the game, not the pi's actual tab: open `https://tv.youtube.com` yourself, signed into the same account, in your own browser.
+then on the laptop, open `chrome://inspect` in chrome, add `localhost:9222` under "discover network targets", and the adswap chromium tab shows up with a live screencast (devtools' remote-debugging viewer, not full video quality — it's for inspecting, not for watching the game). simpler alternative if you just want to see the game, not the pi's actual tab: open `https://tv.youtube.com` yourself, samd into the same account, in your own browser.
 
 things to know:
 - the filter is never reset while the program runs; it keeps its sense of "how long has this segment lasted" across hours. restart the program and it starts from a blank prior.
 - a failed cec call is retried every 5 s until it takes. nothing is sent at startup (it assumes the tv is on the firestick).
 - if the capture card disappears, the program keeps reopening it and the tv stays in whatever state it was in (there is no card-missing watchdog yet).
 - the first run on the pi should be a dry-run on a recording, then live with the tv on a quiet channel; none of this has been run on the pi yet.
+
+## fantasy football score on the tv (opt-in)
+
+shows your sleeper league's scores: small in a corner over the game, fuller on the ad cover. nothing is sent anywhere; it only reads sleeper's public api (no login, no key).
+
+1. find your league id: the long number in your league's url on sleeper.com.
+2. try it: `cd ~/adswap-box && .venv/bin/python -m adswap.fantasy --sleeper-league ID --who "Alex=alexffl,Sam=samffl" --once` prints both views. `--who` takes sleeper usernames, display names or team names, comma separated; `NAME=who` puts NAME on the tv.
+3. run it: copy `systemd/adswap-fantasy.service` and `systemd/adswap-fantasy-overlay.service` to `~/.config/systemd/user/`, put your league id and names in the first, `systemctl --user enable --now adswap-fantasy adswap-fantasy-overlay`. for the cover, add `--fancy-cover --cover-ticker /run/user/1000/adswap-ticker.txt` to live.py's line in `adswap-live.service`.
+
+what shows:
+- **over the game** (top-left, small): one line per person, `Alex 115.2 – 129.1  ▼13.9`. a fainter third line appears only when it says something: `on now: J. Allen 29.7 (A)` when one of your starters plays in the game on the tv (team names in the program title), or `+6.0 J. Allen (A)` for a minute after a starter gains 2+ points. hidden while the ad cover is up.
+- **on the ad cover**: each person's score, who they play and the change over the last 10 min, then the rest of the league's matchups as room allows (8 lines).
+
+it polls every 30 s (one call for the whole league; the player list is downloaded once a day into `~/.cache/skipper`). if sleeper can't be reached the score just leaves the tv after 3 min. there is no projection or win chance: sleeper's public api doesn't have them.
 
 ## replay a recorded game offline (`tools/replay_live.py`)
 runs the exact live path (`live.Extractor`/`FusedExtractor` -> `Pipeline`: ticker, detector, state machine) over saved frames, so a change (clip on/off, int8 clip, `--enter`/`--leave`, delays) can be judged on a whole game before it goes near the tv. same flags as `adswap.live`. the filter runs once through the folder, never reset, chunks laid end to end.

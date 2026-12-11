@@ -621,7 +621,7 @@ def main(argv=None):
                     "enabled HDMI one)")
     ap.add_argument("--pin-output-every", type=float, default=5.0, help="with --pin-output: seconds between checks")
     ap.add_argument("--cover-ticker", metavar="TXT",
-                    help="with --fancy-cover: show this file's lines top-left on the cover while it is < 3 min old")
+                    help="with --fancy-cover: show this file's lines top-left on the cover while it is < 3 min old (adswap.fantasy writes one)")
     ap.add_argument("--fancy-cover", action="store_true",
                     help="--player, opt-in: fade the cover in/out, --cover may be a folder of images (one per break), "
                          "a break clock, and in train mode (remote) a small live peek of the tv in a corner")
