@@ -15,6 +15,17 @@ say() { printf '\n== %s\n' "$*"; }
 say "base image"
 . /etc/os-release && echo "$PRETTY_NAME"; uname -m
 echo "users: $(getent passwd | awk -F: '$3>=1000 && $3<60000 {printf "%s(%s) ", $1, $3}')"
+# what the base does on its own first boot (for the build log: raspberry pi changes this between releases)
+boot=/boot/firmware; [ -d $boot ] || boot=/boot
+echo "cmdline: $(cat $boot/cmdline.txt 2>/dev/null)"
+# shellcheck disable=SC2010
+echo "boot files: $(ls "$boot" 2>/dev/null | grep -vE '\.(dtb|dat|elf|bin)$|^overlays$' | tr '\n' ' ')"
+echo "autostart: $(ls /etc/xdg/autostart | tr '\n' ' ')"
+for f in $boot/user-data $boot/network-config $boot/meta-data /etc/cloud/cloud.cfg.d/*.cfg; do
+  [ -f "$f" ] && { echo "--- $f"; grep -vE '^\s*(#|$)' "$f" | head -40; }
+done
+dpkg -l piwiz userconf-pi cloud-init rpi-cloud-init-mods 2>/dev/null | awk '/^ii/ {print "pkg: " $2 " " $3}'
+systemctl list-unit-files --state=enabled 2>/dev/null | grep -iE 'cloud|userconf|first|resize|regenerate|wizard' || true
 
 say "user $U (uid 1000), no first-boot wizard"
 # the desktop image asks for a user, a password and wi-fi on first boot (piwiz, as rpi-first-boot-wizard).
