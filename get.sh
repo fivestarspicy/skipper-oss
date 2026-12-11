@@ -19,7 +19,7 @@ REPO="fivestarspicy/skipper-oss"
 SRC="${SKIPPER_SRC:-$HOME/skipper-src}"
 REF="${SKIPPER_REF:-}"
 
-say() { printf '\033[1m%s\033[0m\n' "$*"; }
+say() { if [ -t 1 ]; then printf '\033[1m%s\033[0m\n' "$*"; else printf '%s\n' "$*"; fi; }
 die() { printf 'skipper: %s\n' "$*" >&2; exit 1; }
 
 [ "$(id -u)" != 0 ] || die "run this as your normal desktop user, not with sudo (the installer asks for sudo itself)"
