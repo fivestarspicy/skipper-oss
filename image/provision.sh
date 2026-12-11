@@ -21,8 +21,8 @@ echo "cmdline: $(cat $boot/cmdline.txt 2>/dev/null)"
 # shellcheck disable=SC2010
 echo "boot files: $(ls "$boot" 2>/dev/null | grep -vE '\.(dtb|dat|elf|bin)$|^overlays$' | tr '\n' ' ')"
 echo "autostart: $(ls /etc/xdg/autostart | tr '\n' ' ')"
-for f in $boot/user-data $boot/network-config $boot/meta-data /etc/cloud/cloud.cfg.d/*.cfg; do
-  [ -f "$f" ] && { echo "--- $f"; grep -vE '^\s*(#|$)' "$f" | head -40; }
+for f in $boot/user-data $boot/network-config $boot/meta-data /etc/cloud/cloud.cfg /etc/cloud/cloud.cfg.d/*.cfg; do
+  [ -f "$f" ] && { echo "--- $f"; grep -vE '^\s*(#|$)' "$f" | head -60 || true; }
 done
 dpkg -l piwiz userconf-pi cloud-init rpi-cloud-init-mods 2>/dev/null | awk '/^ii/ {print "pkg: " $2 " " $3}'
 systemctl list-unit-files --state=enabled 2>/dev/null | grep -iE 'cloud|userconf|first|resize|regenerate|wizard' || true
