@@ -1,12 +1,22 @@
-# a pushed vX.Y.Z tag (./release.sh makes one) -> run the tests -> build the tarball -> publish a github release.
+# a pushed vX.Y.Z tag (./release.sh makes one), or a release published on github.com (releases -> draft a new
+# release -> new tag vX.Y.Z -> publish) -> run the tests -> build the tarball -> attach it to the release.
 # boxes with automatic updates pick it up the next night. nothing else ships.
 name: release
 on:
   push:
     tags: ["v*.*.*"]
+  release:
+    types: [published]
 
 permissions:
   contents: write
+
+env:
+  TAG: ${{ github.event.release.tag_name || github.ref_name }}
+
+# a release made on the website also pushes its tag: both runs build the same bytes, one at a time
+concurrency:
+  group: release-${{ github.event.release.tag_name || github.ref_name }}
 
 jobs:
   release:
@@ -23,10 +33,14 @@ jobs:
           python -m pip install -q -r requirements.txt pytest
           cd pi && python -m pytest -q tests
       - name: build
-        run: tools/build_release.sh "$GITHUB_REF_NAME" dist
+        run: tools/build_release.sh "$TAG" dist
       - name: publish
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create "$GITHUB_REF_NAME" dist/skipper-"$GITHUB_REF_NAME".tar.gz dist/skipper.tar.gz dist/SHA256SUMS \
-            --title "Skipper $GITHUB_REF_NAME" --generate-notes --verify-tag
+          files=(dist/skipper-"$TAG".tar.gz dist/skipper.tar.gz dist/SHA256SUMS)
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" "${files[@]}" --clobber
+          else
+            gh release create "$TAG" "${files[@]}" --title "Skipper $TAG" --generate-notes --verify-tag
+          fi

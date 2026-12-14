@@ -186,8 +186,12 @@ fi
 "$DEST/.venv/bin/pip" install -r "$DEST/requirements.txt"
 "$DEST/.venv/bin/python" -c "import numpy, onnxruntime, cv2; print('deps ok: onnxruntime', onnxruntime.__version__, 'opencv', cv2.__version__)"
 
-# the picture shown during breaks: a default one unless you already put your own there
-if [ ! -f "$DEST/assets/nature.jpg" ]; then
+# the picture shown during breaks: a default one unless you already put your own there.
+# an older default (listed by sha256) counts as "not your own" and is upgraded to the current one.
+OLD_DEFAULT_COVERS="515d901a7a8efd88aa6c14f169e0808151e6e59d213307c11554f016680e2cc5"
+cover_sum=""
+[ -f "$DEST/assets/nature.jpg" ] && cover_sum="$(sha256sum "$DEST/assets/nature.jpg" | cut -d' ' -f1)"
+if [ -z "$cover_sum" ] || [[ " $OLD_DEFAULT_COVERS " == *" $cover_sum "* ]]; then
   cp "$SRC/pi/assets/default-cover.jpg" "$DEST/assets/nature.jpg"
   echo "default cover picture at $DEST/assets/nature.jpg (replace it with any 1920x1080 jpg you like)"
 fi
