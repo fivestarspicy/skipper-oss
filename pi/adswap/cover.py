@@ -162,13 +162,14 @@ def main_fx(argv):
 
     import cairo
     from adswap import coverfx as fx
+    from adswap import fantasy
 
     ap = argparse.ArgumentParser(prog="adswap.cover --fx")
     ap.add_argument("image")
     ap.add_argument("--fx", action="store_true")
     ap.add_argument("--peek")
     ap.add_argument("--state-dir")
-    ap.add_argument("--ticker")   # opt-in: a text file; its lines show top-left while fresh (< 3 min old)
+    ap.add_argument("--ticker")   # opt-in: a text file; its first lines show top-left while fresh (< 3 min old)
     a = ap.parse_args(argv)
     images = fx.list_images(a.image)
     if not images:
@@ -197,14 +198,7 @@ def main_fx(argv):
             c = _read_json(os.path.join(a.state_dir, "control.json")) or {}
             st["train"] = c.get("train") is True
             st["status"] = _read_json(os.path.join(a.state_dir, "status.json"))
-        st["ticker"] = []
-        if a.ticker:
-            try:
-                if time.time() - os.path.getmtime(a.ticker) < 180:
-                    with open(a.ticker) as f:
-                        st["ticker"] = [ln.rstrip() for ln in f.read().splitlines() if ln.strip()][:3]
-            except Exception:
-                pass
+        st["ticker"] = fantasy.read_lines(a.ticker, max_lines=fantasy.COVER_LINES) if a.ticker else []
         st["peek"] = None
         if st["train"] and a.peek:
             try:
@@ -237,8 +231,13 @@ def main_fx(argv):
         cr.fill()
         cr.select_font_face("sans-serif", cairo.FONT_SLANT_NORMAL, cairo.FONT_WEIGHT_NORMAL)
         _text(cr, H * 0.05, H * 0.94, fx.caption(time.monotonic() - st["shown_at"]), H * 0.03, alpha)
-        for i, line in enumerate(st["ticker"]):
-            _text(cr, H * 0.05, H * (0.09 + 0.055 * i), line, H * (0.04 if i == 0 else 0.03), alpha)
+        y = H * 0.09
+        for i, line in enumerate(st["ticker"]):   # score lines (▲ / ▼) big, the lines under them smaller
+            big = i == 0 or "▲" in line or "▼" in line
+            if big and i:
+                y += H * 0.02   # a little air before the next matchup
+            _text(cr, H * 0.05, y, line, H * (0.04 if big else 0.03), alpha)
+            y += H * 0.055
         if st["train"]:
             x, y, pw, ph = fx.peek_rect(W, H)
             r = H * 0.012

@@ -57,6 +57,7 @@ The trained detector ships in `pi/model/` (trained on 49 games' worth of per-sec
 
 ## Repo layout
 
+- `pi/adswap/fantasy.py`, `sleeper.py`, `fantasy_overlay.py`: optional fantasy football scores from a Sleeper league, on the ad cover and in a corner over the game ([pi/README.md](pi/README.md#fantasy-football-score-on-the-tv-opt-in))
 - `pi/adswap/`: the runtime (`live.py` main loop, `detector.py`, `state.py` state machine, `player.py` Chromium/DevTools, `cover.py` overlay, `cec.py`, `guards.py` fail-safes, `collect.py` frame collector)
 - `pi/tests/`: unit tests (synthetic inputs; no hardware needed)
 - `pi/systemd/`: service units for unattended use

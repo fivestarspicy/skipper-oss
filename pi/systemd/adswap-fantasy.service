@@ -1,0 +1,16 @@
+[Unit]
+Description=skipper: fantasy football score poller (sleeper league -> text files for the ad cover + game overlay)
+After=network-online.target
+
+[Service]
+Environment=XDG_RUNTIME_DIR=/run/user/1000
+WorkingDirectory=%h/adswap-box
+# set your league id (the number in the league's sleeper.com url) and whose matchups to show: sleeper usernames,
+# display names or team names; NAME=who shows NAME on the tv. --out goes to live.py --cover-ticker,
+# --overlay-out to adswap.fantasy_overlay --lines.
+ExecStart=%h/adswap-box/.venv/bin/python -m adswap.fantasy --sleeper-league YOUR_LEAGUE_ID --who YOUR_SLEEPER_NAME --out /run/user/1000/adswap-ticker.txt --overlay-out /run/user/1000/adswap-fantasy-overlay.txt --state-dir %h/.local/state/adswap
+Restart=on-failure
+RestartSec=30
+
+[Install]
+WantedBy=default.target

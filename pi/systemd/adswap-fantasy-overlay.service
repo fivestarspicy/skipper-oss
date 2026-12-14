@@ -1,0 +1,15 @@
+[Unit]
+Description=skipper: fantasy score in the top-left corner over the game (hides under the ad cover)
+After=adswap-chromium.service graphical-session.target
+PartOf=graphical-session.target
+
+[Service]
+Environment=WAYLAND_DISPLAY=wayland-0
+Environment=XDG_RUNTIME_DIR=/run/user/1000
+WorkingDirectory=%h/adswap-box
+ExecStart=%h/adswap-box/.venv/bin/python -m adswap.fantasy_overlay --lines /run/user/1000/adswap-fantasy-overlay.txt --state-dir %h/.local/state/adswap
+Restart=on-failure
+RestartSec=10
+
+[Install]
+WantedBy=graphical-session.target
