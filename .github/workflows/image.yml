@@ -1,0 +1,54 @@
+# test build of the sd card image (image/build.sh) from this commit, for a pull request that touches the image or
+# the installer it runs. the image is kept as a workflow artifact for 3 days so it can be flashed and tried; releases
+# get theirs from release.yml.
+name: image
+on:
+  pull_request:
+    paths: ["image/**", "install.sh", "requirements.txt", "pi/systemd/**", ".github/workflows/image.yml"]
+  workflow_dispatch:
+
+concurrency:
+  group: image-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  image:
+    # native arm64: the raspberry pi os root runs directly, no emulation (free for public repos)
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: setup page tests
+        run: |
+          python -m pip install -q pytest qrcode websocket-client
+          python -m pytest -q image/tests
+      - name: tools
+        run: sudo apt-get update -q && sudo apt-get install -y -q parted fdisk e2fsprogs xz-utils
+      - name: source tarball (this commit, the way a release packs it)
+        run: |
+          v="$(git describe --tags --always)"
+          mkdir -p dist work
+          git archive --format=tar --prefix=skipper-dev/ HEAD | tar -xf - -C work
+          echo "$v" > work/skipper-dev/VERSION
+          tar -C work -czf dist/skipper-dev.tar.gz skipper-dev
+      - name: build
+        run: |
+          df -h / /mnt || true
+          # work wherever there's more room (the base image unpacks to ~6 GB, plus the build)
+          work="$PWD/.work"
+          if [ -d /mnt ] && [ "$(df --output=avail /mnt | tail -1)" -gt "$(df --output=avail . | tail -1)" ]; then work=/mnt/skipper-work; fi
+          sudo WORK="$work" image/build.sh dist/skipper-dev.tar.gz out
+      - uses: actions/upload-artifact@v4
+        with:
+          name: skipper-rpi-image
+          path: out/skipper-rpi.img.xz*
+          retention-days: 3
+          compression-level: 0

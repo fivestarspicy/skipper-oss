@@ -1,0 +1,108 @@
+# the sd card image
+
+the easiest way to get a skipper box: no terminal, no keyboard, no ssh. you need a raspberry pi 5 (a 4 GB pi 4 might
+work), a 16 GB or bigger microsd card, a tv with hdmi, a phone, and a youtube tv account.
+
+## for the person setting up a box
+
+1. **download** `skipper-rpi.img.xz` from the [latest release](https://github.com/fivestarspicy/skipper-oss/releases/latest)
+   (about 1.5 GB). optional: check it against `skipper-rpi.img.xz.sha256` next to it.
+2. **flash it** with [raspberry pi imager](https://www.raspberrypi.com/software/): choose device → your pi, choose os →
+   **use custom** → the file you downloaded, choose storage → the card. when it asks about os customisation,
+   say **no**: skipper sets up the wi-fi, the user and the password itself. (balenaetcher works too.)
+3. **plug it in**: card in the pi, pi into the tv (the hdmi port next to the power on a pi 5), then power. the first
+   start takes a minute or two (it grows the card's filesystem and restarts once).
+4. **follow the tv**:
+   - *wi-fi.* the tv shows a qr code. scan it with your phone's camera: the phone joins `Skipper-xxxx`, the box's own
+     temporary wi-fi, and a setup page opens. pick your home wi-fi and type its password. the box joins it and the
+     tv says so. (wrong password: the tv says that too and the hotspot comes back, try again. a network cable instead
+     of wi-fi skips this step.)
+   - *youtube tv.* the tv shows a second qr code. with your phone back on your home wi-fi, scan it: the phone shows a
+     live picture of the tv. tap the picture to click on the tv, type in the box to type on it. sign in to youtube tv
+     the way you normally would. (a usb keyboard and mouse plugged into the pi work too.)
+   - *done.* the phone shows the box's name, its admin password, and the link to the phone remote. open the remote
+     and add it to your home screen.
+
+that's it: skipper starts with the pi, covers the breaks, and installs new versions overnight (rolling back by
+itself if one doesn't start). see [updates.md](updates.md).
+
+**the admin password** (`xxxx-xxxx-xxxx`) is made by the box on its first start and is shown on the tv during
+setup and on your phone at the end. you don't need it to watch. it's the password for user `skipper` over ssh
+(`ssh skipper@skipper-xxxx.local`) and for `sudo`. lost it? flash the card again (you'll sign in to youtube tv again).
+
+**start over:** flash the card again. or, to redo only the wi-fi and sign-in steps: `sudo rm /var/lib/skipper/setup.done
+/var/lib/skipper/phase && sudo reboot`.
+
+## what's on the image
+
+the official raspberry pi os (64-bit, with desktop) at build time, plus:
+
+- user `skipper` (uid 1000) that logs in to the desktop by itself. no password until the first boot makes one.
+  raspberry pi os's own first-boot wizard (piwiz) is removed: it needs a keyboard. cloud-init is off
+  (`/etc/cloud/cloud-init.disabled`): on raspberry pi os it would make a passwordless-sudo user `pi` again and reset
+  the hostname on every boot. that's also why imager's os customisation (which is cloud-init) has no effect here.
+- skipper, installed by its own `./install.sh --player --systemd` from the release tarball (so `~/adswap-box/VERSION`
+  is the release tag and the updater knows what it has), the onnx feature extractor already built, the
+  `--harden` settings (persistent capped journal, hardware watchdog, units start without a login), nightly updates on.
+- `/usr/local/lib/skipper-setup/`: the first-boot script and the setup server. `/etc/skipper-image` says which skipper
+  and which raspberry pi os the image was built from.
+- wi-fi country set to US (youtube tv is us-only). ssh on, with the box's own password. screen blanking off.
+
+### first boot, in order
+
+| step | what | where |
+| --- | --- | --- |
+| 1 | new ssh host keys, a random login password for `skipper`, the name `skipper-<last 4 of the pi's serial>` | `skipper-firstboot.service` → `firstboot` |
+| 2 | the setup server on port 80: waits up to 40 s for a network (cable, or wi-fi from imager), else scans and starts the hotspot | `skipper-setup.service` → `skipper_setup.py` |
+| 3 | the desktop logs in; a kiosk chromium shows the setup page on the tv | `/etc/xdg/autostart/skipper-session.desktop` → `session-start` → `skipper-setup-screen.service` (user) |
+| 4 | after the wi-fi works and someone starts the sign-in: the setup screen goes, `adswap-chromium`, `adswap-live` and `adswap-remote` are enabled and started | `Units.to_signin` |
+| 5 | youtube tv is signed in (the tab stays on tv.youtube.com, off /welcome), they tap "I'm signed in", 3 hours pass, or the box restarts: `/var/lib/skipper/setup.done`. the server keeps the "done" page up 30 more minutes, then exits for good | `Setup.finish` |
+
+### no shared secrets
+
+nothing secret is the same on two boxes, or known to whoever built the image:
+
+- the image has **no** password (the account is locked), **no** ssh host keys and an empty machine id. the build
+  checks for leftovers and removes them.
+- each box makes its own login password and ssh host keys on its first start, from its own randomness.
+- the hotspot is WPA2 with a fresh random password every time the setup server starts, shown only on the tv.
+- the phone pages answer only to: the tv itself (localhost), phones on the hotspot (they needed the tv's password),
+  and phones on the home network that opened the tv's qr code (a fresh random token, then a cookie). requests with a
+  foreign `Host:` header are refused (dns rebinding), and every change is a json post with a custom header (no
+  cross-site requests).
+- the home wi-fi password is written straight to networkmanager's keyfile (root only), never put on a command line.
+- the sign-in helper forwards taps and typing to chromium's devtools port, which stays on localhost. it only works
+  during setup, and the server exits 30 minutes after setup is done. what you type into it crosses your home network
+  as plain http to the box, like the phone remote; the hotspot part is encrypted wi-fi.
+
+## for the maintainer: building it
+
+every release builds the image: `.github/workflows/release.yml`'s `image` job runs after the tarball is published, on
+a native arm64 runner (free for public repos), and attaches `skipper-rpi.img.xz` and `skipper-rpi.img.xz.sha256` to
+the release (about 30 to 45 minutes after the tag). the site's download button points at
+`releases/latest/download/skipper-rpi.img.xz`. if the image build fails, the release and the box updates are not
+affected; fix it and re-run the job from the actions tab.
+
+pull requests that touch `image/`, `install.sh`, `requirements.txt` or the units test-build an image
+(`.github/workflows/image.yml`), kept as a workflow artifact for 3 days: download it from the run's summary page and
+flash it to try a change on real hardware.
+
+by hand, on an arm64 linux machine (or x86 with `qemu-user-static`, much slower):
+
+```
+tools/build_release.sh v0.1.0 dist               # or any tarball laid out like a release
+sudo image/build.sh dist/skipper-v0.1.0.tar.gz out
+```
+
+the base image is raspberry pi's "latest 64-bit desktop" link, checked against the `.sha256` raspberry pi publishes
+next to it. to pin one: `BASE_URL=https://downloads.raspberrypi.com/raspios_arm64/images/.../....img.xz BASE_SHA256=...`.
+
+| file | does |
+| --- | --- |
+| `image/build.sh` | download + verify the base image, grow it, mount it, run `provision.sh` in a chroot, shrink it to the files + 768 MB (the pi grows it to the card on first boot), xz, sha256 |
+| `image/provision.sh` | inside the image: the user, apt packages, skipper's `install.sh`, the setup files, autologin, clean-up |
+| `image/rootfs/` | copied over the image as is: the setup server and pages, first-boot script, units |
+| `image/tests/` | the setup server's tests (no root, nmcli or chromium needed): `python -m pytest -q image/tests` |
+
+the setup files are not part of the auto-update: they only matter for the first boot. a fix to them reaches new
+images, not boxes already set up.

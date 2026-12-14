@@ -1,0 +1,11 @@
+#!/bin/sh
+# runs in the desktop session of user skipper at every login (/etc/xdg/autostart/skipper-session.desktop).
+# during first-time setup: show the setup screen on the tv. after: make sure skipper is running, even when the
+# desktop doesn't activate graphical-session.target (then the units' WantedBy= never fires).
+systemctl --user import-environment WAYLAND_DISPLAY DISPLAY XDG_RUNTIME_DIR XDG_SESSION_TYPE 2>/dev/null || true
+phase="$(cat /var/lib/skipper/phase 2>/dev/null || echo new)"
+if [ -e /var/lib/skipper/setup.done ] || [ "$phase" = "signin" ] || [ "$phase" = "done" ]; then
+  exec systemctl --user start adswap-live.service adswap-remote.service
+else
+  exec systemctl --user start skipper-setup-screen.service
+fi

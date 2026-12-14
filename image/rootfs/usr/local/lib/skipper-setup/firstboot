@@ -1,0 +1,40 @@
+#!/bin/bash
+# skipper sd card image, first boot only (skipper-firstboot.service): give this box its own secrets.
+# nothing secret is baked into the image: the login password, the ssh host keys and the box name are made here, once,
+# from this box's own randomness. the password is shown on the tv during setup (and on the phone when it's done).
+set -euo pipefail
+S=/var/lib/skipper
+install -d -m 755 "$S"
+install -d -m 700 "$S/private"
+
+# ssh host keys: always fresh on the box, whatever the image had
+rm -f /etc/ssh/ssh_host_*
+ssh-keygen -A -q
+
+# the login password for user skipper (ssh, sudo). 12 characters from 31 easy-to-read ones, ~59 bits
+pw="$(python3 -c 'import secrets; a="abcdefghjkmnpqrstuvwxyz23456789"; print("-".join("".join(secrets.choice(a) for _ in range(4)) for _ in range(3)))')"
+printf 'skipper:%s\n' "$pw" | chpasswd
+(umask 077; printf '%s\n' "$pw" > "$S/private/password")
+unset pw
+
+# a name of its own: skipper-<last 4 of the pi's serial>, so two boxes on one network don't clash
+suffix="$(awk '/^Serial/ {print tolower(substr($3, length($3)-3))}' /proc/cpuinfo 2>/dev/null || true)"
+case "$suffix" in ""|0000) suffix="$(od -An -N2 -tx1 /dev/urandom | tr -d ' \n')" ;; esac
+name="skipper-$suffix"
+old="$(cat /etc/hostname 2>/dev/null || true)"
+echo "$name" > /etc/hostname
+if grep -q '^127\.0\.1\.1' /etc/hosts; then
+  sed -i "s/^127\.0\.1\.1.*/127.0.1.1\t$name/" /etc/hosts
+else
+  printf '127.0.1.1\t%s\n' "$name" >> /etc/hosts
+fi
+hostname "$name"
+
+# youtube tv is us-only: wi-fi country US, and make sure the radio isn't soft-blocked (raspberry pi os blocks it
+# until a country is set)
+command -v iw >/dev/null && iw reg set US || true
+command -v rfkill >/dev/null && rfkill unblock wifi || true
+for f in /var/lib/systemd/rfkill/*:wlan; do [ -e "$f" ] && echo 0 > "$f"; done
+
+touch "$S/firstboot.done"
+echo "skipper first boot: $old -> $name, password and ssh host keys made"

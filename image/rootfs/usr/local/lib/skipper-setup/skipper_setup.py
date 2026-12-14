@@ -1,0 +1,793 @@
+#!/usr/bin/env python3
+"""skipper first-time setup, on the prebuilt sd card image. runs as root (skipper-setup.service) until setup is done.
+
+what the person sees, with nothing but a tv, a phone and the box:
+
+  1. the tv shows "join Skipper-ab12" with a wi-fi qr code. the phone joins that hotspot (password on the tv) and the
+     captive portal pops up with this box's setup page: pick the home wi-fi, type its password.
+     (a network cable, or wi-fi set up in raspberry pi imager, skips this step.)
+  2. the box leaves the hotspot and joins the home wi-fi. the tv says so, or says what went wrong and brings the
+     hotspot back so the phone can try again.
+  3. the tv shows a second qr code: the phone (now on the home wi-fi) opens the sign-in helper. it shows a live
+     picture of the tv; tap it to click, type in a box to type on the tv. a usb keyboard and mouse work too.
+  4. once youtube tv is signed in, setup is done: skipper's own units are enabled and this server goes away.
+
+no shared secrets: the hotspot password and the sign-in link token are made fresh on every start, the box's login
+password and ssh host keys by the first-boot script (firstboot). only three kinds of client get in:
+
+  - the tv itself (127.0.0.1): the tv page, which shows the hotspot password and the sign-in qr code
+  - phones on the hotspot (10.42.0.0/24): they needed the password from the tv to get there
+  - phones on the home network that opened the link from the tv's qr code (a random token, then a cookie)
+
+stdlib only, plus python3-qrcode (qr codes) and python3-websocket (chromium devtools for the sign-in helper).
+  python3 skipper_setup.py [--port 80] [--state /var/lib/skipper]
+"""
+import argparse
+import base64
+import http.server
+import ipaddress
+import json
+import logging
+import os
+import queue
+import re
+import secrets
+import socket
+import subprocess
+import threading
+import time
+import urllib.parse
+import urllib.request
+import uuid
+from pathlib import Path
+
+log = logging.getLogger("skipper-setup")
+
+HERE = Path(__file__).resolve().parent
+WEB = HERE / "web"
+USER = "skipper"
+HOTSPOT_CON = "skipper-setup-hotspot"
+HOTSPOT_IP = "10.42.0.1"
+HOTSPOT_NET = ipaddress.ip_network("10.42.0.0/24")
+DEVTOOLS = "http://127.0.0.1:9222"
+ALPHABET = "abcdefghjkmnpqrstuvwxyz23456789"   # no 0/o, 1/l/i: read off a tv, typed on a phone
+COOKIE = "skipper_setup"
+BOOT_WAIT_S = 40          # how long to give an existing connection (cable, imager wi-fi) to come up
+ONLINE_WAIT_S = 30        # after joining a wi-fi, how long to wait for a route + dns
+SIGNIN_TIMEOUT_S = 3 * 3600
+LINGER_S = 30 * 60        # after setup, keep serving the "you're done" page and the helper this long
+PHASES = ("starting", "no-network", "wifi", "connecting", "online", "signin", "done")
+USER_UNITS = ("adswap-chromium.service", "adswap-live.service", "adswap-remote.service")
+
+
+def code(groups=3, n=4, rand=secrets.choice):
+    """'k7mp-3xqz-9tdw': ~59 bits for 3 groups, easy to read off a tv and type on a phone."""
+    return "-".join("".join(rand(ALPHABET) for _ in range(n)) for _ in range(groups))
+
+
+# ---------------------------------------------------------------- nmcli
+
+def split_terse(line):
+    """one line of `nmcli -t` output: fields split on ':', with '\\:' and '\\\\' escaped."""
+    out, cur, esc = [], [], False
+    for ch in line:
+        if esc:
+            cur.append(ch)
+            esc = False
+        elif ch == "\\":
+            esc = True
+        elif ch == ":":
+            out.append("".join(cur))
+            cur = []
+        else:
+            cur.append(ch)
+    out.append("".join(cur))
+    return out
+
+
+def parse_scan(text, skip_prefix="Skipper-"):
+    """`nmcli -t -f SSID,SIGNAL,SECURITY dev wifi list` -> one entry per name, strongest first."""
+    best = {}
+    for line in text.splitlines():
+        f = split_terse(line)
+        if len(f) < 3:
+            continue
+        ssid, sig, sec = f[0], f[1], f[2].strip()
+        if not ssid or (skip_prefix and ssid.startswith(skip_prefix)):
+            continue
+        try:
+            sig = int(sig)
+        except ValueError:
+            sig = 0
+        sec = "" if sec in ("", "--") else sec
+        net = {"ssid": ssid, "signal": sig, "secure": bool(sec), "security": sec,
+               "enterprise": "802.1X" in sec}
+        if ssid not in best or sig > best[ssid]["signal"]:
+            best[ssid] = net
+    return sorted(best.values(), key=lambda n: (-n["signal"], n["ssid"].lower()))
+
+
+def key_mgmt(security, has_password):
+    """the keyfile key-mgmt for a scanned network ('WPA2', 'WPA1 WPA2', 'WPA3', '' ...). None = open."""
+    sec = security or ""
+    if not sec:
+        return "wpa-psk" if has_password else None   # hidden network typed by hand: trust the password field
+    if "WPA3" in sec and "WPA2" not in sec and "WPA1" not in sec:
+        return "sae"
+    return "wpa-psk"
+
+
+def keyfile_escape(s):
+    """a value for a glib key file (networkmanager's keyfile format)."""
+    s = s.replace("\\", "\\\\").replace("\n", "\\n").replace("\t", "\\t").replace("\r", "\\r")
+    if s.startswith(" "):
+        s = "\\s" + s[1:]
+    return s
+
+
+def wifi_keyfile(ssid, password, security, hidden, dev, con_uuid):
+    """a networkmanager keyfile for the home wi-fi. written straight to disk (root, 0600), so the password never
+    shows up on a command line (ps) and stays saved for the next boot."""
+    km = key_mgmt(security, bool(password))
+    lines = ["[connection]", f"id={keyfile_escape(ssid)}", f"uuid={con_uuid}", "type=wifi", "autoconnect=true",
+             "autoconnect-priority=10", f"interface-name={dev}", "",
+             "[wifi]", "mode=infrastructure",
+             # the ssid as bytes: any name round-trips, whatever characters it has
+             "ssid=" + "".join(f"{b};" for b in ssid.encode("utf-8"))]
+    if hidden:
+        lines.append("hidden=true")
+    if km:
+        lines += ["", "[wifi-security]", f"key-mgmt={km}", f"psk={keyfile_escape(password)}"]
+    lines += ["", "[ipv4]", "method=auto", "", "[ipv6]", "method=auto", ""]
+    return "\n".join(lines)
+
+
+def friendly_error(ssid, err):
+    e = (err or "").lower()
+    if "secrets were required" in e or "802-1x" in e or "psk" in e or "password" in e or "auth" in e:
+        return f"That password didn't work for “{ssid}”. Check it and try again."
+    if "no network with ssid" in e or "not found" in e or "timeout" in e or "timed out" in e:
+        return f"Couldn't reach “{ssid}”. Is the box close enough to your router?"
+    if "no internet" in e:
+        return f"Joined “{ssid}”, but it has no internet right now."
+    return f"Couldn't connect to “{ssid}”. Try again, or pick another network."
+
+
+def run_cmd(argv, timeout=60):
+    try:
+        p = subprocess.run(argv, capture_output=True, text=True, timeout=timeout)
+        return p.returncode, p.stdout, p.stderr
+    except subprocess.TimeoutExpired:
+        return 124, "", "timed out"
+    except OSError as e:
+        return 127, "", str(e)
+
+
+class Net:
+    """networkmanager, through nmcli. `run` is swappable for tests."""
+
+    def __init__(self, run=run_cmd, conn_dir="/etc/NetworkManager/system-connections", resolve=socket.getaddrinfo):
+        self.run = run
+        self.conn_dir = Path(conn_dir)
+        self.resolve = resolve
+
+    def nm(self, *args, timeout=60):
+        return self.run(["nmcli", *args], timeout=timeout)
+
+    def wifi_dev(self):
+        self.nm("radio", "wifi", "on", timeout=10)
+        _, out, _ = self.nm("-t", "-f", "DEVICE,TYPE", "device", timeout=10)
+        for line in out.splitlines():
+            f = split_terse(line)
+            if len(f) >= 2 and f[1] == "wifi":
+                return f[0]
+        return None
+
+    def online(self):
+        rc, out, _ = self.run(["ip", "-4", "route", "show", "default"], timeout=5)
+        if rc != 0 or not out.strip():
+            return False
+        try:
+            self.resolve("tv.youtube.com", 443)
+            return True
+        except OSError:
+            return False
+
+    def wait_online(self, secs, sleep=time.sleep, clock=time.monotonic):
+        end = clock() + secs
+        while True:
+            if self.online():
+                return True
+            if clock() >= end:
+                return False
+            sleep(2)
+
+    def lan_ip(self):
+        _, out, _ = self.run(["ip", "-4", "route", "get", "1.1.1.1"], timeout=5)
+        m = re.search(r"\bsrc (\d+\.\d+\.\d+\.\d+)", out)
+        return m.group(1) if m else ""
+
+    def connection(self):
+        """what the box is online through: ('wifi', 'Home') / ('ethernet', '') / ('', '')."""
+        _, out, _ = self.nm("-t", "-f", "NAME,TYPE", "connection", "show", "--active", timeout=10)
+        kind, name = "", ""
+        for line in out.splitlines():
+            f = split_terse(line)
+            if len(f) < 2 or f[0] == HOTSPOT_CON:
+                continue
+            if f[1] in ("802-3-ethernet", "ethernet"):
+                return "ethernet", ""
+            if f[1] in ("802-11-wireless", "wifi") and not kind:
+                kind, name = "wifi", f[0]
+        return kind, name
+
+    def scan(self, dev):
+        _, out, _ = self.nm("-t", "-f", "SSID,SIGNAL,SECURITY", "device", "wifi", "list", "ifname", dev,
+                            "--rescan", "yes", timeout=40)
+        return parse_scan(out)
+
+    def hotspot_up(self, dev, ssid, psk):
+        self.nm("connection", "delete", HOTSPOT_CON, timeout=15)
+        rc, _, err = self.nm(
+            "connection", "add", "type", "wifi", "ifname", dev, "con-name", HOTSPOT_CON, "autoconnect", "no",
+            "ssid", ssid, "802-11-wireless.mode", "ap", "802-11-wireless.band", "bg", "802-11-wireless.channel", "6",
+            "ipv4.method", "shared", "ipv4.addresses", f"{HOTSPOT_IP}/24", "ipv6.method", "disabled",
+            "wifi-sec.key-mgmt", "wpa-psk", "wifi-sec.proto", "rsn", "wifi-sec.pairwise", "ccmp",
+            "wifi-sec.group", "ccmp", "wifi-sec.pmf", "disable", "wifi-sec.psk", psk, timeout=20)
+        if rc != 0:
+            return False, err
+        rc, _, err = self.nm("connection", "up", HOTSPOT_CON, timeout=40)
+        return rc == 0, err
+
+    def hotspot_down(self):
+        self.nm("connection", "down", HOTSPOT_CON, timeout=20)
+        self.nm("connection", "delete", HOTSPOT_CON, timeout=15)
+
+    def connect(self, dev, ssid, password, security, hidden):
+        """join a wi-fi. (ok, error text). on failure the profile is removed again."""
+        con_uuid = str(uuid.uuid4())
+        path = self.conn_dir / f"skipper-{con_uuid}.nmconnection"
+        fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+        with os.fdopen(fd, "w") as f:
+            f.write(wifi_keyfile(ssid, password, security, hidden, dev, con_uuid))
+        self.nm("connection", "load", str(path), timeout=15)
+        rc, _, err = self.nm("--wait", "45", "connection", "up", "uuid", con_uuid, timeout=60)
+        if rc == 0:
+            return True, ""
+        self.nm("connection", "delete", "uuid", con_uuid, timeout=15)
+        try:
+            path.unlink()
+        except FileNotFoundError:
+            pass
+        return False, err or "failed"
+
+
+# ---------------------------------------------------------------- the skipper user's systemd units
+
+class Units:
+    def __init__(self, run=run_cmd, user=USER):
+        self.run = run
+        self.user = user
+
+    def user_ctl(self, *args):
+        rc, _, err = self.run(["systemctl", "--user", "-M", f"{self.user}@", "--no-block", *args], timeout=30)
+        if rc != 0:
+            log.warning("systemctl --user %s: %s", " ".join(args), err.strip())
+        return rc == 0
+
+    def to_signin(self):
+        """take the setup screen down and start the real thing: chromium on youtube tv (where they sign in), skipper
+        and the phone remote. enabled from now on, so they come back after a reboot."""
+        self.user_ctl("stop", "skipper-setup-screen.service")
+        self.user_ctl("enable", *USER_UNITS)
+        self.user_ctl("start", *USER_UNITS)
+
+
+# ---------------------------------------------------------------- the tv's chromium, for the sign-in helper
+
+def signed_in(url):
+    u = urllib.parse.urlsplit(url or "")
+    return u.hostname == "tv.youtube.com" and not u.path.startswith("/welcome") and "adswap-scratch" not in url
+
+
+def pick_target(targets):
+    pages = [t for t in targets if t.get("type") == "page" and t.get("webSocketDebuggerUrl")
+             and "adswap-scratch" not in t.get("url", "")]
+    for want in ("accounts.google.com", "tv.youtube.com", "youtube.com", "google.com"):
+        for t in pages:
+            if want in t.get("url", ""):
+                return t
+    return pages[0] if pages else None
+
+
+KEYS = {   # name -> (key, code, windows virtual key code, text)
+    "Enter": ("Enter", "Enter", 13, "\r"), "Tab": ("Tab", "Tab", 9, ""), "Backspace": ("Backspace", "Backspace", 8, ""),
+    "Escape": ("Escape", "Escape", 27, ""), "ArrowUp": ("ArrowUp", "ArrowUp", 38, ""),
+    "ArrowDown": ("ArrowDown", "ArrowDown", 40, ""), "ArrowLeft": ("ArrowLeft", "ArrowLeft", 37, ""),
+    "ArrowRight": ("ArrowRight", "ArrowRight", 39, ""), " ": (" ", "Space", 32, " "),
+}
+
+
+class Tv:
+    """chromium's devtools on localhost:9222 (adswap-chromium.service). one short connection per call."""
+
+    def __init__(self, base=DEVTOOLS, fetch=None, connect=None):
+        self.base = base
+        self.fetch = fetch or (lambda url: json.loads(urllib.request.urlopen(url, timeout=3).read()))
+        self.connect = connect
+
+    def target(self):
+        try:
+            return pick_target(self.fetch(self.base + "/json/list"))
+        except (OSError, ValueError):
+            return None
+
+    def url(self):
+        t = self.target()
+        return t.get("url", "") if t else ""
+
+    def call(self, method, **params):
+        t = self.target()
+        if not t:
+            raise RuntimeError("the tv's browser isn't up yet")
+        connect = self.connect
+        if connect is None:
+            import websocket
+            connect = lambda u: websocket.create_connection(u, timeout=8, suppress_origin=True)   # noqa: E731
+        ws = connect(t["webSocketDebuggerUrl"])
+        try:
+            ws.send(json.dumps({"id": 1, "method": method, "params": params}))
+            while True:
+                msg = json.loads(ws.recv())
+                if msg.get("id") == 1:
+                    if "error" in msg:
+                        raise RuntimeError(msg["error"].get("message", "devtools error"))
+                    return msg.get("result", {})
+        finally:
+            ws.close()
+
+    def viewport(self):
+        r = self.call("Runtime.evaluate", expression="[innerWidth, innerHeight]", returnByValue=True)
+        w, h = r["result"]["value"]
+        return max(1, int(w)), max(1, int(h))
+
+    def screenshot(self, width=960):
+        w, h = self.viewport()
+        scale = min(1.0, width / w)
+        r = self.call("Page.captureScreenshot", format="jpeg", quality=60,
+                      clip={"x": 0, "y": 0, "width": w, "height": h, "scale": scale})
+        return base64.b64decode(r["data"])
+
+    def tap(self, fx, fy):
+        w, h = self.viewport()
+        x, y = max(0.0, min(1.0, fx)) * w, max(0.0, min(1.0, fy)) * h
+        self.call("Page.bringToFront")
+        self.call("Input.dispatchMouseEvent", type="mouseMoved", x=x, y=y)
+        self.call("Input.dispatchMouseEvent", type="mousePressed", x=x, y=y, button="left", clickCount=1)
+        self.call("Input.dispatchMouseEvent", type="mouseReleased", x=x, y=y, button="left", clickCount=1)
+
+    def scroll(self, dy):
+        w, h = self.viewport()
+        self.call("Input.dispatchMouseEvent", type="mouseWheel", x=w / 2, y=h / 2, deltaX=0, deltaY=dy)
+
+    def type(self, text):
+        self.call("Input.insertText", text=text)
+
+    def key(self, name):
+        key, code_, vk, text = KEYS[name]
+        down = {"type": "keyDown" if text else "rawKeyDown", "key": key, "code": code_, "windowsVirtualKeyCode": vk}
+        if text:
+            down["text"] = text
+        self.call("Input.dispatchKeyEvent", **down)
+        self.call("Input.dispatchKeyEvent", type="keyUp", key=key, code=code_, windowsVirtualKeyCode=vk)
+
+
+# ---------------------------------------------------------------- qr codes
+
+def qr_svg(data):
+    try:
+        import qrcode
+        import qrcode.image.svg
+    except ImportError:
+        return ""
+    img = qrcode.make(data, image_factory=qrcode.image.svg.SvgPathImage, border=0, box_size=10)
+    out = img.to_string()
+    return out.decode() if isinstance(out, bytes) else out
+
+
+def wifi_qr_text(ssid, psk):
+    esc = lambda s: re.sub(r'([\\;,:"])', r"\\\1", s)   # noqa: E731
+    return f"WIFI:T:WPA;S:{esc(ssid)};P:{esc(psk)};;"
+
+
+# ---------------------------------------------------------------- the setup itself
+
+def box_suffix(cpuinfo="/proc/cpuinfo"):
+    try:
+        m = re.search(r"^Serial\s*:\s*([0-9a-fA-F]+)", Path(cpuinfo).read_text(), re.M)
+        if m and int(m.group(1), 16):
+            return m.group(1)[-4:].lower()
+    except (OSError, ValueError):
+        pass
+    return "".join(secrets.choice("0123456789abcdef") for _ in range(4))
+
+
+class Setup:
+    def __init__(self, net, units, tv, state_dir="/var/lib/skipper", hostname=None, clock=time.time):
+        self.net, self.units, self.tv = net, units, tv
+        self.state_dir = Path(state_dir)
+        self.clock = clock
+        self.lock = threading.Lock()
+        self.jobs = queue.Queue()
+        self.hostname = hostname or socket.gethostname()
+        suffix = self.hostname.rsplit("-", 1)[-1] if "-" in self.hostname else box_suffix()
+        self.hotspot_ssid = f"Skipper-{suffix}"
+        self.hotspot_psk = code(2)        # fresh every start; only ever shown on the tv
+        self.token = secrets.token_urlsafe(16)
+        self.phase = "starting"
+        self.error = ""
+        self.networks = []
+        self.dev = None
+        self.target_ssid = ""
+        self.via = ("", "")
+        self.ip = ""
+        self.signin_since = 0.0
+        self.done_at = 0.0
+        self._streak = 0
+        self.stop = threading.Event()
+
+    # -------- state
+    def set(self, **kw):
+        with self.lock:
+            for k, v in kw.items():
+                setattr(self, k, v)
+            phase = self.phase
+        if "phase" in kw:
+            log.info("phase: %s%s", phase, f" ({self.error})" if self.error else "")
+            self.save_phase(phase)
+
+    def save_phase(self, phase):
+        # world-readable on purpose: the desktop session's start script reads it to know what to show
+        p = self.state_dir / "phase"
+        tmp = p.with_suffix(".tmp")
+        tmp.write_text(phase + "\n")
+        os.chmod(tmp, 0o644)
+        os.replace(tmp, p)
+
+    def saved_phase(self):
+        try:
+            return (self.state_dir / "phase").read_text().strip()
+        except OSError:
+            return ""
+
+    def password(self):
+        try:
+            return (self.state_dir / "private" / "password").read_text().strip()
+        except OSError:
+            return ""
+
+    def setup_url(self):
+        host = self.ip or f"{self.hostname}.local"
+        return f"http://{host}/?k={self.token}"
+
+    # -------- the flow (one worker thread runs every network step in order)
+    def run(self):
+        if (self.state_dir / "setup.done").exists():
+            return
+        if self.saved_phase() in ("signin", "done"):
+            # rebooted while signing in: their wifi works and skipper's units are enabled. a keyboard can finish
+            # the sign-in from here; don't hold the box in setup over it.
+            self.finish("rebooted during sign-in")
+            return
+        self.set(phase="starting")
+        self.dev = self.net.wifi_dev()
+        if self.net.wait_online(BOOT_WAIT_S):
+            self.went_online()
+        elif self.dev:
+            self.networks = self.net.scan(self.dev)
+            self.start_hotspot()
+        else:
+            self.set(phase="no-network", error="")
+            while not self.stop.is_set() and not self.net.wait_online(30):
+                pass
+            self.went_online()
+        while not self.stop.is_set():
+            try:
+                job = self.jobs.get(timeout=3)
+            except queue.Empty:
+                self.tick()
+                continue
+            try:
+                job()
+            except Exception:                      # never leave the tv on a dead screen
+                log.exception("setup step failed")
+                if self.phase == "connecting":
+                    self.start_hotspot(error="Something went wrong. Try again.")
+
+    def tick(self):
+        if self.phase == "signin":
+            self.check_signed_in()
+        elif self.phase == "done" and self.clock() - self.done_at > LINGER_S:
+            self.stop.set()
+
+    def start_hotspot(self, error=""):
+        ok, err = self.net.hotspot_up(self.dev, self.hotspot_ssid, self.hotspot_psk)
+        if not ok:
+            log.error("hotspot: %s", err.strip())
+            error = error or "The box couldn't start its own Wi-Fi. Plug in a network cable, or restart it."
+        self.set(phase="wifi", error=error, target_ssid="")
+
+    def went_online(self):
+        self.set(phase="online", error="", via=self.net.connection(), ip=self.net.lan_ip())
+
+    def join(self, ssid, password, hidden):
+        sec = next((n["security"] for n in self.networks if n["ssid"] == ssid), "")
+        self.set(phase="connecting", error="", target_ssid=ssid)
+        time.sleep(2)                          # let the phone get its answer before its wi-fi goes away
+        self.net.hotspot_down()
+        ok, err = self.net.connect(self.dev, ssid, password, sec, hidden)
+        if ok and not self.net.wait_online(ONLINE_WAIT_S):
+            ok, err = False, "no internet"
+        if ok:
+            self.went_online()
+            return
+        log.warning("joining %r failed: %s", ssid, err.strip())
+        self.networks = self.net.scan(self.dev) or self.networks
+        self.start_hotspot(error=friendly_error(ssid, err))
+
+    def start_signin(self):
+        if self.phase not in ("online", "signin"):
+            return False
+        if self.phase == "online":
+            self.set(phase="signin", signin_since=self.clock())
+            self.units.to_signin()
+        return True
+
+    def check_signed_in(self):
+        if self.clock() - self.signin_since > SIGNIN_TIMEOUT_S:
+            self.finish("sign-in timed out")
+            return
+        if self.clock() - self.signin_since < 20:
+            return
+        self._streak = self._streak + 1 if signed_in(self.tv.url()) else 0
+        if self._streak >= 3:
+            self.finish("signed in to youtube tv")
+
+    def finish(self, why):
+        log.info("setup done: %s", why)
+        (self.state_dir / "setup.done").write_text(why + "\n")
+        self.set(phase="done", done_at=self.clock())
+
+    # -------- what the pages get
+    def tv_view(self):
+        with self.lock:
+            v = {"phase": self.phase, "error": self.error, "hostname": self.hostname, "ssid": self.via[1],
+                 "via": self.via[0], "target": self.target_ssid, "hotspot": self.hotspot_ssid}
+            phase = self.phase
+        if phase == "wifi":
+            v["psk"] = self.hotspot_psk
+            v["wifi_qr"] = qr_svg(wifi_qr_text(self.hotspot_ssid, self.hotspot_psk))
+        if phase == "online":
+            v["url"] = self.setup_url()
+            v["url_short"] = self.setup_url().split("/?")[0]
+            v["setup_qr"] = qr_svg(self.setup_url())
+            v["password"] = self.password()
+        return v
+
+    def phone_view(self):
+        with self.lock:
+            v = {"phase": self.phase, "error": self.error, "hostname": self.hostname, "ssid": self.via[1],
+                 "via": self.via[0], "target": self.target_ssid, "networks": self.networks}
+            phase = self.phase
+        if phase in ("signin", "done"):
+            v["password"] = self.password()
+            v["remote"] = f"http://{self.ip or self.hostname + '.local'}:8080/"
+            v["ssh"] = f"ssh {USER}@{self.hostname}.local"
+        return v
+
+
+# ---------------------------------------------------------------- http
+
+def client_kind(ip, token_ok):
+    try:
+        a = ipaddress.ip_address(ip)
+    except ValueError:
+        return None
+    if getattr(a, "ipv4_mapped", None):
+        a = a.ipv4_mapped
+    if a.is_loopback:
+        return "tv"
+    if a in HOTSPOT_NET:
+        return "hotspot"
+    return "lan" if token_ok else None
+
+
+class Handler(http.server.BaseHTTPRequestHandler):
+    app: Setup = None
+    server_version = "skipper-setup"
+    sys_version = ""
+
+    def log_message(self, fmt, *args):
+        log.debug("%s %s", self.client_address[0], fmt % args)
+
+    # -------- helpers
+    def send(self, code_, body=b"", ctype="text/plain; charset=utf-8", headers=()):
+        if isinstance(body, str):
+            body = body.encode()
+        self.send_response(code_)
+        self.send_header("Content-Type", ctype)
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("X-Frame-Options", "DENY")
+        self.send_header("Referrer-Policy", "no-referrer")
+        self.send_header("X-Content-Type-Options", "nosniff")
+        for k, v in headers:
+            self.send_header(k, v)
+        self.end_headers()
+        if self.command != "HEAD":
+            self.wfile.write(body)
+
+    def json(self, obj, code_=200):
+        self.send(code_, json.dumps(obj), "application/json")
+
+    def redirect(self, where, headers=()):
+        self.send(302, "", headers=(("Location", where), *headers))
+
+    def cookie_token(self):
+        for part in (self.headers.get("Cookie") or "").split(";"):
+            k, _, v = part.strip().partition("=")
+            if k == COOKIE:
+                return v
+        return ""
+
+    def token_ok(self, t):
+        return bool(t) and secrets.compare_digest(t, self.app.token)
+
+    def host_ok(self):
+        host = (self.headers.get("Host") or "").rsplit(":", 1)[0].strip("[]").lower()
+        s = self.app
+        return host in {"localhost", "127.0.0.1", "::1", HOTSPOT_IP, s.ip, s.hostname.lower(),
+                        f"{s.hostname.lower()}.local"} - {""}
+
+    def who(self):
+        return client_kind(self.client_address[0], self.token_ok(self.cookie_token()))
+
+    def body_json(self):
+        n = min(int(self.headers.get("Content-Length") or 0), 8192)
+        try:
+            return json.loads(self.rfile.read(n) or b"{}")
+        except ValueError:
+            return {}
+
+    def static(self, name, ctype):
+        p = WEB / name
+        if not p.is_file():
+            return self.send(404, "not found")
+        self.send(200, p.read_bytes(), ctype)
+
+    # -------- GET
+    def do_HEAD(self):
+        self.do_GET()
+
+    def do_GET(self):
+        path, _, qs = self.path.partition("?")
+        kind = client_kind(self.client_address[0], False)
+        if not self.host_ok():
+            # a phone on the hotspot asking for any other site (its captive-portal check included): send it here
+            if kind == "hotspot":
+                return self.redirect(f"http://{HOTSPOT_IP}/")
+            return self.send(421, "wrong host")
+        if path.startswith("/fonts/") and re.fullmatch(r"/fonts/[A-Za-z0-9-]+\.woff2", path):
+            return self.static(path[1:], "font/woff2")
+        if path == "/setup.css":
+            return self.static("setup.css", "text/css")
+        if path == "/tv":
+            return self.static("tv.html", "text/html; charset=utf-8") if kind == "tv" else self.send(403, "tv only")
+        if path == "/api/tv":
+            return self.json(self.app.tv_view()) if kind == "tv" else self.send(403, "tv only")
+        if path == "/":
+            t = urllib.parse.parse_qs(qs).get("k", [""])[0]
+            if t and self.token_ok(t):
+                # trade the link's token for a cookie, and drop it from the address bar
+                return self.redirect("/", ((
+                    "Set-Cookie", f"{COOKIE}={t}; Path=/; HttpOnly; SameSite=Strict; Max-Age=86400"),))
+            if self.who() is None:
+                return self.static("locked.html", "text/html; charset=utf-8")
+            return self.static("phone.html", "text/html; charset=utf-8")
+        who = self.who()
+        if who is None:
+            return self.send(403, "scan the code on your tv first")
+        if path == "/api/state":
+            return self.json(self.app.phone_view())
+        if path == "/api/screen":
+            if self.app.phase not in ("signin", "done"):
+                return self.send(409, "not signing in")
+            try:
+                return self.send(200, self.app.tv.screenshot(), "image/jpeg")
+            except Exception as e:
+                return self.send(503, str(e))
+        return self.send(404, "not found")
+
+    # -------- POST
+    def do_POST(self):
+        # json + a custom header: a page on another site can't make a browser send this (no simple request)
+        if (not self.host_ok() or self.headers.get("X-Skipper") != "1"
+                or not (self.headers.get("Content-Type") or "").startswith("application/json")):
+            return self.send(403, "no")
+        who = self.who()
+        if who is None:
+            return self.send(403, "scan the code on your tv first")
+        s, path, b = self.app, self.path.partition("?")[0], self.body_json()
+        if path == "/api/wifi":
+            ssid, pw, hidden = str(b.get("ssid", ""))[:32], str(b.get("password", ""))[:63], bool(b.get("hidden"))
+            if s.phase != "wifi":
+                return self.json({"ok": False, "error": "not now"}, 409)
+            if not ssid or len(ssid.encode()) > 32:
+                return self.json({"ok": False, "error": "Pick a network first."}, 400)
+            if pw and len(pw) < 8:
+                return self.json({"ok": False, "error": "Wi-Fi passwords are at least 8 characters."}, 400)
+            s.jobs.put(lambda: s.join(ssid, pw, hidden))
+            return self.json({"ok": True})
+        if path == "/api/signin":
+            return self.json({"ok": s.start_signin()})
+        if path == "/api/finish":
+            if s.phase == "signin":
+                s.finish("they said they're signed in")
+            return self.json({"ok": True})
+        if path in ("/api/tap", "/api/type", "/api/key", "/api/scroll"):
+            if s.phase not in ("signin", "done"):
+                return self.json({"ok": False, "error": "not signing in"}, 409)
+            try:
+                if path == "/api/tap":
+                    s.tv.tap(float(b.get("x", 0)), float(b.get("y", 0)))
+                elif path == "/api/type":
+                    s.tv.type(str(b.get("text", ""))[:512])
+                elif path == "/api/scroll":
+                    s.tv.scroll(max(-2000, min(2000, int(b.get("dy", 0)))))
+                else:
+                    k = str(b.get("key", ""))
+                    if k not in KEYS:
+                        return self.json({"ok": False, "error": "unknown key"}, 400)
+                    s.tv.key(k)
+            except Exception as e:
+                return self.json({"ok": False, "error": str(e)}, 503)
+            return self.json({"ok": True})
+        return self.send(404, "not found")
+
+
+class Server(http.server.ThreadingHTTPServer):
+    daemon_threads = True
+    address_family = socket.AF_INET6
+
+    def server_bind(self):
+        self.socket.setsockopt(socket.IPPROTO_IPV6, socket.IPV6_V6ONLY, 0)   # v4 and v6 on one socket
+        super().server_bind()
+
+
+def main(argv=None):
+    ap = argparse.ArgumentParser(description="skipper first-time setup (wi-fi + youtube tv sign-in)")
+    ap.add_argument("--port", type=int, default=80)
+    ap.add_argument("--state", default="/var/lib/skipper")
+    a = ap.parse_args(argv)
+    logging.basicConfig(level=logging.INFO, format="%(levelname)s %(message)s")
+    state = Path(a.state)
+    if (state / "setup.done").exists():
+        log.info("setup already done")
+        return 0
+    state.mkdir(parents=True, exist_ok=True)
+    setup = Setup(Net(), Units(), Tv(), state)
+    Handler.app = setup
+    srv = Server(("::", a.port), Handler)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    log.info("serving on :%d", a.port)
+    try:
+        setup.run()
+    finally:
+        srv.shutdown()
+        if setup.phase == "wifi":
+            setup.net.hotspot_down()
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

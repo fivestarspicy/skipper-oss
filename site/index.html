@@ -99,8 +99,22 @@
 
 <section id="install">
   <div class="eyebrow">Install</div>
-  <h2>One command and a login.</h2>
-  <p class="lead">Open a terminal on the Pi and paste this. It checks your Pi first, installs everything, and opens YouTube TV on your TV. You sign in once, and that's it.</p>
+  <h2>Plug it in, sign in once.</h2>
+  <div class="flash">
+    <div class="eyebrow">Easiest · no terminal, no keyboard</div>
+    <h3>Flash a card. Plug it in. Finish on your phone.</h3>
+    <ol class="steps">
+      <li><b class="mono">01 · FLASH</b><span>Put the Skipper image on a 16&nbsp;GB+ microSD card with <a href="https://www.raspberrypi.com/software/">Raspberry Pi Imager</a> (Choose OS → Use custom). Skip its customisation step.</span></li>
+      <li><b class="mono">02 · PLUG IN</b><span>The card into the Pi, the Pi into the TV, then power. The first start takes a minute or two.</span></li>
+      <li><b class="mono">03 · YOUR TURN</b><span>Scan the code on the TV to put it on your Wi-Fi. Then your phone becomes the TV's keyboard: sign in to YouTube TV.</span></li>
+      <li><b class="mono">04 · DONE</b><span>It starts with the Pi, covers the breaks, and updates itself overnight.</span></li>
+    </ol>
+    <div class="btns"><a class="btn primary" href="https://github.com/fivestarspicy/skipper-oss/releases/latest/download/skipper-rpi.img.xz">Download the SD card image</a><a class="btn" href="https://github.com/fivestarspicy/skipper-oss/blob/main/docs/sd-image.md">How it works</a></div>
+    <p class="aside">For a Raspberry Pi 5. About 1.6&nbsp;GB, with a <a href="https://github.com/fivestarspicy/skipper-oss/releases/latest">SHA-256 checksum</a> on the release page. Every box makes its own password and keys the first time it starts: nothing secret is shared between boxes.</p>
+  </div>
+
+  <h3 class="sub">Already running Raspberry Pi OS? One command.</h3>
+  <p class="aside">Open a terminal on the Pi and paste this. It checks your Pi first, installs everything, and opens YouTube TV on your TV. You sign in once, and that's it.</p>
   <div class="cmd">
 <pre id="cmd" class="code mono">curl -fsSL https://raw.githubusercontent.com/fivestarspicy/skipper-oss/main/get.sh | bash</pre>
     <button type="button" class="copy" data-copy="#cmd" aria-label="Copy the install command">Copy</button>

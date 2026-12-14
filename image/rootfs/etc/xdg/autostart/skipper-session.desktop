@@ -1,0 +1,6 @@
+[Desktop Entry]
+Type=Application
+Name=Skipper
+Comment=First-time setup screen, then Skipper itself
+Exec=/usr/local/lib/skipper-setup/session-start
+NoDisplay=true

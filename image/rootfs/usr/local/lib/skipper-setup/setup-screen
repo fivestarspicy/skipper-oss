@@ -1,0 +1,8 @@
+#!/bin/sh
+# the tv's setup screen: a kiosk chromium on the local setup page, with a throwaway profile (the real one,
+# ~/.config/adswap-chromium, is only for youtube tv). skipper-setup-screen.service runs this.
+for c in chromium chromium-browser; do command -v "$c" >/dev/null && exec "$c" \
+  --ozone-platform=wayland --kiosk --noerrdialogs --disable-infobars --no-first-run --disable-translate \
+  --password-store=basic --disable-features=TranslateUI --check-for-update-interval=31536000 \
+  --user-data-dir="${XDG_RUNTIME_DIR:-/tmp}/skipper-setup-chromium" "http://127.0.0.1/tv"; done
+echo "no chromium found" >&2; exit 1

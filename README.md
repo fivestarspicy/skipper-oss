@@ -29,7 +29,9 @@ Measured offline on 49 recorded broadcasts (NFL, college football, NBA, WNBA, ML
 
 ## Install
 
-On the Pi, as your normal desktop user, in a terminal:
+**Easiest, no terminal:** flash `skipper-rpi.img.xz` from the [latest release](https://github.com/fivestarspicy/skipper-oss/releases/latest) to a microSD card with Raspberry Pi Imager (Use custom, skip customisation), plug the Pi into the TV, and follow the screen: a QR code puts it on your Wi-Fi, a second one makes your phone the TV's keyboard for the YouTube TV sign-in. Details: [docs/sd-image.md](docs/sd-image.md).
+
+**On a Pi that already runs Raspberry Pi OS**, as your normal desktop user, in a terminal:
 
 ```
 curl -fsSL https://raw.githubusercontent.com/fivestarspicy/skipper-oss/main/get.sh | bash
@@ -65,6 +67,7 @@ The trained detector ships in `pi/model/` (trained on 49 games' worth of per-sec
 ## Repo layout
 
 - `get.sh`: the one-command install; `AGENTS.md`: the install playbook for coding agents
+- `image/`: the SD card image builder and its first-boot setup (Wi-Fi hotspot, phone sign-in helper)
 - `pi/adswap/`: the runtime (`live.py` main loop, `preflight.py` / `doctor.py` install checks, `detector.py`, `state.py` state machine, `player.py` Chromium/DevTools, `cover.py` overlay, `cec.py`, `guards.py` fail-safes, `collect.py` frame collector)
 - `pi/tests/`: unit tests (synthetic inputs; no hardware needed)
 - `pi/systemd/`: service units for unattended use
