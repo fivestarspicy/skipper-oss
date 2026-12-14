@@ -8,7 +8,7 @@ three `systemd --user` units (the pi's chromium + overlay need the desktop sessi
 
 | unit | runs |
 | --- | --- |
-| `adswap-chromium.service` | chromium on tv.youtube.com with devtools on :9222 (`python -m adswap.player chromium`, i.e. `player.start_chromium`). restarts on failure |
+| `adswap-chromium.service` | chromium on tv.youtube.com with devtools on :9222 (`python -m adswap.player chromium`, i.e. `player.start_chromium`). restarts on failure. 25 s after each start it parks the mouse pointer off-screen (`park_pointer.py`, labwc's virtual pointer, no root) |
 | `adswap-live.service` | `adswap.live --player` (hides breaks). wants + starts after chromium |
 | `adswap-queue.service` | `run_queue.sh` (collects training frames). wants + starts after chromium |
 
