@@ -919,7 +919,8 @@ class Remote:
 
     def guide_view(self):
         return {"fetched_at": self.guide.fetched_at, "age_s": self.guide.age_s(), "error": self.guide.error,
-                "channels": self.guide.channels, "sections": sections(self.guide.channels, self.favorites)}
+                "channels": self.guide.channels,
+                "sections": {**sections(self.guide.channels, self.favorites), "recent": list(self.recent)}}
 
     def _say(self, text, secs=8.0):
         self.note = (text, self.clock() + secs)
@@ -1294,7 +1295,7 @@ class Remote:
         """what the tv-remote listener (adswap.cec_keys) found: works / no keys yet / no cec on this box."""
         v = ctl.read_json(self.dir / "cec.json")
         if not v:
-            return {"state": "off", "line": "TV remote: not set up on this box"}
+            return {"state": "off", "line": "The TV-remote listener isn't running on this box (adswap-cec-keys)."}
         keys = sorted(v.get("keys") or {})
         if not v.get("device"):
             return {"state": "none", "line": "Your TV remote can't reach Skipper (no HDMI-CEC on this box). Use your phone."}
@@ -1389,6 +1390,7 @@ MANIFEST = {"name": "Skipper", "short_name": "Skipper", "start_url": "/", "displ
             "background_color": "#0d1117", "theme_color": "#0d1117",
             "icons": [{"src": "/icon.png", "sizes": "180x180", "type": "image/png"}]}
 PAGE = Path(__file__).with_name("remote.html")
+CLASSIC = Path(__file__).with_name("remote-classic.html")   # the full maintainer page: training, insights, review
 
 
 PAIR_OPEN = ("/api/pair/word", "/api/pair/show", "/api/pair/status")   # what an unpaired phone may call
@@ -1397,6 +1399,7 @@ SHOW_GAP_S = 10.0   # "show the code on my tv" at most this often, from anyone
 
 def make_handler(remote, token=None, page=None, pairing=None, trust_loopback=True):
     page_bytes = page if page is not None else PAGE.read_bytes()
+    classic_bytes = CLASSIC.read_bytes() if page is None and CLASSIC.exists() else page_bytes
     last_show = [0.0]
     icon = png_icon()
 
@@ -1525,6 +1528,8 @@ def make_handler(remote, token=None, page=None, pairing=None, trust_loopback=Tru
                 return
             if path in ("/", "/index.html"):
                 self._send(200, page_bytes, "text/html; charset=utf-8", cache="no-cache")
+            elif path == "/classic":
+                self._send(200, classic_bytes, "text/html; charset=utf-8", cache="no-cache")
             elif path == "/manifest.webmanifest":
                 self._send(200, json.dumps(MANIFEST).encode(), "application/manifest+json", cache="no-cache")
             elif path in ("/icon.png", "/apple-touch-icon.png"):

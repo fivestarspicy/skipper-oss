@@ -281,7 +281,7 @@ class LabelCaptureSkipsReview(unittest.TestCase):
 
 class PageHasTheReview(unittest.TestCase):
     def test_page(self):
-        html = remote.PAGE.read_text()
+        html = remote.CLASSIC.read_text()   # the review lives on the full maintainer page (/classic)
         self.assertIn('id="revSec"', html)
         self.assertIn("/api/review/thumb.jpg", html)
         self.assertIn("URL.createObjectURL", html)

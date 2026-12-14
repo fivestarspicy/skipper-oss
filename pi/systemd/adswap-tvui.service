@@ -1,0 +1,18 @@
+[Unit]
+Description=skipper: what the tv shows of skipper itself (pairing code, now bar, notes), drawn above everything
+After=adswap-remote.service graphical-session.target
+Wants=adswap-remote.service
+PartOf=graphical-session.target
+
+[Service]
+# same wayland session as cover.py (see adswap-chromium.service)
+Environment=WAYLAND_DISPLAY=wayland-0
+Environment=XDG_RUNTIME_DIR=/run/user/1000
+Environment=DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/1000/bus
+WorkingDirectory=%h/adswap-box
+ExecStart=%h/adswap-box/.venv/bin/python -m adswap.tvui --port 8080
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=graphical-session.target
