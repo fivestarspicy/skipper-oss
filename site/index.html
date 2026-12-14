@@ -99,23 +99,30 @@
 
 <section id="install">
   <div class="eyebrow">Install</div>
-  <h2>Three commands and a login.</h2>
-  <p class="lead">On the Pi. Then sign in to YouTube TV once, and point it at a game.</p>
-<pre class="code mono">mkdir -p ~/skipper-src &amp;&amp; cd ~/skipper-src
-curl -fsSL https://github.com/fivestarspicy/skipper-oss/releases/latest/download/skipper.tar.gz | tar -xz --strip-components=1
-./install.sh --player --systemd</pre>
-  <p class="aside">It keeps itself up to date after that: new versions install overnight, and roll back on their own if they don't start.</p>
-  <p class="aside">Have Claude Code? SSH into the Pi, start it, and paste this. It reads the README so you don't have to.</p>
+  <h2>One command and a login.</h2>
+  <p class="lead">Open a terminal on the Pi and paste this. It checks your Pi first, installs everything, and opens YouTube TV on your TV. You sign in once, and that's it.</p>
+  <div class="cmd">
+<pre id="cmd" class="code mono">curl -fsSL https://raw.githubusercontent.com/fivestarspicy/skipper-oss/main/get.sh | bash</pre>
+    <button type="button" class="copy" data-copy="#cmd" aria-label="Copy the install command">Copy</button>
+  </div>
+  <ol class="steps">
+    <li><b class="mono">01 · CHECKS</b><span>Your Pi, its OS, the screen and the network, before it changes anything. If something's off, it tells you exactly how to fix it.</span></li>
+    <li><b class="mono">02 · INSTALLS</b><span>About ten minutes the first time, mostly building the model. Running it again is safe.</span></li>
+    <li><b class="mono">03 · YOUR TURN</b><span>YouTube TV opens on the TV. Sign in once with the Pi's keyboard and mouse.</span></li>
+    <li><b class="mono">04 · DONE</b><span>It starts with the Pi, covers the breaks, and updates itself overnight. If an update doesn't start, it rolls back.</span></li>
+  </ol>
+  <p class="aside">Needs a Raspberry Pi 5 (a 4 GB Pi 4 might work) running Raspberry Pi OS (64-bit) with the desktop, plugged into the TV. Type <span class="mono">skipper</span> any time to check it's healthy.</p>
+
+  <h3 class="sub">Or let your coding agent do it</h3>
+  <p class="aside">Have Claude Code or another coding agent? Start it on the Pi (on the Pi itself or over SSH) and paste this. It checks the Pi, installs Skipper, fixes what it can, and tells you when it's your turn to sign in. It never asks for your password.</p>
   <div class="prompt">
-    <div class="prompt-head"><span class="mono">PROMPT FOR CLAUDE CODE</span><button type="button" class="copy" data-copy="#prompt">Copy prompt</button></div>
-<pre id="prompt" class="mono">Set up Skipper on this Raspberry Pi: https://github.com/fivestarspicy/skipper-oss
-1. Check this is 64-bit Raspberry Pi OS with a desktop session (uname -m = aarch64). Tell me the Pi model and RAM.
-2. Download the latest release into ~/skipper-src (curl -fsSL https://github.com/fivestarspicy/skipper-oss/releases/latest/download/skipper.tar.gz | tar -xz --strip-components=1) and run ./install.sh --player --systemd. That also turns on nightly automatic updates.
-3. The first run builds the model file and takes a few minutes. If the installer says anything is still missing, fix it as the README says. Ask me if I want my own cover picture instead of the default one.
-4. Run the tests. Then start Chromium in player mode and tell me when to sign in to YouTube TV.
-5. Do a dry run, then enable the services from pi/systemd/README.md.
-6. If you had to fix or work around anything (a README gap, a different Pi, a new overlay), offer to open a pull request against fivestarspicy/skipper-oss so the next person doesn't hit it.
-Ask before changing anything outside ~/skipper-src, ~/adswap-box, ~/.config/skipper and ~/.config/systemd/user.</pre>
+    <div class="prompt-head"><span class="mono">PROMPT FOR YOUR CODING AGENT</span><button type="button" class="copy" data-copy="#prompt">Copy prompt</button></div>
+<pre id="prompt" class="mono">Set up Skipper on this Raspberry Pi so the only thing I have to do is sign in to YouTube TV on the TV. The playbook is https://github.com/fivestarspicy/skipper-oss/blob/main/AGENTS.md. Follow it.
+1. Check the Pi without changing anything: curl -fsSL https://raw.githubusercontent.com/fivestarspicy/skipper-oss/main/get.sh | bash -s -- --check. Tell me the Pi model, RAM and OS in one line, and fix anything that FAILs. Ask me before you use sudo for anything other than the installer.
+2. Install: cd ~/skipper-src && ./install.sh --box. It takes 5 to 15 minutes the first time, so run it in the background if your tool calls time out. While it runs, read ~/skipper-src/AGENTS.md and ask me if I want my own picture over the ads.
+3. Run skipper doctor --json and fix every FAIL, until the only thing left is my YouTube TV sign-in. Then tell me to sign in on the TV, and wait for it with skipper signin --json. Never ask for my password or type it for me.
+4. Once I'm signed in, run skipper selftest and skipper doctor. Then tell me in a few short lines what works, what to do now, and anything you couldn't fix.
+Only change files in the folders AGENTS.md lists. If you had to work around something, offer to open a pull request against fivestarspicy/skipper-oss so the next person doesn't run into it.</pre>
   </div>
 </section>
 
