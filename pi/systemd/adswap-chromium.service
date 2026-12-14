@@ -11,6 +11,9 @@ Environment=DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/1000/bus
 WorkingDirectory=%h/adswap-box
 # player.start_chromium() flags + profile (~/.config/adswap-chromium); stays in the foreground until chromium exits
 ExecStart=%h/adswap-box/.venv/bin/python -m adswap.player chromium
+# nothing on the box uses the mouse, but labwc leaves its pointer on screen over the tv: park it in the bottom-right
+# pixel once chromium is up (park_pointer.py, stdlib only, no root). '-' and '&': never holds up or fails the unit
+ExecStartPost=-/bin/sh -c '(sleep 25; python3 %h/adswap-box/park_pointer.py) >/dev/null 2>&1 &'
 Restart=on-failure
 RestartSec=5
 
