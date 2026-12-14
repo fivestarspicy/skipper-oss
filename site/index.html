@@ -25,6 +25,7 @@
   <a class="logo" href="/">Skipper<b>.</b></a>
   <div class="links">
     <a href="#how">How it works</a>
+    <a href="#install">Install</a>
     <a href="#pricing">Pricing</a>
     <a href="#limits">Limits</a>
     <a href="https://github.com/fivestarspicy/skipper-oss">GitHub ↗</a>
@@ -36,7 +37,7 @@
   <h1>Skip the ads,<br>not the game.</h1>
   <p>Skipper spots commercial breaks in live sports and covers them with a calm picture, sound off, until the game comes back. Watch football without the mental junk food.</p>
   <div class="btns">
-    <a class="btn primary" href="https://github.com/fivestarspicy/skipper-oss">Get it on GitHub</a>
+    <a class="btn primary" href="#install">Set it up</a>
     <a class="btn" href="#demo">Watch the demo (no ads)</a>
   </div>
 </header>
@@ -55,10 +56,12 @@
       <div class="layer yours" aria-hidden="true">
         <div class="cover">
           <img src="/img/cover.jpg" alt="">
+          <div class="shade"></div>
           <div class="cover-card">
-            <b>Commercial break.</b>
-            <span>Nothing in it needs you. This lifts when the game is back.</span>
-            <em class="mono">ads skipped tonight: <span class="count">22</span></em>
+            <div class="cc-top mono"><i></i>Ad break<span class="brk-clock">0:00</span></div>
+            <b>Nothing in it needs you.</b>
+            <span>Sound's off. This lifts when the game is back.</span>
+            <div class="cc-foot mono"><span>ads skipped tonight</span><span class="count">22</span></div>
           </div>
         </div>
       </div>
@@ -72,7 +75,7 @@
   <ol class="board">
     <li data-step="game"><div class="thumb"><img src="/img/field.svg" alt=""></div><b class="mono">GAME</b><span>3rd and 7. Football is happening. Nobody is selling anything.</span></li>
     <li data-step="ad"><div class="thumb ad-thumb"><span>NO-SWEAT BET*</span></div><b class="mono">AD</b><span>An ad cuts in with the next one, and the next one. Skipper squints at it for a few seconds.</span></li>
-    <li data-step="covered"><div class="thumb"><img src="/img/cover.jpg" alt=""></div><b class="mono">COVERED</b><span>Cover slides up, sound off. The counter ticks up by one.</span></li>
+    <li data-step="covered"><div class="thumb"><img src="/img/cover.jpg" alt=""><i class="mini-card"></i></div><b class="mono">COVERED</b><span>Cover slides up, sound off. A small card keeps the break clock and the count.</span></li>
     <li data-step="back"><div class="thumb"><img src="/img/field.svg" alt=""></div><b class="mono">GAME</b><span>"Welcome back." The cover lifts and the sound comes back.</span></li>
   </ol>
 </section>
