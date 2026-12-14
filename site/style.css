@@ -132,11 +132,21 @@ h2{font:800 clamp(30px,5vw,42px)/1.1 var(--display);letter-spacing:-.025em;margi
 
 .code{background:#151515;color:#e8e6df;border-radius:10px;padding:20px 22px;font-size:14px;line-height:1.7;overflow-x:auto}
 .aside{margin-top:18px;color:var(--body);font-size:15.5px}
+.cmd{position:relative}
+.cmd .code{padding-right:104px;white-space:pre}
+.cmd .copy{position:absolute;top:50%;right:12px;transform:translateY(-50%);min-width:76px;background:#e8e6df;color:#151515}
+.steps{list-style:none;display:grid;grid-template-columns:repeat(4,1fr);gap:18px;margin-top:26px}
+.steps li{border-top:2px solid var(--ink);padding-top:10px}
+.steps li:nth-child(3){border-color:var(--acc)}
+.steps b{display:block;font-size:12px;font-weight:600;letter-spacing:.04em;margin-bottom:4px}
+.steps li:nth-child(3) b{color:var(--acc)}
+.steps span{color:var(--body);font-size:14.5px;line-height:1.5}
+.sub{font:700 20px var(--display);letter-spacing:-.01em;margin-top:48px}
 .prompt{margin-top:14px;background:var(--card);border:1px solid var(--line);border-radius:10px;overflow:hidden}
 .prompt-head{display:flex;justify-content:space-between;align-items:center;padding:10px 14px;border-bottom:1px solid var(--line)}
 .prompt-head span{font-size:12px;color:var(--mute)}
 .copy{background:var(--ink);color:var(--bg);font:600 13px Inter;padding:7px 12px;border-radius:6px;border:0;cursor:pointer;min-width:112px}
-.prompt pre{padding:14px 16px;font-size:12.5px;line-height:1.6;color:#333;white-space:pre-wrap}
+.prompt pre{padding:14px 16px;font-size:12.5px;line-height:1.6;color:#333;white-space:pre-wrap;overflow-wrap:anywhere}
 
 .price{display:grid;grid-template-columns:1fr 1fr;gap:18px}
 .pc{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:28px}
@@ -179,7 +189,9 @@ footer a{text-decoration:none}footer a:hover{color:var(--ink)}
 
 @media (max-width:760px){
   .links a:not(:last-child){display:none}
-  .board{grid-template-columns:1fr 1fr}
+  .board,.steps{grid-template-columns:1fr 1fr}
+  .cmd .code{padding-right:22px;padding-bottom:58px;white-space:pre-wrap;word-break:break-all}
+  .cmd .copy{top:auto;bottom:12px;transform:none}
   .three,.stats,.price,.wip{grid-template-columns:1fr}
   .three{gap:22px}
   .hero{padding-top:36px}
