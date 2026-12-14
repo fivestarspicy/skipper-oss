@@ -8,6 +8,16 @@
   const chipText = screen.querySelector('.chip-text');
   const count = screen.querySelector('.count');
   const clock = screen.querySelector('.clock');
+  const brkClock = screen.querySelector('.brk-clock');
+  let brkTimer = null;
+  // the "ad break 0:14" caption, like the one the Pi draws on the cover
+  function breakClock(on) {
+    clearInterval(brkTimer);
+    if (!on) return;
+    let s = 0;
+    brkClock.textContent = '0:00';
+    brkTimer = setInterval(() => { s += 1; brkClock.textContent = Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0'); }, 1000);
+  }
   const handle = screen.querySelector('.handle');
   const steps = document.querySelectorAll('.board li');
   const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -126,6 +136,7 @@
     split = true; setX(55);
     setChip('hidden', 'Skipper · ad hidden · muted');
     count.textContent = '23';
+    brkClock.textContent = '0:14';
     setStep('covered');
     return;
   }
@@ -156,6 +167,7 @@
     at(7800, () => setChip('thinking', 'Skipper · hmm. AD 0.78'));
     at(8600, () => {                          // the cover goes up
       screen.classList.add('covered');
+      breakClock(true);
       showSplit(true);
       setChip('hidden', 'Skipper · ad hidden · muted');
       skipped += 1; count.textContent = skipped;
@@ -164,6 +176,7 @@
     at(24000, () => {                         // the game is back: so is your TV
       adEls[i].classList.remove('on');
       screen.classList.remove('covered');
+      breakClock(false);
       showSplit(false);
       screen.classList.add('welcome-on');
       setChip('', 'Skipper · watching');
