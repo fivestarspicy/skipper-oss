@@ -33,7 +33,9 @@ import ipaddress
 import json
 import logging
 import re
+import socket
 import struct
+import subprocess
 import sys
 import threading
 import time
@@ -46,6 +48,7 @@ from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
 from adswap import control as ctl
+from adswap import pairing as pr
 from adswap import player
 from adswap import review as rv
 from adswap.skip import status_line as skipmap_line
@@ -630,6 +633,38 @@ def _unreachable(e):
 
 
 UNDO_S = 30.0
+REWIND_OFFER_S = 30.0   # after a cover comes down, the one button offers "missed something? rewind" this long
+REWIND_PAD_S = 3.0      # rewind a little before the cover went up (the detector is a few seconds late)
+MAX_REWIND_S = 600.0
+RECENT_N = 8
+NOW_BAR_S = 4.0
+TOAST_S = 3.0
+CEC_DEV = "/dev/cec0"
+PORT = 8080             # main() sets the real one (the qr url carries it)
+
+
+def fmt_secs(secs):
+    secs = int(round(secs or 0))
+    return f"{secs // 60}:{secs % 60:02d}" if secs >= 60 else f"{secs} s"
+
+
+def box_name():
+    """the box's own name (the hostname, e.g. skipper-4f2a): shown on the page and the tv."""
+    return socket.gethostname().split(".")[0]
+
+
+def lan_ip():
+    """this box's address on the home network (no packet is sent: a udp connect only picks the route)."""
+    try:
+        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as u:
+            u.connect(("192.0.2.1", 9))
+            return u.getsockname()[0]
+    except OSError:
+        return "127.0.0.1"
+
+
+def pair_url(code):
+    return f"http://{lan_ip()}:{PORT}/p/{code}"
 
 
 class Insight:
@@ -672,7 +707,9 @@ class Remote:
 
     ACTIONS = ("playpause", "play", "pause", "back", "forward", "live", "captions", "reload",
                "adswap_on", "adswap_off", "not_ad", "is_ad", "cancel_override", "tune", "refresh_guide",
-               "train_on", "train_off", "confirm", "undo_label", "review", "mode_auto", "mode_sports", "mode_show")
+               "train_on", "train_off", "confirm", "undo_label", "review", "mode_auto", "mode_sports", "mode_show",
+               "show_me", "rewind_cover", "back10", "next_channel", "prev_channel", "now_bar", "show_code",
+               "restart_live", "tv_on")
 
     def __init__(self, state_dir, tv, open_cdp, favorites=DEFAULT_FAVORITES, scratch_ids=None, clock=time.time,
                  sleep=time.sleep, mono=time.monotonic, spawn=None, nudge_s=5.0, cache_s=0.8, peek=None, rec_dir=None):
@@ -688,6 +725,14 @@ class Remote:
                            extra_path=self.dir / "channels_extra.json")
         self._now, self._now_at, self._now_err = None, None, None
         self.note = None   # (text, until): a short message for every page ("switching to ...")
+        self.pairing = None          # adswap.pairing.Pairing, set by main() (None = pairing off, the old behaviour)
+        self.cover_since = None      # wall time the cover went up (status.json covered), for "show me" + rewind
+        self.last_cover = None       # (start, end) wall times of the last cover that came down
+        self.bar_until = 0.0         # the tv's "now" bar (Up on the tv remote, or now_bar)
+        self.toast = None            # (text, until): "ESPN, from Sam's iPhone" on the tv
+        self.actor = None            # name of the phone making the current request (set by the http handler)
+        self.recent = self._load_recent()
+        self.run = subprocess.run
 
     # ----- devtools plumbing -----
 
@@ -768,7 +813,11 @@ class Remote:
                   "watch": player.is_watch_url(n.get("url")), "captions": n.get("captions")}
         o = c.get("override")
         note = self.note[0] if self.note and self.note[1] > self.clock() else None
-        return {"tv": tv, "tv_error": err, "note": note,
+        if tv and tv.get("key"):
+            self._seen_channel(tv["key"])
+        return {"tv": tv, "tv_error": err, "note": note, "button": self.button(s, c, tv),
+                "box": box_name(), "tvremote": self.tvremote(),
+                "today": {"breaks": self.insight.breaks, "covered_min": round(self.insight.covered_s / 60, 1)},
                 "adswap": {"alive": bool(s.get("alive")), "mode": adswap_mode(s), "covered": bool(s.get("covered")),
                            "enabled": c["enabled"], "user_paused": c["user_paused"], "train": c["train"],
                            "peek": self.peek_ok(), "labels": self.label_count(), "review": self.covers is not None,
@@ -827,12 +876,51 @@ class Remote:
                 "can_undo": bool(ms) and now - ms[-1]["ts"] <= UNDO_S}
 
     def sample(self):
-        """one status.json sample for the train-mode chart (the remote's insight thread, ~1 a second)."""
-        self.insight.add(ctl.read_status(self.dir, now=self.clock()))
+        """one status.json sample (the remote's insight thread, ~1 a second): the train-mode chart, and when the
+        cover went up / came down (for "it's the game, show me" and "missed something? rewind")."""
+        s = ctl.read_status(self.dir, now=self.clock())
+        self.insight.add(s)
+        self.track_cover(s)
+
+    def track_cover(self, s):
+        now = self.clock()
+        up = bool(s.get("alive") and s.get("covered"))
+        if up and self.cover_since is None:
+            self.cover_since = now
+        elif not up and self.cover_since is not None:
+            self.last_cover, self.cover_since = (self.cover_since, now), None
+
+    def _cover_secs(self):
+        """how far back the current (or just-ended) cover started, in seconds of video. None when there is none."""
+        now = self.clock()
+        if self.cover_since is not None:
+            return now - self.cover_since
+        if self.last_cover and now - self.last_cover[1] <= REWIND_OFFER_S:
+            return now - self.last_cover[0]
+        return None
+
+    def button(self, s, c, tv):
+        """the one button: its label, a hint under it, and the action it sends. follows what is on the tv."""
+        if tv is None:
+            return {"label": "Reconnect to the TV", "hint": "Skipper can't see YouTube TV", "action": "reload"}
+        if not s.get("alive"):
+            return {"label": "Restart ad covering", "hint": "it stopped; channels still work", "action": "restart_live"}
+        if c["enabled"] is False:
+            return {"label": "Turn Skipper on", "hint": "ads are showing", "action": "adswap_on"}
+        o = c.get("override")
+        if s.get("covered") and not (o and o["show"] == "tv"):
+            secs = self._cover_secs()
+            hint = f"uncovers and rewinds {fmt_secs(secs + REWIND_PAD_S)}" if secs else "uncovers it"
+            return {"label": "It's the game, show me", "hint": hint, "action": "show_me", "hot": True}
+        if self.cover_since is None and self.last_cover and self.clock() - self.last_cover[1] <= REWIND_OFFER_S:
+            return {"label": "Missed something? Rewind", "hint": f"back {fmt_secs(self._cover_secs() + REWIND_PAD_S)}",
+                    "action": "rewind_cover"}
+        return {"label": "That's an ad", "hint": "cover it now", "action": "is_ad"}
 
     def guide_view(self):
         return {"fetched_at": self.guide.fetched_at, "age_s": self.guide.age_s(), "error": self.guide.error,
-                "channels": self.guide.channels, "sections": sections(self.guide.channels, self.favorites)}
+                "channels": self.guide.channels,
+                "sections": {**sections(self.guide.channels, self.favorites), "recent": list(self.recent)}}
 
     def _say(self, text, secs=8.0):
         self.note = (text, self.clock() + secs)
@@ -1053,7 +1141,13 @@ class Remote:
             return f"opening {ch['name']} (takes ~20 s)"
         self._go(url)
         self._say(f"switching to {ch['name']}")
+        self._attribute(ch["name"])
         return f"switching to {ch['name']}"
+
+    def _attribute(self, what):
+        """the tv names who changed it, but only when more than one phone could have."""
+        if self.actor and self.pairing is not None and self.pairing.count() > 1:
+            self.toast = (f"{what}, from {self.actor}", self.clock() + TOAST_S)
 
     def _go(self, url):
         if not is_watch_url(url):   # last line of defence: only our own, checked watch urls
@@ -1092,6 +1186,151 @@ class Remote:
         except Exception as e:
             log.warning("nudge failed: %s", e)
         return False
+
+    # ----- the new remote: one button, tv remote keys, pairing, the tv overlay -----
+
+    def _seek_back(self, secs):
+        secs = max(1.0, min(float(secs), MAX_REWIND_S))
+        if not self.video("v.currentTime = Math.max(0, v.currentTime - %.1f); if (v.paused) v.play()" % secs):
+            raise ActionError("no video")
+        return secs
+
+    def do_show_me(self, _):
+        """the cover is wrong: uncover (2 min), save the example, and rewind to where the cover went up."""
+        secs = self._cover_secs()
+        ctl.write_control(self.dir, now=self.clock(), override=("tv", 120), user_paused=False)
+        self._mark("not_ad")
+        if secs:
+            try:
+                self._seek_back(secs + REWIND_PAD_S)
+                return f"showing the game, back {fmt_secs(secs + REWIND_PAD_S)} (saved as not an ad)"
+            except ActionError:
+                pass
+        return "showing the game (saved as not an ad)"
+
+    def do_rewind_cover(self, _):
+        secs = self._cover_secs()
+        if not secs:
+            raise ActionError("no recent cover to rewind to")
+        self._seek_back(secs + REWIND_PAD_S)
+        self.last_cover = None
+        return f"back {fmt_secs(secs + REWIND_PAD_S)}"
+
+    def do_back10(self, _):
+        self._seek_back(10)
+        return "back 10 s"
+
+    def _load_recent(self):
+        v = ctl.read_json(self.dir / "recent.json") or {}
+        return [k for k in v.get("keys", []) if isinstance(k, str)][:RECENT_N]
+
+    def _seen_channel(self, key):
+        if self.recent and self.recent[0] == key:
+            return
+        self.recent = [key] + [k for k in self.recent if k != key][:RECENT_N - 1]
+        try:
+            ctl.write_json(self.dir / "recent.json", {"keys": self.recent})
+        except OSError as e:
+            log.warning("recent.json: %s", e)
+
+    def channel_ring(self):
+        """the channels Left / Right step through: recent ones first, then favourites, each once, tunable only."""
+        out, seen = [], set()
+        favs = [c["key"] for c in favorites_of(self.guide.channels, self.favorites)]
+        for k in list(self.recent) + favs:
+            ch = self.guide.by_key(k)
+            if ch and k not in seen and (is_watch_url(ch.get("url")) or ch.get("join")):
+                out.append(k)
+                seen.add(k)
+        return out
+
+    def _step_channel(self, d):
+        ring = self.channel_ring()
+        if len(ring) < 2:
+            raise ActionError("no other channels yet: pick one from the guide first")
+        n, _ = self.now_playing()
+        ch = self.guide.by_url((n or {}).get("url"))
+        # Right from the newest goes to the one before it (like a tv's "last channel"), and on round the ring
+        i = ring.index(ch["key"]) if ch and ch["key"] in ring else 0
+        return self.do_tune({"channel": ring[(i + d) % len(ring)]})
+
+    def do_next_channel(self, _):
+        return self._step_channel(1)
+
+    def do_prev_channel(self, _):
+        return self._step_channel(-1)
+
+    def do_now_bar(self, _):
+        self.bar_until = self.clock() + NOW_BAR_S
+        return "showing what's on"
+
+    def do_show_code(self, _):
+        if self.pairing is None:
+            raise ActionError("pairing is off")
+        self.pairing.ask_to_show(60, now=self.clock())
+        return "the code is on the tv"
+
+    def do_restart_live(self, _):
+        try:
+            r = self.run(["systemctl", "--user", "restart", "adswap-live.service"], capture_output=True, text=True,
+                         timeout=20)
+        except (OSError, subprocess.TimeoutExpired) as e:
+            raise ActionError(f"could not restart ad covering ({type(e).__name__})") from e
+        if r.returncode != 0:
+            raise ActionError("could not restart ad covering")
+        return "restarting ad covering (about 30 s)"
+
+    def do_tv_on(self, _):
+        """wake the tv over hdmi-cec (most tvs honour it). the tv-remote listener owns the cec address."""
+        try:
+            from adswap.cec_keys import find_dev
+            dev = find_dev() or CEC_DEV
+            r = self.run(["cec-ctl", "-d", dev, "--to", "0", "--image-view-on"], capture_output=True, text=True,
+                         timeout=5)
+        except (OSError, subprocess.TimeoutExpired) as e:
+            raise ActionError("this box can't turn the tv on (no hdmi-cec)") from e
+        if r.returncode != 0:
+            raise ActionError("the tv didn't answer (hdmi-cec may be off in the tv's settings)")
+        return "asked the tv to turn on"
+
+    def tvremote(self):
+        """what the tv-remote listener (adswap.cec_keys) found: works / no keys yet / no cec on this box."""
+        v = ctl.read_json(self.dir / "cec.json")
+        if not v:
+            return {"state": "off", "line": "The TV-remote listener isn't running on this box (adswap-cec-keys)."}
+        keys = sorted(v.get("keys") or {})
+        if not v.get("device"):
+            return {"state": "none", "line": "Your TV remote can't reach Skipper (no HDMI-CEC on this box). Use your phone."}
+        if keys:
+            return {"state": "works", "keys": keys,
+                    "line": "Your TV remote works with Skipper (%s)" % ", ".join(keys[:8])}
+        if v.get("tv"):
+            return {"state": "waiting", "line": "Press OK on your TV remote to check it works with Skipper. "
+                                                 "If nothing happens, turn on CEC in the TV's settings."}
+        return {"state": "none", "line": "Your TV isn't talking HDMI-CEC. Turn on CEC in the TV's settings, or use your phone."}
+
+    def tv_ui(self):
+        """what the tv overlay (adswap.tvui) draws now. read by tvui on loopback ~2x a second."""
+        now = self.clock()
+        s = ctl.read_status(self.dir, now=now)
+        out = {"bar": None, "card": None, "toast": None}
+        n, _ = self.now_playing()
+        ch = self.guide.by_url((n or {}).get("url")) if n else None
+        if now < self.bar_until:
+            out["bar"] = {"channel": ch["name"] if ch else "", "title": (n or {}).get("title") or "",
+                          "status": "Skipper is " + adswap_mode(s) if s.get("alive") else "Ad covering is off"}
+        if self.pairing is not None:
+            p = self.pairing
+            want = p.showing(now) or now < self.bar_until or (s.get("alive") and s.get("covered") and p.count(now) == 0)
+            if want:
+                cur = p.current(now)
+                out["card"] = {"url": pair_url(cur["code"]), "word": cur["word"], "name": box_name(),
+                               "first": p.count(now) == 0}
+            if p.paired_at and now - p.paired_at < 4:
+                out["toast"] = "Phone connected"
+        if self.toast and now < self.toast[1]:
+            out["toast"] = self.toast[0]
+        return out
 
     def guide_loop(self, stop, every_s=GUIDE_EVERY_S, check_s=30.0):
         """background: refresh when the guide is older than every_s (and once at start)."""
@@ -1149,14 +1388,21 @@ def png_icon(size=180):
             + chunk(b"IDAT", zlib.compress(b"".join(rows), 9)) + chunk(b"IEND", b""))
 
 
-MANIFEST = {"name": "tv remote", "short_name": "remote", "start_url": "/", "display": "standalone",
+MANIFEST = {"name": "Skipper", "short_name": "Skipper", "start_url": "/", "display": "standalone",
             "background_color": "#0d1117", "theme_color": "#0d1117",
             "icons": [{"src": "/icon.png", "sizes": "180x180", "type": "image/png"}]}
 PAGE = Path(__file__).with_name("remote.html")
+CLASSIC = Path(__file__).with_name("remote-classic.html")   # the full maintainer page: training, insights, review
 
 
-def make_handler(remote, token=None, page=None):
+PAIR_OPEN = ("/api/pair/word", "/api/pair/show", "/api/pair/status")   # what an unpaired phone may call
+SHOW_GAP_S = 10.0   # "show the code on my tv" at most this often, from anyone
+
+
+def make_handler(remote, token=None, page=None, pairing=None, trust_loopback=True):
     page_bytes = page if page is not None else PAGE.read_bytes()
+    classic_bytes = CLASSIC.read_bytes() if page is None and CLASSIC.exists() else page_bytes
+    last_show = [0.0]
     icon = png_icon()
 
     class Handler(BaseHTTPRequestHandler):
@@ -1166,10 +1412,12 @@ def make_handler(remote, token=None, page=None):
         def log_message(self, fmt, *args):
             log.debug("http %s " + fmt, self.client_address[0], *args)
 
-        def _send(self, code, body, ctype="application/json", cache="no-store"):
+        def _send(self, code, body, ctype="application/json", cache="no-store", headers=()):
             if not isinstance(body, bytes):
                 body = json.dumps(body).encode()
             self.send_response(code)
+            for k, v in headers:
+                self.send_header(k, v)
             self.send_header("Content-Type", ctype)
             self.send_header("Content-Length", str(len(body)))
             self.send_header("Cache-Control", cache)
@@ -1179,7 +1427,29 @@ def make_handler(remote, token=None, page=None):
             self.end_headers()
             self.wfile.write(body)
 
-        def _gate(self, api):
+        def _loopback(self):
+            if not trust_loopback:   # tests: treat the test client as a phone on the lan
+                return False
+            try:
+                return ipaddress.ip_address(self.client_address[0].split("%")[0]).is_loopback
+            except ValueError:
+                return False
+
+        def _cookie(self):
+            for part in (self.headers.get("Cookie") or "").split(";"):
+                k, _, v = part.strip().partition("=")
+                if k == pr.COOKIE:
+                    return v
+            return None
+
+        def _phone(self):
+            """the paired phone's id, or None."""
+            return pairing.check(self._cookie()) if pairing is not None else None
+
+        def _set_cookie(self, value):
+            return ("Set-Cookie", f"{pr.COOKIE}={value}; Max-Age=31536000; Path=/; HttpOnly; SameSite=Lax")
+
+        def _gate(self, api, path=""):
             """True if the request may go on; else the refusal has been sent."""
             if not client_ok(self.client_address[0]):
                 log.warning("refused client %s", self.client_address[0])
@@ -1192,17 +1462,76 @@ def make_handler(remote, token=None, page=None):
                 if self.headers.get(HEADER) != "1":
                     self._send(403, {"ok": False, "error": "missing header"})
                     return False
-                if token and not hmac.compare_digest(self.headers.get(TOKEN_HEADER) or "", token):
-                    self._send(401, {"ok": False, "error": "wrong or missing token (open the page with ?token=...)"})
+                tok_ok = bool(token) and hmac.compare_digest(self.headers.get(TOKEN_HEADER) or "", token)
+                remote.actor = None
+                if pairing is None:
+                    if token and not tok_ok:
+                        self._send(401, {"ok": False, "error": "wrong or missing token (open the page with ?token=...)"})
+                        return False
+                    return True
+                # pairing on: a paired phone, the box itself (tv overlay, tv-remote listener), or the --token
+                if path in PAIR_OPEN or tok_ok or self._loopback():
+                    return True
+                pid = self._phone()
+                if pid is None:
+                    self._send(401, {"ok": False, "error": "not paired", "pair": True})
                     return False
+                remote.actor = pairing.name_of(pid)
             return True
+
+        def _pair_get(self, path):
+            if path.startswith("/p/"):
+                cookie = pairing.redeem(code=path[3:], user_agent=self.headers.get("User-Agent")) if pairing else None
+                if cookie is None:
+                    self._send(302, b"", "text/plain", headers=(("Location", "/?pair=expired"),))
+                else:
+                    log.info("phone paired from %s", self.client_address[0])
+                    self._send(302, b"", "text/plain", headers=(("Location", "/?pair=ok"), self._set_cookie(cookie)))
+                return True
+            if path == "/api/pair/status":
+                pid = self._phone()
+                self._send(200, {"ok": True, "pairing": pairing is not None, "paired": pid is not None or pairing is None,
+                                 "box": box_name(), "me": pairing.name_of(pid) if pid else None})
+                return True
+            if path == "/api/pair/code":   # the box itself only: the tv overlay draws it
+                if not self._loopback():
+                    self._send(403, {"ok": False, "error": "only the box shows its code"})
+                else:
+                    self._send(200, {"ok": True, **pairing.current(), "url": pair_url(pairing.current()["code"])})
+                return True
+            if path == "/api/tvui":
+                if not self._loopback():
+                    self._send(403, {"ok": False, "error": "box only"})
+                else:
+                    self._send(200, {"ok": True, **remote.tv_ui()})
+                return True
+            if path == "/api/phones":
+                pid = self._phone()
+                self._send(200, {"ok": True, "phones": pairing.listing(me=pid)})
+                return True
+            if path == "/api/pair/handoff":
+                # a paired phone on the ip address moves to the box's .local name, which survives a new address
+                pid = self._phone()
+                if pid is None:
+                    self._send(403, {"ok": False, "error": "not paired"})
+                else:
+                    code = pairing.handoff(pid)
+                    self._send(200, {"ok": True, "url": f"http://{box_name()}.local:{PORT}/p/{code}",
+                                     "probe": f"http://{box_name()}.local:{PORT}/icon.png"})
+                return True
+            return False
 
         def do_GET(self):
             path = urlsplit(self.path).path
-            if not self._gate(path.startswith("/api/")):
+            if not self._gate(path.startswith("/api/"), path):
+                return
+            if pairing is not None and (path.startswith("/p/") or path.startswith("/api/pair/")
+                                        or path in ("/api/tvui", "/api/phones")) and self._pair_get(path):
                 return
             if path in ("/", "/index.html"):
                 self._send(200, page_bytes, "text/html; charset=utf-8", cache="no-cache")
+            elif path == "/classic":
+                self._send(200, classic_bytes, "text/html; charset=utf-8", cache="no-cache")
             elif path == "/manifest.webmanifest":
                 self._send(200, json.dumps(MANIFEST).encode(), "application/manifest+json", cache="no-cache")
             elif path in ("/icon.png", "/apple-touch-icon.png"):
@@ -1240,9 +1569,9 @@ def make_handler(remote, token=None, page=None):
 
         def do_POST(self):
             path = urlsplit(self.path).path
-            if not self._gate(True):
+            if not self._gate(True, path):
                 return
-            if path != "/api/action":
+            if path not in ("/api/action", "/api/pair/word", "/api/pair/show", "/api/phones"):
                 self._send(404, {"ok": False, "error": "not found"})
                 return
             if not (self.headers.get("Content-Type") or "").startswith("application/json"):
@@ -1260,7 +1589,13 @@ def make_handler(remote, token=None, page=None):
             except ValueError:
                 self._send(400, {"ok": False, "error": "bad json"})
                 return
-            if not isinstance(body, dict) or not isinstance(body.get("action"), str):
+            if not isinstance(body, dict):
+                self._send(400, {"ok": False, "error": "bad body"})
+                return
+            if path != "/api/action":
+                self._pair_post(path, body)
+                return
+            if not isinstance(body.get("action"), str):
                 self._send(400, {"ok": False, "error": "no action"})
                 return
             try:
@@ -1278,6 +1613,35 @@ def make_handler(remote, token=None, page=None):
             log.info("action %s from %s: %s", body["action"], self.client_address[0], msg)
             self._send(200, {"ok": True, "msg": msg})
 
+        def _pair_post(self, path, body):
+            if pairing is None:
+                self._send(404, {"ok": False, "error": "pairing is off"})
+            elif path == "/api/pair/word":
+                cookie = pairing.redeem(word=body.get("word"), user_agent=self.headers.get("User-Agent"))
+                if cookie is None:
+                    self._send(200, {"ok": False, "error": "that word isn't on the TV right now"})
+                else:
+                    self._send(200, {"ok": True}, headers=(self._set_cookie(cookie),))
+            elif path == "/api/pair/show":
+                now = time.monotonic()
+                if now - last_show[0] < SHOW_GAP_S:
+                    self._send(200, {"ok": True, "msg": "the code is on the tv"})
+                else:
+                    last_show[0] = now
+                    pairing.ask_to_show(60)
+                    self._send(200, {"ok": True, "msg": "the code is on the tv"})
+            elif path == "/api/phones":   # {"rename": name} for this phone | {"forget": id} | {"forget_all": true}
+                pid = self._phone()
+                if body.get("forget_all") is True:
+                    n = pairing.forget_all()
+                    self._send(200, {"ok": True, "msg": f"forgot {n} phones: scan the TV to come back"})
+                elif isinstance(body.get("forget"), str):
+                    self._send(200, {"ok": pairing.forget(body["forget"])})
+                elif isinstance(body.get("rename"), str) and pid:
+                    self._send(200, {"ok": pairing.rename(pid, body["rename"])})
+                else:
+                    self._send(400, {"ok": False, "error": "bad request"})
+
         def do_OPTIONS(self):   # no cors, ever: a preflight from another origin gets nothing it can use
             self._send(405, {"ok": False, "error": "no"})
 
@@ -1289,8 +1653,8 @@ class Server(ThreadingHTTPServer):
     allow_reuse_address = True
 
 
-def serve(remote, host="0.0.0.0", port=8080, token=None):
-    return Server((host, port), make_handler(remote, token))
+def serve(remote, host="0.0.0.0", port=8080, token=None, pairing=None, trust_loopback=True):
+    return Server((host, port), make_handler(remote, token, pairing=pairing, trust_loopback=trust_loopback))
 
 
 def main(argv=None):
@@ -1306,6 +1670,8 @@ def main(argv=None):
     ap.add_argument("--no-guide", action="store_true", help="never scrape the guide (use guide.json as it is)")
     ap.add_argument("--rec-dir", metavar="DIR", help="opt-in: live.py --record's folder (read only); the page gets a "
                                                      "morning-after review of the covers in it. omitted = no review")
+    ap.add_argument("--no-pairing", action="store_true", help="old behaviour: any phone on the home network may use "
+                                                                 "the remote (no qr code / pairing)")
     a = ap.parse_args(argv)
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s %(message)s", stream=sys.stdout)
     d = ctl.state_dir(a.state_dir)
@@ -1313,12 +1679,16 @@ def main(argv=None):
     ids = set()
     remote = Remote(d, TvTab(port=a.devtools_port, scratch_ids=ids), lambda: open_cdp(a.devtools_port),
                     favorites=favs, scratch_ids=ids, peek=a.peek, rec_dir=a.rec_dir)
+    global PORT
+    PORT = a.port
+    if not a.no_pairing:
+        remote.pairing = pr.Pairing(d / "phones.json")
     remote.cleanup()
     stop = threading.Event()
     if not a.no_guide:
         threading.Thread(target=remote.guide_loop, args=(stop,), daemon=True, name="guide").start()
     threading.Thread(target=remote.insight_loop, args=(stop,), daemon=True, name="insight").start()
-    httpd = serve(remote, a.bind, a.port, a.token)
+    httpd = serve(remote, a.bind, a.port, a.token, pairing=remote.pairing)
     log.info("remote on http://%s:%d/ (state dir %s, %d channels cached)", a.bind, a.port, d, len(remote.guide.channels))
     try:
         httpd.serve_forever()

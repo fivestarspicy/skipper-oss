@@ -1,0 +1,14 @@
+[Unit]
+Description=skipper: the tv remote you already hold (hdmi-cec keys -> the phone remote's actions)
+After=adswap-remote.service
+Wants=adswap-remote.service
+
+[Service]
+WorkingDirectory=%h/adswap-box
+# needs cec-ctl (apt v4l-utils) and /dev/cec0 (group video). no cec on this tv/box: it idles and says so in cec.json
+ExecStart=%h/adswap-box/.venv/bin/python -m adswap.cec_keys --port 8080 --state-dir %h/.local/state/adswap
+Restart=always
+RestartSec=10
+
+[Install]
+WantedBy=default.target

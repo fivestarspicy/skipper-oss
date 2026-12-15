@@ -144,13 +144,20 @@ fi
 command -v python3 >/dev/null || { echo "python3 not found" >&2; exit 1; }
 
 apt_pkgs=(python3-venv)
-[ "$PLAYER" = 1 ] && apt_pkgs+=(python3-gi gir1.2-gtklayershell-0.1 chromium wlr-randr wireplumber)
+[ "$PLAYER" = 1 ] && apt_pkgs+=(python3-gi gir1.2-gtklayershell-0.1 chromium wlr-randr wireplumber v4l-utils)
 [ "$CEC" = 1 ] && apt_pkgs+=(v4l-utils mpv)
 if [ "$UPDATE" = 1 ]; then
   :   # unattended: no sudo. a release that needs a new apt package says so in its notes
 elif command -v apt-get >/dev/null; then
   echo "== apt: ${apt_pkgs[*]}"
   sudo apt-get install -y "${apt_pkgs[@]}"
+  if [ "$PLAYER" = 1 ]; then
+    # the tv remote's keys arrive over hdmi-cec. the kernel also turns them into keyboard keys (vc4-hdmi-*) that the
+    # desktop hands to chromium, so one press would act twice. adswap-cec-keys owns them: the desktop ignores the device.
+    echo 'ACTION=="add|change", KERNEL=="event*", ATTRS{name}=="vc4-hdmi*", ENV{LIBINPUT_IGNORE_DEVICE}="1"' \
+      | sudo tee /etc/udev/rules.d/90-skipper-cec-keys.rules >/dev/null
+    sudo udevadm control --reload-rules && sudo udevadm trigger --subsystem-match=input || true
+  fi
 else
   echo "no apt-get: install these yourself if needed: ${apt_pkgs[*]}" >&2
 fi
@@ -232,8 +239,8 @@ fix_uid() { uid="$(id -u)"; [ "$uid" = 1000 ] || sed -i "s|/run/user/1000|/run/u
 
 if [ "$UNITS" = 1 ]; then
   mkdir -p "$HOME/.config/systemd/user"
-  cp "$DEST"/systemd/adswap-{chromium,live,queue,remote}.service "$HOME/.config/systemd/user/"
-  fix_uid "$HOME"/.config/systemd/user/adswap-{chromium,live,queue,remote}.service
+  cp "$DEST"/systemd/adswap-{chromium,live,queue,remote,tvui,cec-keys}.service "$HOME/.config/systemd/user/"
+  fix_uid "$HOME"/.config/systemd/user/adswap-{chromium,live,queue,remote,tvui,cec-keys}.service
   systemctl --user daemon-reload || true
   echo "user units copied; enable them as described in $DEST/systemd/README.md"
   if [ "$AUTOUPDATE" = 1 ]; then

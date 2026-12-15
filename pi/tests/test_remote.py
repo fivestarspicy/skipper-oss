@@ -772,7 +772,7 @@ class Http(Base):
     def test_page_and_icon(self):
         st, body = self.req("GET", "/", headers={"X-Adswap": None})
         self.assertEqual(st, 200)
-        self.assertIn(b"<title>TV remote</title>", body)
+        self.assertIn(b"<title>Skipper</title>", body)
         self.assertEqual(self.req("GET", "/apple-touch-icon.png")[0], 200)
         self.assertEqual(self.req("GET", "/manifest.webmanifest")[1]["display"], "standalone")
 

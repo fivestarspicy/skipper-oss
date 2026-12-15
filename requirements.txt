@@ -5,3 +5,5 @@ onnxruntime>=1.20,<2
 opencv-python-headless>=4.10,<6
 # player mode (pi plays youtube tv in chromium); cover.py also needs apt gir1.2-gtklayershell-0.1 + python3-gi
 websocket-client>=1.6,<2
+# the tv overlay draws the pairing qr code (pure python, no deps)
+segno>=1.6,<2

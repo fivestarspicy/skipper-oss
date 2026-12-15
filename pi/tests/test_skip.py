@@ -568,7 +568,7 @@ class RemoteLineTests(unittest.TestCase):
             self.assertIsNone(r.state()["adswap"]["skipmap"])
 
     def test_page_shows_it(self):
-        html = (Path(remote.__file__).parent / "remote.html").read_text()
+        html = remote.CLASSIC.read_text()   # the maintainer page (/classic)
         self.assertIn('id="skipLine"', html)
         self.assertIn("a.skipmap", html)
 
