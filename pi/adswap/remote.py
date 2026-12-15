@@ -1283,7 +1283,9 @@ class Remote:
     def do_tv_on(self, _):
         """wake the tv over hdmi-cec (most tvs honour it). the tv-remote listener owns the cec address."""
         try:
-            r = self.run(["cec-ctl", "-d", CEC_DEV, "--to", "0", "--image-view-on"], capture_output=True, text=True,
+            from adswap.cec_keys import find_dev
+            dev = find_dev() or CEC_DEV
+            r = self.run(["cec-ctl", "-d", dev, "--to", "0", "--image-view-on"], capture_output=True, text=True,
                          timeout=5)
         except (OSError, subprocess.TimeoutExpired) as e:
             raise ActionError("this box can't turn the tv on (no hdmi-cec)") from e

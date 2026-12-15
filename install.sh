@@ -108,6 +108,13 @@ if [ "$UPDATE" = 1 ]; then
 elif command -v apt-get >/dev/null; then
   echo "== apt: ${apt_pkgs[*]}"
   sudo apt-get install -y "${apt_pkgs[@]}"
+  if [ "$PLAYER" = 1 ]; then
+    # the tv remote's keys arrive over hdmi-cec. the kernel also turns them into keyboard keys (vc4-hdmi-*) that the
+    # desktop hands to chromium, so one press would act twice. adswap-cec-keys owns them: the desktop ignores the device.
+    echo 'ACTION=="add|change", KERNEL=="event*", ATTRS{name}=="vc4-hdmi*", ENV{LIBINPUT_IGNORE_DEVICE}="1"' \
+      | sudo tee /etc/udev/rules.d/90-skipper-cec-keys.rules >/dev/null
+    sudo udevadm control --reload-rules && sudo udevadm trigger --subsystem-match=input || true
+  fi
 else
   echo "no apt-get: install these yourself if needed: ${apt_pkgs[*]}" >&2
 fi

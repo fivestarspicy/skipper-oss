@@ -21,7 +21,7 @@ class ParserTest(unittest.TestCase):
         return [c for c in (p.feed(l) for l in text.splitlines(True)) if c is not None]
 
     def test_two_line_format(self):
-        self.assertEqual(self.feed(TWO_LINE), [0x01, 0x00, 0x0D])
+        self.assertEqual(self.feed(TWO_LINE), [0x01, ck.RELEASE, 0x00, 0x0D])
 
     def test_one_line_format(self):
         self.assertEqual(self.feed("Received from TV (0 to 4): USER_CONTROL_PRESSED (0x44): ui-cmd: right (0x04)\n"),
@@ -44,6 +44,16 @@ class KeysTest(unittest.TestCase):
         self.assertIsNone(k.press(0x7E))        # unknown key: counted, no action
         self.assertEqual(k.counts, {"ok": 1, "right": 1, "key 0x7e": 1})
 
+    def test_quick_taps_each_count(self):   # seen on a hisense: fast-forward x6, ~0.3 s apart, each released
+        t = [0.0]
+        k = ck.Keys(clock=lambda: t[0])
+        acts = []
+        for _ in range(6):
+            acts.append(k.press(0x49))
+            k.release()
+            t[0] += 0.3
+        self.assertEqual(acts, ["forward"] * 6)
+
 
 if __name__ == "__main__":
     unittest.main()
@@ -58,3 +68,11 @@ class TvuiLayout(unittest.TestCase):
             for name, (x, y, bw, bh) in box.items():
                 self.assertTrue(0 <= x and x + bw <= w and 0 <= y and y + bh <= h, (name, w, h))
         self.assertEqual(tvui.layout(1920, 1080, {"bar": None, "card": None, "toast": None}), {})
+
+
+class FindDev(unittest.TestCase):
+    def test_picks_the_port_with_a_tv(self):
+        outs = {"/dev/cec0": "Physical Address           : f.f.f.f\n", "/dev/cec1": "Physical Address           : 3.0.0.0\n"}
+        self.assertEqual(ck.find_dev(["/dev/cec0", "/dev/cec1"], run_=outs.get), "/dev/cec1")
+        self.assertEqual(ck.find_dev(["/dev/cec0"], run_=lambda d: "Physical Address : f.f.f.f"), "/dev/cec0")
+        self.assertIsNone(ck.find_dev([]))
