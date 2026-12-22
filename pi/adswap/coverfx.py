@@ -84,9 +84,9 @@ def peek_fresh(mtime, now, max_age=PEEK_MAX_AGE_S):
     return mtime is not None and 0 <= now - mtime <= max_age
 
 
-def caption(elapsed_s):
-    """bottom-left line over the image: 'ad break 1:23'."""
-    return "ad break " + fmt_clock(elapsed_s)
+def caption(elapsed_s, tally=""):
+    """bottom-left line over the image: 'ad break 1:23', then the ad count if there is one."""
+    return "ad break " + fmt_clock(elapsed_s) + ("  ·  " + tally if tally else "")
 
 
 def thresholds(status):

@@ -763,6 +763,8 @@ def main(argv=None):
             extra["cover_args"] = ["--fx"] + (["--peek", a.peek] if getattr(a, "peek", None) else []) + \
                 (["--state-dir", a.state_dir] if getattr(a, "state_dir", None) else []) + \
                 (["--ticker", a.cover_ticker] if getattr(a, "cover_ticker", None) else [])
+        if getattr(a, "state_dir", None):   # the ad count, one quiet line on the cover (adswap/tally.py)
+            extra["cover_args"] = extra.get("cover_args", []) + ["--tally", a.state_dir]
         cover = RespawningCover(lambda: player.Cover(a.cover, browser, **extra), max_fails=a.cover_respawn_max)
         on_tick = lambda t: cover.watch()  # noqa: E731
         actuator = Actuator(cover.to_pi, cover.to_tv)

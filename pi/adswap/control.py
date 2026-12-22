@@ -7,6 +7,7 @@
                 a recorded cover (remote --rec-dir): its ts is the tap, the cover's own time is in start / end
   label_features/   written by live.py --save-label-features only: the feature vectors behind each tap, for
                 tools/refit.py (format in adswap/labelcap.py)
+  tally.json   written by live.py: how long the cover has hidden ads, today and in total (adswap/tally.py)
 
 folder: --state-dir, else $ADSWAP_STATE_DIR, else ~/.local/state/adswap. writes are atomic (tmp file + rename) so
 a reader never sees half a file; readers never raise: a missing or broken file reads as the defaults.

@@ -18,6 +18,7 @@ import time
 from adswap import control as ctl
 from adswap.guards import RateLimiter
 from adswap.state import BREAK, GAME
+from adswap.tally import Tally
 
 log = logging.getLogger("adswap.steer")
 
@@ -210,7 +211,7 @@ class Hooks:
                  wall=time.time):
         from adswap import heal
         self.on = bool(heal_s) or state_dir is not None
-        self.healer = self.steering = self.heartbeat = None
+        self.healer = self.steering = self.heartbeat = self.tally = None
         self.t = None   # the loop's time, as on_idle / on_tick last gave it (see now())
         self.extra_status = None   # --skip-maps: callable -> more status.json fields
         if not self.on:
@@ -227,6 +228,7 @@ class Hooks:
             log.warning("--heal-s only works with --player; ignored")
         if self.dir is not None:
             self.heartbeat = Heartbeat(self.dir, self._status, clock=clock)
+            self.tally = Tally(self.dir, self._hiding, clock=clock, wall=wall)
         log.info("hooks: heal=%s state-dir=%s", f"{heal_s:g}s" if heal_s and self.healer else "off",
                  self.dir if self.dir is not None else "off")
 
@@ -242,7 +244,14 @@ class Hooks:
             hs.append(self.steer_idle)
         if self.heartbeat is not None:
             hs.append(self.heartbeat.beat)
+        if self.tally is not None:
+            hs.append(self.tally.step)
         return hs
+
+    def _hiding(self):
+        """ads are being hidden right now: the cover is up and the tab is not known to be paused under it."""
+        tab = (self.healer.last if self.healer is not None else None) or {}
+        return self.actuator.tv_shows == BREAK and not tab.get("paused")
 
     def now(self):
         """the time to hand the actuator: the loop's own (seconds since it started), which is what run() and

@@ -1,7 +1,8 @@
 """full-screen nature image that sits above every window (wayland layer-shell overlay), for "pi as player" mode.
 
 runs as its own small process so the overlay appears instantly (no window to launch at break time):
-  python3 -m adswap.cover assets/nature.jpg      starts hidden; SIGUSR1 = show, SIGUSR2 = hide
+  python3 -m adswap.cover assets/nature.jpg [--tally DIR]     starts hidden; SIGUSR1 = show, SIGUSR2 = hide
+      --tally (also with --fx): the ad count from DIR, bottom left (adswap/tally.py). set once per break, never moves
   python3 -m adswap.cover --fx IMG_OR_DIR [--peek JPG] [--state-dir DIR]
       opt-in (live.py --fancy-cover): fades in/out, one image per break from a folder, an "ad break 1:23" clock,
       and when control.json says train, a small live peek of the tv (live.py --peek) in the top-right corner.
@@ -23,6 +24,46 @@ gi.require_version("GtkLayerShell", "0.1")
 from gi.repository import GdkPixbuf, GLib, Gdk, Gtk, GtkLayerShell  # noqa: E402
 
 
+def tally_line(folder):
+    """the ad count to show for this break, "" for none. never raises: the picture matters, the line does not."""
+    if not folder:
+        return ""
+    try:
+        from adswap import tally
+        return tally.line(folder) or ""
+    except Exception as e:
+        print("cover: no ad count:", e, file=sys.stderr, flush=True)
+        return ""
+
+
+def _quiet_label(height):
+    """small, see-through text for the bottom-left corner, sized to the screen."""
+    label = Gtk.Label()
+    label.set_halign(Gtk.Align.START)
+    label.set_valign(Gtk.Align.END)
+    label.set_margin_start(int(height * 0.05))
+    label.set_margin_bottom(int(height * 0.045))
+    css = Gtk.CssProvider()
+    css.load_from_data(("label { font-family: sans-serif; font-size: %dpx; color: rgba(255,255,255,0.72); "
+                        "text-shadow: 0 1px 4px rgba(0,0,0,0.55); }" % max(12, int(height * 0.024))).encode())
+    label.get_style_context().add_provider(css, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION)
+    return label
+
+
+def picture(pix, height):
+    """(widget, label): the image with the (empty) ad-count label over it; the image alone if the label fails."""
+    img = Gtk.Image.new_from_pixbuf(pix)
+    try:
+        label = _quiet_label(height)
+        box = Gtk.Overlay()
+        box.add(img)
+        box.add_overlay(label)
+        return box, label
+    except Exception as e:
+        print("cover: no ad count:", e, file=sys.stderr, flush=True)
+        return Gtk.Image.new_from_pixbuf(pix), None
+
+
 def overlay(monitor, image_path):
     win = Gtk.Window()
     GtkLayerShell.init_for_window(win)
@@ -37,7 +78,8 @@ def overlay(monitor, image_path):
     w, h = int(pix.get_width() * scale + 0.5), int(pix.get_height() * scale + 0.5)
     pix = pix.scale_simple(w, h, GdkPixbuf.InterpType.BILINEAR)
     pix = pix.new_subpixbuf((w - geo.width) // 2, (h - geo.height) // 2, geo.width, geo.height)
-    win.add(Gtk.Image.new_from_pixbuf(pix))
+    widget, win.tally = picture(pix, geo.height)
+    win.add(widget)
     return win
 
 
@@ -70,17 +112,26 @@ def watch_screen(display, rebuild, settle_ms=500):
 def main():
     if "--fx" in sys.argv[1:]:
         return main_fx(sys.argv[1:])
-    if len(sys.argv) != 2:
+    args, folder = sys.argv[1:], None
+    if len(args) == 3 and args[1] == "--tally":
+        args, folder = args[:1], args[2]
+    if len(args) != 1:
         sys.exit(__doc__)
     display = Gdk.Display.get_default()
     if display is None:
         sys.exit("no wayland display (set WAYLAND_DISPLAY and XDG_RUNTIME_DIR)")
-    wins, st = [], {"shown": False}
+    wins, st = [], {"shown": False, "line": ""}
+
+    def write_line():
+        for w in wins:
+            if w.tally is not None:
+                w.tally.set_text(st["line"])
 
     def build():   # one overlay per monitor, sized to it now; again whenever the screen changes
         for w in wins:
             w.destroy()
-        wins[:] = [overlay(display.get_monitor(i), sys.argv[1]) for i in range(display.get_n_monitors())]
+        wins[:] = [overlay(display.get_monitor(i), args[0]) for i in range(display.get_n_monitors())]
+        write_line()
         if st["shown"]:
             for w in wins:
                 w.show_all()
@@ -96,6 +147,9 @@ def main():
         return handler
 
     def show():
+        if not st["shown"]:
+            st["line"] = tally_line(folder)
+            write_line()
         st["shown"] = True
         for w in wins:
             w.show_all()
@@ -169,6 +223,7 @@ def main_fx(argv):
     ap.add_argument("--peek")
     ap.add_argument("--state-dir")
     ap.add_argument("--ticker")   # opt-in: a text file; its lines show top-left while fresh (< 3 min old)
+    ap.add_argument("--tally")
     a = ap.parse_args(argv)
     images = fx.list_images(a.image)
     if not images:
@@ -179,7 +234,7 @@ def main_fx(argv):
 
     cycle, fader = fx.ImageCycle(images), fx.Fader()
     st = {"img": cycle.next(), "pix": {}, "shown_at": 0.0, "peek": None, "peek_mtime": None, "train": False,
-          "status": None, "anim": None, "tick": None, "ticker": []}
+          "status": None, "anim": None, "tick": None, "ticker": [], "line": ""}
     wins = []
 
     def prepare():   # scale the next break's image now, not at break time
@@ -236,7 +291,7 @@ def main_fx(argv):
         cr.rectangle(0, H * 0.78, W, H * 0.22)
         cr.fill()
         cr.select_font_face("sans-serif", cairo.FONT_SLANT_NORMAL, cairo.FONT_WEIGHT_NORMAL)
-        _text(cr, H * 0.05, H * 0.94, fx.caption(time.monotonic() - st["shown_at"]), H * 0.03, alpha)
+        _text(cr, H * 0.05, H * 0.94, fx.caption(time.monotonic() - st["shown_at"], st["line"]), H * 0.03, alpha)
         for i, line in enumerate(st["ticker"]):
             _text(cr, H * 0.05, H * (0.09 + 0.055 * i), line, H * (0.04 if i == 0 else 0.03), alpha)
         if st["train"]:
@@ -315,6 +370,7 @@ def main_fx(argv):
     def show():
         if not fader.target:
             refresh_side()
+            st["line"] = tally_line(a.tally)
             st["shown_at"] = time.monotonic()
             fader.set(True, time.monotonic())
             for w in wins:
