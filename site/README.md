@@ -8,7 +8,8 @@ The Skipper launch page. Plain HTML, CSS and a little JS, no build step.
 - `style.css`: all the styles
 - `analytics.js`: PostHog, for this page only (see Analytics below)
 - `demo.js`: the hero demo (a scripted ad break with a draggable before/after line) and the copy buttons (install command, agent prompt)
-- `img/field.svg`: the broadcast, drawn as SVG
+- `game.js`: the 16-bit football game that plays in the demo, drawn on a canvas
+- `img/play-*.png`: stills from that game
 - `img/cover.jpg`: the cover picture, Moraine Lake by Stephan, public domain (https://commons.wikimedia.org/wiki/File:Moraine_Lake_17092005.jpg), the same photo as the Pi's default cover
 - `img/og.png`: the link preview image
 - `fonts/`: Inter and JetBrains Mono, subset to Latin, both under the SIL Open Font License (texts included)

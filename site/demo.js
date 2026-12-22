@@ -7,7 +7,6 @@
   const chip = screen.querySelector('.chip');
   const chipText = screen.querySelector('.chip-text');
   const count = screen.querySelector('.count');
-  const clock = screen.querySelector('.clock');
   const brkClock = screen.querySelector('.brk-clock');
   let brkTimer = null;
   // the "ad break 0:14" caption, like the one the Pi draws on the cover
@@ -79,7 +78,7 @@
     chipText.textContent = text;
   }
   // the timeline under the TV: each step's bar fills for as long as that step lasts in the loop
-  const STEP_MS = { game: 7000, ad: 1600, covered: 15400, back: 6000 };
+  const STEP_MS = { game: 7000, ad: 1600, covered: 15400, back: 3000 };
   function setStep(name) {
     const order = [...steps].map((li) => li.dataset.step), at = order.indexOf(name);
     steps.forEach((li, i) => {
@@ -138,8 +137,17 @@
       done: on ? () => { t0 = performance.now() - phaseFor(60); } : null };
   }
 
+  // ---------- the game (game.js) ----------
+  const field = screen.querySelector('.field').getContext('2d');
+  let skipped = 22, secs = 4 * 60 + 12, score = 17, playStart = performance.now(), onAir = true;
+  function drawGame(now) {
+    if (onAir && !document.hidden) SkipperGame.draw(field, (now - playStart) / 1000, { score, secs });
+    requestAnimationFrame(drawGame);
+  }
+
   // ---------- the break ----------
   if (reduce) {
+    SkipperGame.draw(field, 0, { score, secs });
     // one still frame: an ad on the broadcast, covered on your TV
     adEls[0].classList.add('on');
     ADS[0].lines.forEach((_, i) => addLine(0, i));
@@ -152,24 +160,26 @@
     return;
   }
   requestAnimationFrame(sweep);
+  requestAnimationFrame(drawGame);
 
-  let skipped = 22, secs = 4 * 60 + 12, adIdx = 0, timers = [];
+  let adIdx = 0, timers = [];
   function at(ms, fn) { timers.push(setTimeout(fn, ms)); }
   function tick() {
     secs = secs > 20 ? secs - 1 : 4 * 60 + 12;
-    clock.textContent = Math.floor(secs / 60) + ':' + String(secs % 60).padStart(2, '0');
   }
   let ticking = setInterval(tick, 1000);
 
   function loop() {
     timers = [];
     const i = adIdx;
+    playStart = performance.now();
     clearLines(i);
     setChip('', 'Skipper · watching');
     setStep('game');
 
     at(7000, () => {                          // hard cut to the ad
       clearInterval(ticking);
+      onAir = false;
       adEls[i].classList.add('on');
       setStep('ad');
       setChip('thinking', 'Skipper · hmm. AD 0.41');
@@ -185,6 +195,9 @@
       setStep('covered');
     });
     at(24000, () => {                         // the game is back: so is your TV
+      score = score > 85 ? 17 : score + 7;    // the kick was good. Nobody ever stops DUL
+      playStart = performance.now() + 3000;   // the teams line up; the next loop snaps the ball
+      onAir = true;
       adEls[i].classList.remove('on');
       screen.classList.remove('covered');
       breakClock(false);
@@ -194,8 +207,7 @@
       setStep('back');
       ticking = setInterval(tick, 1000);
     });
-    at(27000, () => screen.classList.remove('welcome-on'));
-    at(30000, () => { adIdx = (adIdx + 1) % ADS.length; loop(); });
+    at(27000, () => { screen.classList.remove('welcome-on'); adIdx = (adIdx + 1) % ADS.length; loop(); });
   }
   loop();
 })();
