@@ -5,7 +5,7 @@ live in one small file in the state folder and are never sent anywhere.
   tally.off    exists = no line on the cover (`skipper count off`); the counting goes on
 
 what is measured is time: seconds the cover was up while the tab was playing. skipper sees that ads are on, not where
-one ends and the next begins, so the number of ads is an estimate (AD_S each) and is always worded as "about".
+one ends and the next begins, so the number of ads is an estimate (AD_S each); the README says so.
 it is not "time saved": a live break lasts as long either way.
 """
 import logging
@@ -48,15 +48,19 @@ def ads(seconds):
 
 
 def line(d, now=None):
-    """the sentence on the cover, or None: switched off, or too little counted yet to say anything."""
+    """the line on the cover, "14 ads skipped tonight · 312 in total", or None: switched off, or too little counted yet to say anything."""
     now = time.time() if now is None else now
     if (Path(d) / "tally.off").exists():
         return None
-    n = ads(read(d, now)["day_s"])
-    if n < 2:
+    r = read(d, now)
+    n, total = ads(r["day_s"]), ads(r["total_s"])
+    if total < 2:
         return None
+    if n < 2:   # the first break of the day
+        return f"{total:,} ads skipped in total"
     h = time.localtime(now).tm_hour
-    return f"You've missed about {n} ads {'tonight' if h >= 17 or h < DAY_STARTS_H else 'today'}."
+    text = f"{n:,} ads skipped {'tonight' if h >= 17 or h < DAY_STARTS_H else 'today'}"
+    return f"{text} · {total:,} in total" if total > n else text   # the first day: one number says it
 
 
 class Tally:
@@ -104,7 +108,7 @@ def main(argv):
     else:
         n = read(d)
         for name, s in (("today", n["day_s"]), (f"since {n['since']}", n["total_s"])):
-            print(f"{name}: about {ads(s)} ads, {s / 60:.0f} min you didn't watch")
+            print(f"{name}: {ads(s):,} ads skipped, {s / 60:,.0f} min")
 
 
 if __name__ == "__main__":

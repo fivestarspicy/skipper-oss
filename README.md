@@ -56,7 +56,7 @@ From then on, Skipper starts with the Pi and covers the breaks. Type `skipper` t
 
 ### The ad count
 
-Once there's something to count, the cover shows one small line in the corner: "You've missed about 14 ads tonight." Skipper times how long ads were hidden and assumes 30 seconds per ad, so the number is an estimate. It's kept in a file on the Pi and never sent anywhere.
+The cover shows one small line in the corner: "14 ads skipped tonight · 312 in total". Skipper times how long ads were hidden and counts 30 seconds as one ad, so the numbers are estimates. They're kept in a file on the Pi and never sent anywhere.
 
 - `skipper count` shows today and the total, in ads and minutes.
 - `skipper count off` hides the line, `skipper count on` brings it back.

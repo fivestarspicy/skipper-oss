@@ -46,7 +46,7 @@ class TallyTests(unittest.TestCase):
         self.play(420, True)
         self.play(600, False)
         self.assertEqual(tally.read(self.d, EVENING + self.now)["day_s"], 420)
-        self.assertEqual(self.line(), "You've missed about 14 ads tonight.")
+        self.assertEqual(self.line(), "14 ads skipped tonight")   # nothing before today: no second number
 
     def test_too_little_to_mention(self):
         self.play(59, True)   # also the half-second selftest cover
@@ -63,11 +63,11 @@ class TallyTests(unittest.TestCase):
         self.play(120, True)
         at = lambda day, h: time.mktime((2026, 12, day, h, 0, 0, 0, 0, -1))  # noqa: E731
         self.assertIn("tonight", self.line(at(23, 1)))
-        self.assertIsNone(self.line(at(23, 6)))
+        self.assertEqual(self.line(at(23, 6)), "4 ads skipped in total")
         self.assertEqual(tally.read(self.d, at(23, 6))["total_s"], 120)
         self.now = at(23, 13) - EVENING
         self.play(90, True)
-        self.assertEqual(self.line(), "You've missed about 3 ads today.")
+        self.assertEqual(self.line(), "3 ads skipped today · 7 in total")
         self.assertEqual(tally.read(self.d, at(23, 14))["total_s"], 210)
 
     def test_survives_a_restart_and_a_broken_file(self):
@@ -101,7 +101,7 @@ class TallyTests(unittest.TestCase):
         self.play(420, True)
         run("off")
         self.assertIsNone(self.line())
-        self.assertIn("about 14 ads, 7 min", run())
+        self.assertIn("14 ads skipped, 7 min", run())
         run("on")
         self.assertIsNotNone(self.line())
         with self.assertRaises(SystemExit):
@@ -123,8 +123,8 @@ class TallyTests(unittest.TestCase):
         self.assertEqual(subprocess.run([sys.executable, "-c", code, str(self.d)]).returncode, 0)
 
     def test_fancy_cover_caption(self):
-        self.assertEqual(coverfx.caption(83, "You've missed about 14 ads tonight."),
-                         "ad break 1:23  ·  You've missed about 14 ads tonight.")
+        self.assertEqual(coverfx.caption(83, "14 ads skipped tonight"),
+                         "ad break 1:23  ·  14 ads skipped tonight")
 
 
 if __name__ == "__main__":
