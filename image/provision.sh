@@ -101,6 +101,7 @@ install -d /usr/local/lib/skipper-setup/web/fonts
 for f in Inter-Regular Inter-Medium Inter-SemiBold Inter-Bold InterDisplay-ExtraBold JetBrainsMono-Regular JetBrainsMono-SemiBold; do
   cp "$IMG/fonts/$f.woff2" /usr/local/lib/skipper-setup/web/fonts/    # the site's fonts (OFL), staged by build.sh
 done
+cp "$IMG"/fonts/LICENSE-*.txt /usr/local/lib/skipper-setup/web/fonts/
 chown -R root:root /usr/local/lib/skipper-setup /etc/systemd/system/skipper-*.service /etc/systemd/user/skipper-setup-screen.service \
   /etc/xdg/autostart/skipper-session.desktop /etc/NetworkManager/dnsmasq-shared.d/skipper-captive.conf
 systemctl enable skipper-firstboot.service skipper-setup.service ssh.service NetworkManager.service avahi-daemon.service

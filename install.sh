@@ -159,7 +159,7 @@ echo "== copying runtime to $DEST"
 mkdir -p "$DEST/model" "$DEST/assets"
 # pi/ contents become the box layout the systemd units expect (adswap/, scripts/, systemd/, run_queue.sh ...)
 (cd "$SRC/pi" && tar --exclude='__pycache__' --exclude='assets/*.jpg' -cf - .) | (cd "$DEST" && tar -xf -)
-cp "$SRC/requirements.txt" "$DEST/"
+cp "$SRC/requirements.txt" "$SRC/LICENSE" "$SRC/THIRD_PARTY.md" "$DEST/"
 # the installed version (the health ping reports it, the updater compares it): a release tarball carries a VERSION
 # file; a git checkout uses git describe (v1.2.3, or v1.2.3-4-gabc1234 past a tag, -dirty with local edits)
 if [ -f "$SRC/VERSION" ]; then

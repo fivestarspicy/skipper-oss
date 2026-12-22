@@ -91,7 +91,7 @@ echo "== provision"
 stage="$MNT/tmp/skipper-image"
 rm -rf "$stage"; mkdir -p "$stage/fonts"
 cp -a "$HERE/provision.sh" "$HERE/rootfs" "$stage/"
-cp "$ROOT"/site/fonts/*.woff2 "$stage/fonts/"
+cp "$ROOT"/site/fonts/*.woff2 "$ROOT"/site/fonts/LICENSE-*.txt "$stage/fonts/"
 cp "$TARBALL" "$stage/skipper.tar.gz"
 chroot "$MNT" /bin/bash /tmp/skipper-image/provision.sh
 
