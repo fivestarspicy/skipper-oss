@@ -173,12 +173,12 @@ def no_sleep(monkeypatch):
     monkeypatch.setattr(ss.time, "sleep", lambda s: None)
 
 
-def make(tmp_path, net=None, tv=None, now=None):
+def make(tmp_path, net=None, tv=None, now=None, console=lambda text: None):
     (tmp_path / "private").mkdir(exist_ok=True)
     (tmp_path / "private" / "password").write_text("abcd-efgh-jkmn\n")
     clock = now or [1000.0]
     s = ss.Setup(net or FakeNet(), FakeUnits(), tv or FakeTv(), tmp_path, hostname="skipper-ab12",
-                 clock=lambda: clock[0])
+                 clock=lambda: clock[0], console=console)
     return s, clock
 
 
@@ -265,6 +265,53 @@ def test_reboot_during_signin_finishes_setup(tmp_path):
     s, _ = make(tmp_path)
     s.run()
     assert (tmp_path / "setup.done").exists() and s.phase == "done"
+
+
+# ---------------------------------------------------------------- plain text when the tv page doesn't start
+
+def test_text_fallback_shows_the_hotspot_after_the_grace_period(tmp_path):
+    shown = []
+    s, clock = make(tmp_path, console=shown.append)
+    run_until(s, lambda s: s.phase == "wifi")
+    s.tick()
+    assert shown == []                              # still giving the tv page time
+    clock[0] += ss.TV_GRACE_S + 1
+    s.tick()
+    s.tick()
+    assert len(shown) == 1                          # not on every tick
+    assert "Skipper-ab12" in shown[0] and s.hotspot_psk in shown[0]
+    assert "abcd-efgh-jkmn" not in shown[0]         # the admin password waits until the box is online
+    s.went_online()
+    clock[0] += ss.TV_TEXT_EVERY_S
+    s.tick()
+    assert s.setup_url() in shown[1]
+
+
+def test_text_fallback_stays_quiet_while_the_tv_page_is_up(server):
+    s, port = server
+    shown, now = [], [1000.0 + 10 * ss.TV_GRACE_S]
+    s.console, s.clock = shown.append, lambda: now[0]
+    assert req(port, "GET", "/api/tv")[0] == 200
+    s.tick()
+    assert shown == []
+    now[0] += ss.TV_SEEN_S
+    s.tick()
+    assert len(shown) == 1
+
+
+def test_text_fallback_survives_a_missing_console(tmp_path):
+    def broken(text):
+        raise OSError("no console")
+    s, clock = make(tmp_path, console=broken)
+    s.went_online()
+    clock[0] += ss.TV_GRACE_S + 1
+    s.tick()
+
+
+def test_write_console_clears_and_uses_plain_ascii(tmp_path):
+    f = tmp_path / "tty"
+    ss.write_console("a\n\u201cb\u201d", str(f))
+    assert f.read_bytes() == b"\x1b[2J\x1b[Ha\r\n?b?"
 
 
 # ---------------------------------------------------------------- http

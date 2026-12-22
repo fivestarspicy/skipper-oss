@@ -56,6 +56,9 @@ BOOT_WAIT_S = 40          # how long to give an existing connection (cable, imag
 ONLINE_WAIT_S = 30        # after joining a wi-fi, how long to wait for a route + dns
 SIGNIN_TIMEOUT_S = 3 * 3600
 LINGER_S = 30 * 60        # after setup, keep serving the "you're done" page and the helper this long
+TV_GRACE_S = 120          # after a start, how long the tv page gets to show up before the plain-text fallback
+TV_SEEN_S = 30            # the tv page asks for /api/tv every second; quiet for this long = it isn't up
+TV_TEXT_EVERY_S = 15      # rewrite the text this often: a login screen that keeps restarting clears it
 PHASES = ("starting", "no-network", "wifi", "connecting", "online", "signin", "done")
 USER_UNITS = ("adswap-chromium.service", "adswap-live.service", "adswap-remote.service")
 
@@ -412,8 +415,15 @@ def box_suffix(cpuinfo="/proc/cpuinfo"):
     return "".join(secrets.choice("0123456789abcdef") for _ in range(4))
 
 
+def write_console(text, console="/dev/tty0"):
+    """replace what's on the tv's text console (whichever one is in front). invisible while a desktop is up."""
+    with open(console, "w", encoding="ascii", errors="replace") as f:
+        f.write("\033[2J\033[H" + text.replace("\n", "\r\n"))
+
+
 class Setup:
-    def __init__(self, net, units, tv, state_dir="/var/lib/skipper", hostname=None, clock=time.time):
+    def __init__(self, net, units, tv, state_dir="/var/lib/skipper", hostname=None, clock=time.time,
+                 console=write_console):
         self.net, self.units, self.tv = net, units, tv
         self.state_dir = Path(state_dir)
         self.clock = clock
@@ -434,6 +444,9 @@ class Setup:
         self.signin_since = 0.0
         self.done_at = 0.0
         self._streak = 0
+        self.console = console
+        self.tv_seen = self.clock() + TV_GRACE_S - TV_SEEN_S   # last time the tv page asked for its state
+        self.text_at = 0.0
         self.stop = threading.Event()
 
     # -------- state
@@ -505,10 +518,42 @@ class Setup:
                     self.start_hotspot(error="Something went wrong. Try again.")
 
     def tick(self):
+        self.text_fallback()
         if self.phase == "signin":
             self.check_signed_in()
         elif self.phase == "done" and self.clock() - self.done_at > LINGER_S:
             self.stop.set()
+
+    def tv_text(self):
+        """the tv page as plain text, for when the graphical one didn't start. "" = nothing to show."""
+        v = self.tv_view()
+        if v["phase"] == "wifi":
+            lines = ["Skipper setup", "", "1. On your phone, join this Wi-Fi network:", "",
+                     f"     network:   {v['hotspot']}", f"     password:  {v['psk']}", "",
+                     f"2. Open  http://{HOTSPOT_IP}  on the phone and pick your home Wi-Fi."]
+        elif v["phase"] == "online":
+            lines = ["Skipper setup", "", "The box is online. On a phone or computer on the same network, open:", "",
+                     f"     {v['url']}", "", f"Box name: {v['hostname']}    admin password: {v['password']}"]
+        else:
+            return ""
+        if v["error"]:
+            lines += ["", v["error"]]
+        return "\n".join([*lines, "", "(The normal setup screen didn't start, so this is the plain version.)", ""])
+
+    def text_fallback(self):
+        now = self.clock()
+        if now - self.tv_seen < TV_SEEN_S or now - self.text_at < TV_TEXT_EVERY_S:
+            return
+        text = self.tv_text()
+        if not text:
+            return
+        if not self.text_at:
+            log.warning("the tv page isn't up: showing setup as text on the console")
+        self.text_at = now
+        try:
+            self.console(text)
+        except OSError as e:
+            log.warning("console: %s", e)
 
     def start_hotspot(self, error=""):
         ok, err = self.net.hotspot_up(self.dev, self.hotspot_ssid, self.hotspot_psk)
@@ -684,6 +729,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
         if path == "/tv":
             return self.static("tv.html", "text/html; charset=utf-8") if kind == "tv" else self.send(403, "tv only")
         if path == "/api/tv":
+            if kind == "tv":
+                self.app.tv_seen = self.app.clock()
             return self.json(self.app.tv_view()) if kind == "tv" else self.send(403, "tv only")
         if path == "/":
             t = urllib.parse.parse_qs(qs).get("k", [""])[0]

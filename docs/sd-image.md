@@ -55,6 +55,7 @@ the official raspberry pi os (64-bit, with desktop) at build time, plus:
 | 1 | new ssh host keys, a random login password for `skipper`, the name `skipper-<last 4 of the pi's serial>` | `skipper-firstboot.service` → `firstboot` |
 | 2 | the setup server on port 80: waits up to 40 s for a network (cable, or wi-fi from imager), else scans and starts the hotspot | `skipper-setup.service` → `skipper_setup.py` |
 | 3 | the desktop logs in; a kiosk chromium shows the setup page on the tv | `/etc/xdg/autostart/skipper-session.desktop` → `session-start` → `skipper-setup-screen.service` (user) |
+| | if that page isn't up after 2 minutes, the setup server writes the same thing as plain text on the tv: the hotspot's name and password, then the setup link | `Setup.text_fallback` |
 | 4 | after the wi-fi works and someone starts the sign-in: the setup screen goes, `adswap-chromium`, `adswap-live` and `adswap-remote` are enabled and started | `Units.to_signin` |
 | 5 | youtube tv is signed in (the tab stays on tv.youtube.com, off /welcome), they tap "I'm signed in", 3 hours pass, or the box restarts: `/var/lib/skipper/setup.done`. the server keeps the "done" page up 30 more minutes, then exits for good | `Setup.finish` |
 

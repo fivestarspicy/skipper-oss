@@ -42,6 +42,10 @@ if [ -n "$existing" ] && [ "$existing" != "$U" ]; then
 elif [ -z "$existing" ]; then
   useradd -m -u 1000 -U -s /bin/bash -c Skipper "$U"
 fi
+# raspberry pi os ships its placeholder user with /usr/sbin/nologin as the shell (its first-boot wizard, removed here,
+# is what sets a real one). with nologin, lightdm's pam rules refuse the desktop autologin and the tv stays on a
+# blinking cursor; ssh is refused too.
+usermod -s /bin/bash "$U"
 passwd -l "$U" >/dev/null       # no password at all until first boot makes this box's own
 for g in adm dialout cdrom sudo audio video plugdev games users input render netdev gpio i2c spi lpadmin bluetooth; do
   getent group "$g" >/dev/null && usermod -aG "$g" "$U"
@@ -121,6 +125,9 @@ if [ -f /etc/lightdm/lightdm.conf ]; then
 else
   echo "warning: no /etc/lightdm/lightdm.conf; desktop autologin not configured" >&2
 fi
+# the setup screen needs this login: stop the build rather than ship an image that boots to a blinking cursor
+shell="$(getent passwd "$U" | cut -d: -f7)"
+[ "$shell" = /bin/bash ] || { echo "user $U has login shell '$shell': the desktop autologin would be refused" >&2; exit 1; }
 raspi-config nonint do_wifi_country US >/dev/null 2>&1 || true
 raspi-config nonint do_blanking 1 >/dev/null 2>&1 || true
 
