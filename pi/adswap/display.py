@@ -20,6 +20,7 @@ import subprocess
 import time
 
 log = logging.getLogger("adswap.display")
+FULLSCREEN_EVERY_S = 30.0
 
 
 def parse_mode(text):
@@ -61,6 +62,7 @@ class DisplayGuard:
         self.output, self.browser, self.cover, self.every = output, browser, cover, every
         self.run, self.env, self.clock = run, env, clock
         self._next = 0.0
+        self._next_full = 0.0
         self._last_err = None
         self.fixes = 0
 
@@ -88,7 +90,7 @@ class DisplayGuard:
         if cur is None:   # an output the compositor turned off (tv in standby): nothing to pin until it is back
             return "no-output"
         if mode_ok(cur, self.want):
-            return "ok"
+            return "refit" if self.ensure_fullscreen() else "ok"
         name = out["name"]
         log.warning("display: %s is at %dx%d@%.2f, want %s: putting it back", name, cur[0], cur[1], cur[2],
                     mode_arg(self.want))
@@ -112,6 +114,22 @@ class DisplayGuard:
                 self.browser.call("Browser.setWindowBounds", windowId=win, bounds=bounds)
         except Exception as e:
             log.warning("display: chromium window refit failed: %s", e)
+
+    def ensure_fullscreen(self):
+        """--start-fullscreen doesn't always stick on a first start: put the tv's window back in full screen, or its
+        tabs and the desktop's bar stay on the tv. looked at every FULLSCREEN_EVERY_S. True if it had to act."""
+        if self.browser is None or self.clock() < self._next_full:
+            return False
+        self._next_full = self.clock() + FULLSCREEN_EVERY_S
+        win = self.browser.call("Browser.getWindowForTarget")
+        state = win.get("bounds", {}).get("windowState")
+        if state in (None, "fullscreen"):
+            return False
+        log.warning("display: chromium's window is %s, putting it in full screen", state)
+        if state != "normal":   # chromium only goes maximized / minimized -> fullscreen through normal
+            self.browser.call("Browser.setWindowBounds", windowId=win["windowId"], bounds={"windowState": "normal"})
+        self.browser.call("Browser.setWindowBounds", windowId=win["windowId"], bounds={"windowState": "fullscreen"})
+        return True
 
     def relayout_cover(self):
         fn = getattr(self.cover, "relayout", None)

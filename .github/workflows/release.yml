@@ -72,7 +72,7 @@ jobs:
       - name: setup page tests
         if: steps.have.outputs.skip != '1'
         run: |
-          python -m pip install -q pytest qrcode websocket-client
+          python -m pip install -q pytest qrcode websocket-client pynacl
           python -m pytest -q image/tests
       - name: tools
         if: steps.have.outputs.skip != '1'

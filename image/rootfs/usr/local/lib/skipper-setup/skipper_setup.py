@@ -12,18 +12,23 @@ what the person sees, with nothing but a tv, a phone and the box:
      picture of the tv; tap it to click, type in a box to type on the tv. a usb keyboard and mouse work too.
   4. once youtube tv is signed in, setup is done: skipper's own units are enabled and this server goes away.
 
-no shared secrets: the hotspot password and the sign-in link token are made fresh on every start, the box's login
+no shared secrets: the hotspot password and the sign-in link's code are made fresh on every start, the box's login
 password and ssh host keys by the first-boot script (firstboot). only three kinds of client get in:
 
   - the tv itself (127.0.0.1): the tv page, which shows the hotspot password and the sign-in qr code
   - phones on the hotspot (10.42.0.0/24): they needed the password from the tv to get there
-  - phones on the home network that opened the link from the tv's qr code (a random token, then a cookie)
+  - phones on the home network that opened the link from the tv's qr code. the link ends in a random code after a #,
+    which browsers never send over the network; the page and the box both make their keys from it (class Seal), and
+    everything between them is encrypted: what's typed, the picture of the tv, the admin password.
 
-stdlib only, plus python3-qrcode (qr codes) and python3-websocket (chromium devtools for the sign-in helper).
+stdlib only, plus python3-qrcode (qr codes), python3-websocket (chromium devtools for the sign-in helper) and
+python3-nacl (the encryption; the phone's half is web/nacl.js).
   python3 skipper_setup.py [--port 80] [--state /var/lib/skipper]
 """
 import argparse
 import base64
+import binascii
+import hashlib
 import http.server
 import ipaddress
 import json
@@ -51,11 +56,13 @@ HOTSPOT_IP = "10.42.0.1"
 HOTSPOT_NET = ipaddress.ip_network("10.42.0.0/24")
 DEVTOOLS = "http://127.0.0.1:9222"
 ALPHABET = "abcdefghjkmnpqrstuvwxyz23456789"   # no 0/o, 1/l/i: read off a tv, typed on a phone
-COOKIE = "skipper_setup"
 BOOT_WAIT_S = 40          # how long to give an existing connection (cable, imager wi-fi) to come up
 ONLINE_WAIT_S = 30        # after joining a wi-fi, how long to wait for a route + dns
 SIGNIN_TIMEOUT_S = 3 * 3600
 LINGER_S = 30 * 60        # after setup, keep serving the "you're done" page and the helper this long
+TV_GRACE_S = 120          # after a start, how long the tv page gets to show up before the plain-text fallback
+TV_SEEN_S = 30            # the tv page asks for /api/tv every second; quiet for this long = it isn't up
+TV_TEXT_EVERY_S = 15      # rewrite the text this often: a login screen that keeps restarting clears it
 PHASES = ("starting", "no-network", "wifi", "connecting", "online", "signin", "done")
 USER_UNITS = ("adswap-chromium.service", "adswap-live.service", "adswap-remote.service")
 
@@ -351,11 +358,10 @@ class Tv:
         w, h = r["result"]["value"]
         return max(1, int(w)), max(1, int(h))
 
-    def screenshot(self, width=960):
-        w, h = self.viewport()
-        scale = min(1.0, width / w)
-        r = self.call("Page.captureScreenshot", format="jpeg", quality=60,
-                      clip={"x": 0, "y": 0, "width": w, "height": h, "scale": scale})
+    def screenshot(self):
+        # never a scaled clip: chromium shrinks the page on the tv while it takes one, and two at once (a phone and a
+        # laptop both open) leave it stuck at half size. the phone scales the picture down instead.
+        r = self.call("Page.captureScreenshot", format="jpeg", quality=50, captureBeyondViewport=False)
         return base64.b64decode(r["data"])
 
     def tap(self, fx, fy):
@@ -371,6 +377,10 @@ class Tv:
         self.call("Input.dispatchMouseEvent", type="mouseWheel", x=w / 2, y=h / 2, deltaX=0, deltaY=dy)
 
     def type(self, text):
+        # chromium drops the text without a word when nothing on the page is being typed in
+        r = self.call("Runtime.evaluate", expression=TYPING_JS, returnByValue=True)
+        if not r.get("result", {}).get("value"):
+            raise NothingToTypeIn("Tap the box on the TV picture you want to type in, then Send again.")
         self.call("Input.insertText", text=text)
 
     def key(self, name):
@@ -380,6 +390,20 @@ class Tv:
             down["text"] = text
         self.call("Input.dispatchKeyEvent", **down)
         self.call("Input.dispatchKeyEvent", type="keyUp", key=key, code=code_, windowsVirtualKeyCode=vk)
+
+
+class NothingToTypeIn(Exception):
+    pass
+
+
+# true when the tv's page has a text box in use. an iframe counts: we can't see into another site's.
+TYPING_JS = """(() => {
+  let e = document.activeElement;
+  while (e && e.shadowRoot && e.shadowRoot.activeElement) e = e.shadowRoot.activeElement;
+  if (!e) return false;
+  if (e.isContentEditable || e.tagName === "IFRAME" || e.tagName === "TEXTAREA") return true;
+  return e.tagName === "INPUT" && !/^(button|submit|reset|checkbox|radio|file|image|range|color|hidden)$/.test(e.type);
+})()"""
 
 
 # ---------------------------------------------------------------- qr codes
@@ -412,8 +436,49 @@ def box_suffix(cpuinfo="/proc/cpuinfo"):
     return "".join(secrets.choice("0123456789abcdef") for _ in range(4))
 
 
+def write_console(text, console="/dev/tty0"):
+    """replace what's on the tv's text console (whichever one is in front). invisible while a desktop is up."""
+    with open(console, "w", encoding="ascii", errors="replace") as f:
+        f.write("\033[2J\033[H" + text.replace("\n", "\r\n"))
+
+
+class Seal:
+    """encrypts what goes between the box and a phone on the home network (nacl secretbox), with keys made from the
+    code in the tv's qr code. the setup page is plain http (a box on a home network can't have a certificate phones
+    trust), so this is what keeps a password typed on the phone from being read by other devices on the wi-fi."""
+
+    def __init__(self, secret):
+        import nacl.secret
+        k = hashlib.sha512(b"skipper-setup\n" + secret.encode()).digest()
+        self._in, self._out = nacl.secret.SecretBox(k[:32]), nacl.secret.SecretBox(k[32:])   # one key per direction
+        self._lock = threading.Lock()
+        self._used = {}      # phone's random id -> message numbers seen lately: a recorded message can't be replayed
+
+    def open(self, text):
+        """a phone's request -> (path, body), or None if it isn't from a phone that has the code, or is a repeat."""
+        import nacl.exceptions
+        try:
+            m = json.loads(self._in.decrypt(base64.b64decode(text, validate=True)))
+            path, who, n, body = str(m["p"]), str(m["c"]), int(m["n"]), m.get("b") or {}
+        except (nacl.exceptions.CryptoError, binascii.Error, ValueError, KeyError, TypeError):
+            return None
+        with self._lock:
+            used = self._used.setdefault(who, set())
+            top = max(used, default=n)
+            if n in used or n <= top - 1000:
+                return None
+            used.add(n)
+            if len(used) > 2000:
+                self._used[who] = {x for x in used if x > max(top, n) - 1000}
+        return path, body if isinstance(body, dict) else {}
+
+    def close(self, data):
+        return bytes(self._out.encrypt(data))
+
+
 class Setup:
-    def __init__(self, net, units, tv, state_dir="/var/lib/skipper", hostname=None, clock=time.time):
+    def __init__(self, net, units, tv, state_dir="/var/lib/skipper", hostname=None, clock=time.time,
+                 console=write_console):
         self.net, self.units, self.tv = net, units, tv
         self.state_dir = Path(state_dir)
         self.clock = clock
@@ -423,7 +488,8 @@ class Setup:
         suffix = self.hostname.rsplit("-", 1)[-1] if "-" in self.hostname else box_suffix()
         self.hotspot_ssid = f"Skipper-{suffix}"
         self.hotspot_psk = code(2)        # fresh every start; only ever shown on the tv
-        self.token = secrets.token_urlsafe(16)
+        self.secret = code(4)             # ~79 bits, in the tv's link after the #
+        self.seal = Seal(self.secret)
         self.phase = "starting"
         self.error = ""
         self.networks = []
@@ -434,6 +500,9 @@ class Setup:
         self.signin_since = 0.0
         self.done_at = 0.0
         self._streak = 0
+        self.console = console
+        self.tv_seen = self.clock() + TV_GRACE_S - TV_SEEN_S   # last time the tv page asked for its state
+        self.text_at = 0.0
         self.stop = threading.Event()
 
     # -------- state
@@ -468,7 +537,7 @@ class Setup:
 
     def setup_url(self):
         host = self.ip or f"{self.hostname}.local"
-        return f"http://{host}/?k={self.token}"
+        return f"http://{host}/#{self.secret}"
 
     # -------- the flow (one worker thread runs every network step in order)
     def run(self):
@@ -505,10 +574,42 @@ class Setup:
                     self.start_hotspot(error="Something went wrong. Try again.")
 
     def tick(self):
+        self.text_fallback()
         if self.phase == "signin":
             self.check_signed_in()
         elif self.phase == "done" and self.clock() - self.done_at > LINGER_S:
             self.stop.set()
+
+    def tv_text(self):
+        """the tv page as plain text, for when the graphical one didn't start. "" = nothing to show."""
+        v = self.tv_view()
+        if v["phase"] == "wifi":
+            lines = ["Skipper setup", "", "1. On your phone, join this Wi-Fi network:", "",
+                     f"     network:   {v['hotspot']}", f"     password:  {v['psk']}", "",
+                     f"2. Open  http://{HOTSPOT_IP}  on the phone and pick your home Wi-Fi."]
+        elif v["phase"] == "online":
+            lines = ["Skipper setup", "", "The box is online. On a phone or computer on the same network, open:", "",
+                     f"     {v['url']}", "", f"Box name: {v['hostname']}    admin password: {v['password']}"]
+        else:
+            return ""
+        if v["error"]:
+            lines += ["", v["error"]]
+        return "\n".join([*lines, "", "(The normal setup screen didn't start, so this is the plain version.)", ""])
+
+    def text_fallback(self):
+        now = self.clock()
+        if now - self.tv_seen < TV_SEEN_S or now - self.text_at < TV_TEXT_EVERY_S:
+            return
+        text = self.tv_text()
+        if not text:
+            return
+        if not self.text_at:
+            log.warning("the tv page isn't up: showing setup as text on the console")
+        self.text_at = now
+        try:
+            self.console(text)
+        except OSError as e:
+            log.warning("console: %s", e)
 
     def start_hotspot(self, error=""):
         ok, err = self.net.hotspot_up(self.dev, self.hotspot_ssid, self.hotspot_psk)
@@ -569,7 +670,7 @@ class Setup:
             v["wifi_qr"] = qr_svg(wifi_qr_text(self.hotspot_ssid, self.hotspot_psk))
         if phase == "online":
             v["url"] = self.setup_url()
-            v["url_short"] = self.setup_url().split("/?")[0]
+            v["url_short"] = self.setup_url().split("/#")[0]
             v["setup_qr"] = qr_svg(self.setup_url())
             v["password"] = self.password()
         return v
@@ -588,7 +689,10 @@ class Setup:
 
 # ---------------------------------------------------------------- http
 
-def client_kind(ip, token_ok):
+PLAIN_PHASES = ("starting", "no-network", "wifi", "connecting")   # the hotspot is up: its wpa2 password protects these
+
+
+def client_kind(ip):
     try:
         a = ipaddress.ip_address(ip)
     except ValueError:
@@ -599,7 +703,7 @@ def client_kind(ip, token_ok):
         return "tv"
     if a in HOTSPOT_NET:
         return "hotspot"
-    return "lan" if token_ok else None
+    return "lan"
 
 
 class Handler(http.server.BaseHTTPRequestHandler):
@@ -633,24 +737,16 @@ class Handler(http.server.BaseHTTPRequestHandler):
     def redirect(self, where, headers=()):
         self.send(302, "", headers=(("Location", where), *headers))
 
-    def cookie_token(self):
-        for part in (self.headers.get("Cookie") or "").split(";"):
-            k, _, v = part.strip().partition("=")
-            if k == COOKIE:
-                return v
-        return ""
-
-    def token_ok(self, t):
-        return bool(t) and secrets.compare_digest(t, self.app.token)
-
     def host_ok(self):
         host = (self.headers.get("Host") or "").rsplit(":", 1)[0].strip("[]").lower()
         s = self.app
         return host in {"localhost", "127.0.0.1", "::1", HOTSPOT_IP, s.ip, s.hostname.lower(),
                         f"{s.hostname.lower()}.local"} - {""}
 
-    def who(self):
-        return client_kind(self.client_address[0], self.token_ok(self.cookie_token()))
+    def plain_ok(self):
+        """may this client use the api without encryption? only the tv itself, and a phone on the hotspot."""
+        kind = client_kind(self.client_address[0])
+        return kind == "tv" or (kind == "hotspot" and self.app.phase in PLAIN_PHASES)
 
     def body_json(self):
         n = min(int(self.headers.get("Content-Length") or 0), 8192)
@@ -670,8 +766,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
         self.do_GET()
 
     def do_GET(self):
-        path, _, qs = self.path.partition("?")
-        kind = client_kind(self.client_address[0], False)
+        path = self.path.partition("?")[0]
+        kind = client_kind(self.client_address[0])
         if not self.host_ok():
             # a phone on the hotspot asking for any other site (its captive-portal check included): send it here
             if kind == "hotspot":
@@ -679,33 +775,22 @@ class Handler(http.server.BaseHTTPRequestHandler):
             return self.send(421, "wrong host")
         if path.startswith("/fonts/") and re.fullmatch(r"/fonts/[A-Za-z0-9-]+\.woff2", path):
             return self.static(path[1:], "font/woff2")
+        if path == "/nacl.js":
+            return self.static("nacl.js", "text/javascript; charset=utf-8")
         if path == "/setup.css":
             return self.static("setup.css", "text/css")
         if path == "/tv":
             return self.static("tv.html", "text/html; charset=utf-8") if kind == "tv" else self.send(403, "tv only")
         if path == "/api/tv":
+            if kind == "tv":
+                self.app.tv_seen = self.app.clock()
             return self.json(self.app.tv_view()) if kind == "tv" else self.send(403, "tv only")
         if path == "/":
-            t = urllib.parse.parse_qs(qs).get("k", [""])[0]
-            if t and self.token_ok(t):
-                # trade the link's token for a cookie, and drop it from the address bar
-                return self.redirect("/", ((
-                    "Set-Cookie", f"{COOKIE}={t}; Path=/; HttpOnly; SameSite=Strict; Max-Age=86400"),))
-            if self.who() is None:
-                return self.static("locked.html", "text/html; charset=utf-8")
-            return self.static("phone.html", "text/html; charset=utf-8")
-        who = self.who()
-        if who is None:
-            return self.send(403, "scan the code on your tv first")
-        if path == "/api/state":
-            return self.json(self.app.phone_view())
-        if path == "/api/screen":
-            if self.app.phase not in ("signin", "done"):
-                return self.send(409, "not signing in")
-            try:
-                return self.send(200, self.app.tv.screenshot(), "image/jpeg")
-            except Exception as e:
-                return self.send(503, str(e))
+            return self.static("phone.html", "text/html; charset=utf-8")   # the page alone holds nothing secret
+        if path in ("/api/state", "/api/screen"):
+            if not self.plain_ok():
+                return self.send(403, "scan the code on your tv first")
+            return self.send(*self.api(path, {}))
         return self.send(404, "not found")
 
     # -------- POST
@@ -714,29 +799,50 @@ class Handler(http.server.BaseHTTPRequestHandler):
         if (not self.host_ok() or self.headers.get("X-Skipper") != "1"
                 or not (self.headers.get("Content-Type") or "").startswith("application/json")):
             return self.send(403, "no")
-        who = self.who()
-        if who is None:
+        path, b = self.path.partition("?")[0], self.body_json()
+        if path == "/api/sealed":
+            m = self.app.seal.open(str(b.get("s", "")))
+            if m is None:
+                return self.send(403, "scan the code on your tv again")
+            status, body, _ = self.api(*m)
+            return self.send(status, self.app.seal.close(body), "application/octet-stream")
+        if not self.plain_ok():
             return self.send(403, "scan the code on your tv first")
-        s, path, b = self.app, self.path.partition("?")[0], self.body_json()
+        return self.send(*self.api(path, b))
+
+    # -------- the api, the same for plain and encrypted requests: (status, body, content type)
+    def api(self, path, b):
+        def js(obj, status=200):
+            return status, json.dumps(obj).encode(), "application/json"
+        s = self.app
+        if path == "/api/state":
+            return js(s.phone_view())
+        if path == "/api/screen":
+            if s.phase not in ("signin", "done"):
+                return js({"ok": False, "error": "not signing in"}, 409)
+            try:
+                return 200, s.tv.screenshot(), "image/jpeg"
+            except Exception as e:
+                return js({"ok": False, "error": str(e)}, 503)
         if path == "/api/wifi":
             ssid, pw, hidden = str(b.get("ssid", ""))[:32], str(b.get("password", ""))[:63], bool(b.get("hidden"))
             if s.phase != "wifi":
-                return self.json({"ok": False, "error": "not now"}, 409)
+                return js({"ok": False, "error": "not now"}, 409)
             if not ssid or len(ssid.encode()) > 32:
-                return self.json({"ok": False, "error": "Pick a network first."}, 400)
+                return js({"ok": False, "error": "Pick a network first."}, 400)
             if pw and len(pw) < 8:
-                return self.json({"ok": False, "error": "Wi-Fi passwords are at least 8 characters."}, 400)
+                return js({"ok": False, "error": "Wi-Fi passwords are at least 8 characters."}, 400)
             s.jobs.put(lambda: s.join(ssid, pw, hidden))
-            return self.json({"ok": True})
+            return js({"ok": True})
         if path == "/api/signin":
-            return self.json({"ok": s.start_signin()})
+            return js({"ok": s.start_signin()})
         if path == "/api/finish":
             if s.phase == "signin":
                 s.finish("they said they're signed in")
-            return self.json({"ok": True})
+            return js({"ok": True})
         if path in ("/api/tap", "/api/type", "/api/key", "/api/scroll"):
             if s.phase not in ("signin", "done"):
-                return self.json({"ok": False, "error": "not signing in"}, 409)
+                return js({"ok": False, "error": "not signing in"}, 409)
             try:
                 if path == "/api/tap":
                     s.tv.tap(float(b.get("x", 0)), float(b.get("y", 0)))
@@ -747,12 +853,14 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 else:
                     k = str(b.get("key", ""))
                     if k not in KEYS:
-                        return self.json({"ok": False, "error": "unknown key"}, 400)
+                        return js({"ok": False, "error": "unknown key"}, 400)
                     s.tv.key(k)
+            except NothingToTypeIn as e:
+                return js({"ok": False, "error": str(e)}, 409)
             except Exception as e:
-                return self.json({"ok": False, "error": str(e)}, 503)
-            return self.json({"ok": True})
-        return self.send(404, "not found")
+                return js({"ok": False, "error": str(e)}, 503)
+            return js({"ok": True})
+        return js({"ok": False, "error": "not found"}, 404)
 
 
 class Server(http.server.ThreadingHTTPServer):

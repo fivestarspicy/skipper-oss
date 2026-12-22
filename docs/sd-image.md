@@ -55,6 +55,7 @@ the official raspberry pi os (64-bit, with desktop) at build time, plus:
 | 1 | new ssh host keys, a random login password for `skipper`, the name `skipper-<last 4 of the pi's serial>` | `skipper-firstboot.service` → `firstboot` |
 | 2 | the setup server on port 80: waits up to 40 s for a network (cable, or wi-fi from imager), else scans and starts the hotspot | `skipper-setup.service` → `skipper_setup.py` |
 | 3 | the desktop logs in; a kiosk chromium shows the setup page on the tv | `/etc/xdg/autostart/skipper-session.desktop` → `session-start` → `skipper-setup-screen.service` (user) |
+| | if that page isn't up after 2 minutes, the setup server writes the same thing as plain text on the tv: the hotspot's name and password, then the setup link | `Setup.text_fallback` |
 | 4 | after the wi-fi works and someone starts the sign-in: the setup screen goes, `adswap-chromium`, `adswap-live` and `adswap-remote` are enabled and started | `Units.to_signin` |
 | 5 | youtube tv is signed in (the tab stays on tv.youtube.com, off /welcome), they tap "I'm signed in", 3 hours pass, or the box restarts: `/var/lib/skipper/setup.done`. the server keeps the "done" page up 30 more minutes, then exits for good | `Setup.finish` |
 
@@ -67,13 +68,20 @@ nothing secret is the same on two boxes, or known to whoever built the image:
 - each box makes its own login password and ssh host keys on its first start, from its own randomness.
 - the hotspot is WPA2 with a fresh random password every time the setup server starts, shown only on the tv.
 - the phone pages answer only to: the tv itself (localhost), phones on the hotspot (they needed the tv's password),
-  and phones on the home network that opened the tv's qr code (a fresh random token, then a cookie). requests with a
+  and phones on the home network that opened the tv's qr code (it carries a fresh random code). requests with a
   foreign `Host:` header are refused (dns rebinding), and every change is a json post with a custom header (no
   cross-site requests).
 - the home wi-fi password is written straight to networkmanager's keyfile (root only), never put on a command line.
 - the sign-in helper forwards taps and typing to chromium's devtools port, which stays on localhost. it only works
-  during setup, and the server exits 30 minutes after setup is done. what you type into it crosses your home network
-  as plain http to the box, like the phone remote; the hotspot part is encrypted wi-fi.
+  during setup, and the server exits 30 minutes after setup is done.
+- what goes between the phone and the box is encrypted, though the page itself is plain http (phones would warn about
+  any certificate a box could make for itself). the tv's qr code ends in `#` and a random code. browsers never send that
+  part over the network, so only the phone and the box have it, and both make their keys from it (nacl secretbox:
+  python3-nacl on the box, tweetnacl-js on the phone). what's typed, the picture of the tv and the admin password can't
+  be read by another device on the wi-fi, and it can't send or replay taps and typing. what this doesn't stop: a device
+  that actively takes over the phone's connection (arp spoofing) can swap the page itself before it loads. a usb
+  keyboard on the pi avoids that too. the hotspot part of setup is protected by its own wpa2 password instead.
+- the phone remote (port 8080) is separate, and still plain http.
 
 ## for the maintainer: building it
 

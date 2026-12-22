@@ -1,14 +1,19 @@
 """tests for the sd card image's first-time setup server (image/rootfs/usr/local/lib/skipper-setup/skipper_setup.py).
 no networkmanager, chromium or root needed: nmcli, systemctl and devtools are fakes.
   python -m pytest -q image/tests"""
+import base64
+import hashlib
 import http.client
 import http.server
 import json
+import shutil
 import socket
+import subprocess
 import sys
 import threading
 from pathlib import Path
 
+import nacl.secret
 import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "rootfs/usr/local/lib/skipper-setup"))
@@ -74,13 +79,12 @@ def test_friendly_errors():
     assert "close enough" in ss.friendly_error("Home", "Error: No network with SSID 'Home' found.")
 
 
-@pytest.mark.parametrize("ip,tok,want", [
-    ("127.0.0.1", False, "tv"), ("::1", False, "tv"), ("::ffff:127.0.0.1", False, "tv"),
-    ("10.42.0.17", False, "hotspot"), ("::ffff:10.42.0.17", False, "hotspot"),
-    ("192.168.1.20", False, None), ("192.168.1.20", True, "lan"), ("junk", True, None),
+@pytest.mark.parametrize("ip,want", [
+    ("127.0.0.1", "tv"), ("::1", "tv"), ("::ffff:127.0.0.1", "tv"), ("10.42.0.17", "hotspot"),
+    ("::ffff:10.42.0.17", "hotspot"), ("192.168.1.20", "lan"), ("junk", None),
 ])
-def test_client_kind(ip, tok, want):
-    assert ss.client_kind(ip, tok) == want
+def test_client_kind(ip, want):
+    assert ss.client_kind(ip) == want
 
 
 @pytest.mark.parametrize("url,want", [
@@ -101,6 +105,35 @@ def test_pick_target_prefers_the_sign_in_page_and_skips_the_remotes_scratch_tab(
     assert "accounts.google.com/v3" in ss.pick_target(t)["url"]
     assert ss.pick_target(t[:2])["url"].endswith("/welcome")
     assert ss.pick_target([]) is None
+
+
+def test_screenshot_never_scales_the_page_on_the_tv():
+    sent = []
+
+    class Ws:
+        def send(self, m):
+            sent.append(json.loads(m))
+
+        def recv(self):
+            return json.dumps({"id": 1, "result": {"data": "/9g="}})
+
+        def close(self):
+            pass
+    page = {"type": "page", "url": "https://tv.youtube.com/", "webSocketDebuggerUrl": "ws://x"}
+    tv = ss.Tv(fetch=lambda url: [page], connect=lambda url: Ws())
+    assert tv.screenshot() == b"\xff\xd8"
+    assert [m["method"] for m in sent] == ["Page.captureScreenshot"] and "clip" not in sent[0]["params"]
+
+
+@pytest.mark.skipif(not shutil.which("node"), reason="needs node")
+def test_tap_point_ignores_the_black_bars():
+    html = (ss.WEB / "phone.html").read_text()
+    fn = html[html.index("function tapPoint"):html.index("function wire()")]
+    # a 1920x890 page (browser bars showing) in a 320x180 box: 16 px bars above and below
+    calls = "[tapPoint(160,90,320,180,1920,890), tapPoint(160,5,320,180,1920,890), tapPoint(80,45,320,180,1920,1080), tapPoint(1,1,320,180,0,0)]"
+    out = subprocess.run(["node", "-e", f"{fn};console.log(JSON.stringify({calls}))"], capture_output=True, text=True, check=True)
+    mid, bar, full, none = json.loads(out.stdout)
+    assert mid == {"x": 0.5, "y": 0.5} and bar is None and full == {"x": 0.25, "y": 0.25} and none is None
 
 
 # ---------------------------------------------------------------- the flow
@@ -173,12 +206,12 @@ def no_sleep(monkeypatch):
     monkeypatch.setattr(ss.time, "sleep", lambda s: None)
 
 
-def make(tmp_path, net=None, tv=None, now=None):
+def make(tmp_path, net=None, tv=None, now=None, console=lambda text: None):
     (tmp_path / "private").mkdir(exist_ok=True)
     (tmp_path / "private" / "password").write_text("abcd-efgh-jkmn\n")
     clock = now or [1000.0]
     s = ss.Setup(net or FakeNet(), FakeUnits(), tv or FakeTv(), tmp_path, hostname="skipper-ab12",
-                 clock=lambda: clock[0])
+                 clock=lambda: clock[0], console=console)
     return s, clock
 
 
@@ -200,7 +233,7 @@ def test_online_at_boot_skips_wifi(tmp_path):
     run_until(s, lambda s: s.phase == "online")
     assert (tmp_path / "phase").read_text().strip() == "online"
     v = s.tv_view()
-    assert v["url"] == f"http://192.168.1.20/?k={s.token}" and v["password"] == "abcd-efgh-jkmn"
+    assert v["url"] == f"http://192.168.1.20/#{s.secret}" and v["password"] == "abcd-efgh-jkmn"
     assert "psk" not in v
 
 
@@ -267,6 +300,53 @@ def test_reboot_during_signin_finishes_setup(tmp_path):
     assert (tmp_path / "setup.done").exists() and s.phase == "done"
 
 
+# ---------------------------------------------------------------- plain text when the tv page doesn't start
+
+def test_text_fallback_shows_the_hotspot_after_the_grace_period(tmp_path):
+    shown = []
+    s, clock = make(tmp_path, console=shown.append)
+    run_until(s, lambda s: s.phase == "wifi")
+    s.tick()
+    assert shown == []                              # still giving the tv page time
+    clock[0] += ss.TV_GRACE_S + 1
+    s.tick()
+    s.tick()
+    assert len(shown) == 1                          # not on every tick
+    assert "Skipper-ab12" in shown[0] and s.hotspot_psk in shown[0]
+    assert "abcd-efgh-jkmn" not in shown[0]         # the admin password waits until the box is online
+    s.went_online()
+    clock[0] += ss.TV_TEXT_EVERY_S
+    s.tick()
+    assert s.setup_url() in shown[1]
+
+
+def test_text_fallback_stays_quiet_while_the_tv_page_is_up(server):
+    s, port = server
+    shown, now = [], [1000.0 + 10 * ss.TV_GRACE_S]
+    s.console, s.clock = shown.append, lambda: now[0]
+    assert req(port, "GET", "/api/tv")[0] == 200
+    s.tick()
+    assert shown == []
+    now[0] += ss.TV_SEEN_S
+    s.tick()
+    assert len(shown) == 1
+
+
+def test_text_fallback_survives_a_missing_console(tmp_path):
+    def broken(text):
+        raise OSError("no console")
+    s, clock = make(tmp_path, console=broken)
+    s.went_online()
+    clock[0] += ss.TV_GRACE_S + 1
+    s.tick()
+
+
+def test_write_console_clears_and_uses_plain_ascii(tmp_path):
+    f = tmp_path / "tty"
+    ss.write_console("a\n\u201cb\u201d", str(f))
+    assert f.read_bytes() == b"\x1b[2J\x1b[Ha\r\n?b?"
+
+
 # ---------------------------------------------------------------- http
 
 @pytest.fixture
@@ -306,28 +386,81 @@ def test_foreign_host_is_refused(server):
     assert st == 421
 
 
-def test_token_link_sets_cookie_and_drops_token(server):
-    s, port = server
-    st, h, _ = req(port, "GET", f"/?k={s.token}")
-    assert st == 302 and h["Location"] == "/"
-    assert f"{ss.COOKIE}={s.token}" in h["Set-Cookie"] and "HttpOnly" in h["Set-Cookie"]
-    st, _, _ = req(port, "GET", "/?k=wrong")
-    assert st == 200      # from 127.0.0.1 the tv counts as allowed; lan clients get locked.html (see test below)
+class Phone:
+    """the phone's half of ss.Seal (web/phone.html), in python."""
+
+    def __init__(self, port, secret):
+        k = hashlib.sha512(b"skipper-setup\n" + secret.encode()).digest()
+        self.port, self.up, self.down, self.n = port, nacl.secret.SecretBox(k[:32]), nacl.secret.SecretBox(k[32:]), 0
+
+    def seal(self, path, body=None):
+        self.n += 1
+        return base64.b64encode(self.up.encrypt(json.dumps({"p": path, "c": "me", "n": self.n, "b": body or {}}).encode())).decode()
+
+    def call(self, path, body=None):
+        st, _, data = req(self.port, "POST", "/api/sealed", {"s": self.seal(path, body)}, POST_H)
+        return st, data if st == 403 else self.down.decrypt(data)
 
 
-def test_lan_without_token_gets_the_locked_page(server, monkeypatch):
+def test_lan_needs_the_code_from_the_qr(server, monkeypatch):
     s, port = server
-    monkeypatch.setattr(ss, "client_kind", lambda ip, tok: "lan" if tok else None)
-    st, _, body = req(port, "GET", "/")
-    assert st == 200 and b"Scan the code on your TV" in body
-    st, _, _ = req(port, "GET", "/api/state")
-    assert st == 403
-    st, _, _ = req(port, "POST", "/api/signin", {}, POST_H)
-    assert st == 403
-    st, _, body = req(port, "GET", "/api/state", headers={"Cookie": f"{ss.COOKIE}={s.token}"})
+    monkeypatch.setattr(ss, "client_kind", lambda ip: "lan")
+    assert req(port, "GET", "/")[0] == 200            # just the page: it holds nothing
+    assert req(port, "GET", "/api/state")[0] == 403
+    assert req(port, "GET", "/api/screen")[0] == 403
+    assert req(port, "POST", "/api/signin", {}, POST_H)[0] == 403
+    assert req(port, "GET", "/tv")[0] == 403 and req(port, "GET", "/api/tv")[0] == 403
+    assert Phone(port, "abcd-efgh-jkmn-pqrs").call("/api/signin")[0] == 403 and s.phase == "online"
+    st, body = Phone(port, s.secret).call("/api/state")
     assert st == 200 and json.loads(body)["phase"] == "online"
-    st, _, _ = req(port, "GET", "/tv", headers={"Cookie": f"{ss.COOKIE}={s.token}"})
-    assert st == 403      # the tv page (hotspot password, qr) is for the tv only
+
+
+def test_hotspot_is_plain_only_until_the_box_is_online(server, monkeypatch):
+    s, port = server
+    monkeypatch.setattr(ss, "client_kind", lambda ip: "hotspot")
+    assert req(port, "GET", "/api/state")[0] == 403
+    s.phase = "wifi"
+    assert req(port, "GET", "/api/state")[0] == 200
+
+
+def test_sealed_typing_is_unreadable_and_cant_be_replayed(server, monkeypatch):
+    s, port = server
+    monkeypatch.setattr(ss, "client_kind", lambda ip: "lan")
+    s.start_signin()
+    p = Phone(port, s.secret)
+    wire = p.seal("/api/type", {"text": "hunter2"})
+    assert b"hunter2" not in base64.b64decode(wire)
+    assert req(port, "POST", "/api/sealed", {"s": wire}, POST_H)[0] == 200
+    assert req(port, "POST", "/api/sealed", {"s": wire}, POST_H)[0] == 403
+    assert s.tv.typed == ["hunter2"]
+    st, h, body = req(port, "POST", "/api/sealed", {"s": p.seal("/api/screen")}, POST_H)
+    assert st == 200 and not body.startswith(b"\xff\xd8") and p.down.decrypt(body).startswith(b"\xff\xd8")
+    assert p.call("/api/key", {"key": "F13"})[0] == 400
+
+
+def test_seal_takes_messages_out_of_order_but_not_old_ones():
+    s, p = ss.Seal("x"), Phone(0, "x")
+    msgs = [p.seal("/a") for _ in range(3)]
+    assert s.open(msgs[2]) and s.open(msgs[0]) and s.open(msgs[1]) and not s.open(msgs[1])
+    late = p.seal("/late")
+    p.n += 5000
+    assert s.open(p.seal("/a")) and s.open(late) is None
+    assert s.open("not base64!") is None and s.open("") is None
+
+
+@pytest.mark.skipif(not shutil.which("node"), reason="needs node")
+def test_the_pages_own_code_talks_to_the_box():
+    html = (ss.WEB / "phone.html").read_text()
+    js = html[html.index("const utf8 ="):html.index("// {status, data (bytes)}")]
+    s = ss.Seal("abcd-efgh")
+    reply = base64.b64encode(s.close("héllo".encode())).decode()
+    run = subprocess.run(["node", "-e", f"""const nacl = require({json.dumps(str(ss.WEB / "nacl.js"))});
+      const sessionStorage = {{code: "abcd-efgh"}}; {js}
+      console.log(sealRequest("/api/type", {{text: "pä$$ wörd"}}));
+      console.log(new TextDecoder().decode(openReply(Uint8Array.from(atob("{reply}"), c => c.charCodeAt(0)))));"""],
+        capture_output=True, text=True, check=True)
+    sent, got = run.stdout.split("\n")[:2]
+    assert s.open(sent) == ("/api/type", {"text": "pä$$ wörd"}) and got == "héllo"
 
 
 def test_post_needs_json_and_the_custom_header(server):
@@ -403,3 +536,30 @@ def test_online_needs_route_and_dns():
         raise socket.gaierror("no")
     net = ss.Net(run=lambda a, timeout=0: (0, "default via x\n", ""), resolve=nodns)
     assert not net.online()
+
+
+def test_typing_with_nothing_to_type_in_says_so(monkeypatch):
+    tv, sent, ready = ss.Tv(), [], [False]
+
+    def call(method, **params):
+        sent.append(method)
+        return {"result": {"value": ready[0]}}
+    monkeypatch.setattr(tv, "call", call)
+    with pytest.raises(ss.NothingToTypeIn):
+        tv.type("hello")
+    assert "Input.insertText" not in sent
+    ready[0] = True
+    tv.type("hello")
+    assert sent[-1] == "Input.insertText"
+
+
+def test_the_phone_hears_that_nothing_took_the_text(server, monkeypatch):
+    s, port = server
+    monkeypatch.setattr(ss, "client_kind", lambda ip: "lan")
+    s.start_signin()
+
+    def nope(text):
+        raise ss.NothingToTypeIn("tap a box")
+    s.tv.type = nope
+    st, body = Phone(port, s.secret).call("/api/type", {"text": "me@example.com"})
+    assert st == 409 and json.loads(body)["error"] == "tap a box"
