@@ -3,9 +3,9 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Skipper: skip the ads, not the game</title>
-<meta name="description" content="A Raspberry Pi side project that spots commercial breaks in live sports and covers them with a calm picture, sound off, until the game comes back.">
-<meta property="og:title" content="Skipper: skip the ads, not the game">
+<title>Skipper: hide commercials during live sports on YouTube TV</title>
+<meta name="description" content="Skipper is a free Raspberry Pi 5 project that covers and mutes the commercials during live sports on YouTube TV, until the game comes back.">
+<meta property="og:title" content="Skipper: hide commercials during live sports on YouTube TV">
 <meta property="og:description" content="A Raspberry Pi that covers the commercial breaks in live sports. Watch football without the mental junk food.">
 <meta property="og:image" content="https://skipper.ad/img/og.png">
 <meta property="og:type" content="website">
@@ -35,7 +35,7 @@
 <header class="hero">
   <div class="eyebrow">Officially, a Raspberry Pi project</div>
   <h1>Skip the ads,<br>not the game.</h1>
-  <p>Skipper spots commercial breaks in live sports and covers them with a calm picture (and no sound) until the game comes back on. Watch football without the mental junk food.</p>
+  <p>Skipper spots commercial breaks in live sports on YouTube TV and covers them with a calm picture (and no sound) until the game comes back on. Watch football without the mental junk food.</p>
   <div class="btns">
     <a class="btn primary" href="#install">Set it up</a>
     <a class="btn" href="#demo">Watch the demo (no ads)</a>
@@ -44,7 +44,7 @@
 
 <!-- the demo: a scripted loop, see demo.js -->
 <section id="demo" class="demo" aria-label="Demo: an ad break on the broadcast, covered on your TV">
-  <div class="tv">
+  <div class="tv" data-nosnippet>
     <div class="screen" data-split="55">
       <div class="layer broadcast" aria-hidden="true">
         <div class="game"><img class="field" src="/img/field-play.svg" alt="">
@@ -207,7 +207,7 @@ Only change files in the folders AGENTS.md lists. If you had to work around some
   <div class="eyebrow">Coming soon</div>
   <h2>What we're building next.</h2>
   <p class="lead">Eventually, we'd love to make ad breaks useful, or at least more fun. Check your fantasy score and lineup, take a quick quiz, or watch a short video about something you're learning.</p>
-  <div class="wip">
+  <div class="wip" data-nosnippet>
     <figure>
       <div class="tv small"><div class="fantasy">
         <div class="mono f-week">WEEK 14 · YOUR MATCHUP</div>
