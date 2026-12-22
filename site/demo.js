@@ -19,7 +19,7 @@
     brkTimer = setInterval(() => { s += 1; brkClock.textContent = Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0'); }, 1000);
   }
   const handle = screen.querySelector('.handle');
-  const steps = document.querySelectorAll('.board li');
+  const steps = document.querySelectorAll('.timeline li');
   const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
   const GAMBLER = ' Gambling problem? Call 1-800-GAMBLER.';
@@ -78,8 +78,19 @@
     chip.className = 'chip' + (state ? ' ' + state : '');
     chipText.textContent = text;
   }
+  // the timeline under the TV: each step's bar fills for as long as that step lasts in the loop
+  const STEP_MS = { game: 7000, ad: 1600, covered: 15400, back: 6000 };
   function setStep(name) {
-    steps.forEach((li) => li.classList.toggle('active', li.dataset.step === name));
+    const order = [...steps].map((li) => li.dataset.step), at = order.indexOf(name);
+    steps.forEach((li, i) => {
+      li.classList.remove('active');
+      li.classList.toggle('done', i < at);
+    });
+    const li = steps[at];
+    if (!li) return;
+    li.style.setProperty('--dur', STEP_MS[name] + 'ms');
+    void li.offsetWidth;                      // restart the fill animation
+    li.classList.add('active');
   }
 
   // ---------- slider ----------
