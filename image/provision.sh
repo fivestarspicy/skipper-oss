@@ -54,6 +54,8 @@ done
 # (system_info.default_user) and reset the hostname on every boot (preserve_hostname: false). skipper's first boot
 # does the hostname, password and ssh keys itself, so cloud-init stays off. (raspberry pi imager's "os
 # customisation" is cloud-init too: on this image, skip it.)
+# the wizard's ssh leftovers: a banner that says "SSH may not work until a valid user has been set up"
+rm -f /etc/ssh/sshd_config.d/rename_user.conf
 if [ -d /etc/cloud ]; then touch /etc/cloud/cloud-init.disabled; echo "cloud-init: off"; fi
 # raspberry pi os lets the first user sudo without a password. here sudo asks for this box's own password.
 rm -f /etc/sudoers.d/010_pi-nopasswd
@@ -64,7 +66,7 @@ apt-get update
 # networkmanager's hotspot (dnsmasq-base), mdns (skipper-xxxx.local), ssh
 apt-get install -y --no-install-recommends \
   python3-venv python3-gi gir1.2-gtklayershell-0.1 chromium wlr-randr wireplumber \
-  python3-qrcode python3-websocket network-manager dnsmasq-base avahi-daemon openssh-server rfkill iw
+  python3-qrcode python3-websocket python3-nacl network-manager dnsmasq-base avahi-daemon openssh-server rfkill iw
 
 say "skipper ($(tar -xzOf $IMG/skipper.tar.gz --wildcards '*/VERSION' 2>/dev/null || echo 'no VERSION file'))"
 install -d -o $U -g $U "$H/skipper-src"
@@ -100,6 +102,7 @@ printf '[Manager]\nRuntimeWatchdogSec=15\nRebootWatchdogSec=2min\n' > /etc/syste
 touch /var/lib/systemd/linger/$U        # = loginctl enable-linger: the user units run without anyone logging in
 
 say "first-boot setup"
+chown -R root:root $IMG/rootfs     # cp -a keeps owners, and the checkout belongs to the build machine's user
 cp -a $IMG/rootfs/. /
 install -d /usr/local/lib/skipper-setup/web/fonts
 for f in Inter-Regular Inter-Medium Inter-SemiBold Inter-Bold InterDisplay-ExtraBold JetBrainsMono-Regular JetBrainsMono-SemiBold; do
@@ -110,7 +113,7 @@ chown -R root:root /usr/local/lib/skipper-setup /etc/systemd/system/skipper-*.se
   /etc/xdg/autostart/skipper-session.desktop /etc/NetworkManager/dnsmasq-shared.d/skipper-captive.conf
 systemctl enable skipper-firstboot.service skipper-setup.service ssh.service NetworkManager.service avahi-daemon.service
 systemctl set-default graphical.target
-python3 -c "import qrcode, websocket; print('setup deps ok')"
+python3 -c "import qrcode, websocket, nacl.secret; print('setup deps ok')"
 python3 -m py_compile /usr/local/lib/skipper-setup/skipper_setup.py
 
 say "desktop: log in as $U by itself, wi-fi country US, no screen blanking"

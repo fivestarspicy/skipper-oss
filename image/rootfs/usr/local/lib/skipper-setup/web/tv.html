@@ -23,14 +23,14 @@
   .eyebrow{font-size:.95vw;color:#8d8a82}
   ol{list-style:none;counter-reset:s;display:grid;gap:1.6vw;margin-top:1vw}
   ol li{counter-increment:s;display:grid;grid-template-columns:2.6vw 1fr;gap:1vw;font-size:1.45vw;color:#dedbd2;line-height:1.4}
-  ol li::before{content:counter(s);width:2.3vw;height:2.3vw;border-radius:50%;background:#262624;color:#f3f1ea;display:grid;place-items:center;font:600 1.1vw Inter}
+  ol li::before{content:counter(s);width:2.3vw;height:2.3vw;border-radius:50%;background:#262624;color:#f3f1ea;display:grid;place-items:center;font:600 1.1vw Inter,system-ui,sans-serif}
   b,strong{color:#fff}
   code,.mono{font-family:var(--mono)}
   .chip{display:inline-block;background:#262624;border:1px solid #3a3936;border-radius:.5vw;padding:.1vw .7vw;font:600 1.4vw var(--mono);color:#fff}
   .qrcard{justify-self:center;background:#fff;border-radius:1.6vw;padding:2.2vw;box-shadow:0 2vw 5vw -2vw rgba(0,0,0,.6);text-align:center;color:#151515}
   .qrcard .qr{width:20vw;height:20vw}
   .qrcard .qr svg{width:100%;height:100%;display:block}
-  .qrcard .cap{margin-top:1.3vw;font:600 1.15vw Inter;color:#151515}
+  .qrcard .cap{margin-top:1.3vw;font:600 1.15vw Inter,system-ui,sans-serif;color:#151515}
   .qrcard .sub{font:400 .95vw var(--mono);color:#6b6a64;margin-top:.3vw}
   .err{font-size:1.3vw;padding:1vw 1.4vw;border-radius:.8vw;background:#3a1715;border-color:#6b2a24;color:#ffb4a8;margin:0 0 2vw}
   .ok{color:#7fd19b}
@@ -40,7 +40,7 @@
   footer{display:flex;justify-content:space-between;font:400 .95vw var(--mono);color:#77746d}
   footer b{color:#c9c6bc;font-weight:600}
   .kbd{margin-top:2.4vw;display:flex;align-items:center;gap:1.2vw;font-size:1.15vw;color:#9a978f}
-  .kbd button{font:600 1.1vw Inter;background:transparent;color:#f3f1ea;border:2px solid #4a4945;border-radius:.6vw;padding:.7vw 1.2vw;cursor:pointer}
+  .kbd button{font:600 1.1vw Inter,system-ui,sans-serif;background:transparent;color:#f3f1ea;border:2px solid #4a4945;border-radius:.6vw;padding:.7vw 1.2vw;cursor:pointer}
   .kbd button:hover{border-color:var(--acc);color:#fff}
   .fade{animation:fade .5s ease-out both}
   @keyframes fade{from{opacity:0;transform:translateY(.6vw)}}
