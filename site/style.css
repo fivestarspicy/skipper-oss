@@ -245,7 +245,7 @@ html:not(.js) .waitlist{display:none}
 .lim{list-style:none}
 .lim li{padding:13px 0 13px 28px;border-top:1px solid var(--line);font-size:16px;position:relative}
 .lim li::before{content:"—";position:absolute;left:0;color:var(--mute)}
-.repo{margin-top:22px;font-size:15.5px;color:var(--body)}.repo a{color:var(--ink);font-weight:600}
+.repo{margin-top:22px;font-size:15.5px;color:var(--body)}.repo+.repo{margin-top:6px}.repo a{color:var(--ink);font-weight:600}
 
 .about{padding:64px 0}
 .about .big{font:700 clamp(21px,3vw,25px)/1.35 var(--display);letter-spacing:-.015em;max-width:720px}
