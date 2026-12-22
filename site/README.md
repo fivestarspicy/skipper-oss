@@ -3,6 +3,7 @@
 The Skipper launch page. Plain HTML, CSS and a little JS, no build step.
 
 - `index.html`: the page
+- `privacy.html`: the privacy page, served at `/privacy`. Update it when what we collect changes
 - `style.css`: all the styles
 - `analytics.js`: PostHog, for this page only (see Analytics below)
 - `demo.js`: the hero demo (a scripted ad break with a draggable before/after line) and the copy buttons (install command, agent prompt)
