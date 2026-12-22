@@ -21,19 +21,14 @@ python3 -m http.server 8000 --directory site
 
 then open http://localhost:8000. The page uses root paths (`/style.css`), so open it through a server, not as a file.
 
-## Deploy to Cloudflare Pages
+## Deploy
 
-From the dashboard (deploys on every push to `main`):
+skipper.ad is a Cloudflare Worker named `skipper` that serves this folder as static assets. It is connected to this repo and deploys on every push to `main`. The settings are under the Worker's Settings → Builds:
 
-1. Workers & Pages → Create → Pages → Connect to Git, and pick this repo.
-2. Framework preset: None. Build command: leave empty. Build output directory: `site`.
-3. Save and deploy. Add a custom domain under the project's Custom domains tab if you have one.
+- Production branch: `main`. Root directory: `/`. Build command: empty.
+- Deploy command: `npx wrangler deploy --assets=./site --name=skipper`, plus a compatibility date.
 
-Or from a terminal, without connecting the repo:
-
-```
-npx wrangler pages deploy site --project-name skipper
-```
+It serves files only, so Pages Functions (a `functions/` folder) don't run here.
 
 The page's link-preview tags (`og:image`, `og:url`, canonical) point at https://skipper.ad. Change them in `index.html` if the domain changes.
 
