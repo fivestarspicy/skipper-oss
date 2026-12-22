@@ -222,11 +222,17 @@ def signin_state(b):
     return "in", "signed in" + ("" if cookies else " (judged from the page address)")
 
 
-def check_signin(b):
-    try:
-        st, detail = signin_state(b)
-    except Exception as e:
-        return Result("youtube tv sign-in", FAIL, f"could not read the tab ({type(e).__name__})", "systemctl --user restart adswap-chromium")
+def check_signin(b, tries=3, sleep=time.sleep):
+    # a page that's still loading (just after a start, or a reload) can miss one question: ask again before failing
+    for left in reversed(range(tries)):
+        try:
+            st, detail = signin_state(b)
+            break
+        except Exception as e:
+            if not left:
+                return Result("youtube tv sign-in", FAIL, f"could not read the tab ({type(e).__name__})",
+                              "systemctl --user restart adswap-chromium")
+            sleep(2.0)
     if st == "in":
         return Result("youtube tv sign-in", PASS, detail)
     if st == "no_membership":

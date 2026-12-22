@@ -20,7 +20,8 @@ class HomeCase(unittest.TestCase):
         self.home = Path(t.name) / "home"
         self.bin = Path(t.name) / "bin"
         self.log = Path(t.name) / "calls"
-        self.home.mkdir(), self.bin.mkdir(), self.log.touch()
+        self.etc = Path(t.name) / "etc"
+        self.home.mkdir(), self.bin.mkdir(), self.etc.mkdir(), self.log.touch()
         self.tool("systemctl", 'case "$*" in *is-active*|*is-enabled*) exit 3;; esac')
         self.tool("sudo", "exit 0")
         self.tool("dpkg-query", "echo installed")
@@ -32,7 +33,8 @@ class HomeCase(unittest.TestCase):
         p.chmod(0o755)
 
     def run_(self, *cmd, **kw):
-        env = {"HOME": str(self.home), "PATH": f"{self.bin}:/usr/bin:/bin", "USER": "pi"}
+        env = {"HOME": str(self.home), "PATH": f"{self.bin}:/usr/bin:/bin", "USER": "pi",
+               "SKIPPER_ETC": str(self.etc)}
         # a session of its own: no terminal, like a coding agent's shell
         return subprocess.run([str(c) for c in cmd], env=env, capture_output=True, text=True, stdin=subprocess.DEVNULL,
                               start_new_session=True, timeout=60, **kw)
@@ -107,6 +109,19 @@ class UninstallTests(HomeCase):
         r = self.run_(box / "uninstall.sh", "--yes")
         self.assertIn("sudo apt remove wlr-randr", r.stdout)
         self.assertNotIn("sudo", self.log.read_text())
+
+    def test_a_skipper_card_is_left_alone_unless_forced(self):
+        box = self.fake_box()
+        (self.etc / "skipper-image").touch()
+        conf = self.etc / "systemd/journald.conf.d/skipper.conf"
+        conf.parent.mkdir(parents=True), conf.touch()
+        self.assertEqual(self.run_(box / "uninstall.sh", "--yes").returncode, 1)
+        self.assertTrue((box / "VERSION").exists())
+        r = self.run_(box / "uninstall.sh", "--yes", "--force")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn(f"sudo rm {conf}", r.stdout)
+        self.assertNotIn("--harden", r.stdout)    # the card sets that file itself
+        self.assertTrue(conf.exists())
 
     def test_nothing_installed(self):
         r = self.run_(REPO / "pi/uninstall.sh", "--yes")

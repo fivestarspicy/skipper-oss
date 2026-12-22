@@ -64,7 +64,9 @@ Installed on your own Raspberry Pi OS: **nothing**. Chromium's control port (922
 
 The SD card image is a whole system, so it has more on: SSH, with a password each box makes for itself on its first start, the phone remote on port 8080, and a setup page on port 80 that goes away after setup.
 
-**Signing in from your phone (SD card image only) is not encrypted on your home network.** During setup, your phone can act as the TV's keyboard. What you type there, your Google password included, goes to the Pi over your Wi-Fi as plain HTTP. People outside your network can't see it, but another device on it could. If you share your Wi-Fi with people or gadgets you don't trust, plug a USB keyboard and mouse into the Pi and sign in on the TV.
+**Setting up from your phone (SD card image only) is encrypted between your phone and the Pi.** During setup, your phone can act as the TV's keyboard. What you type, your taps, the picture of the TV and the Pi's admin password are all encrypted, with a key made from a code in the QR link on your TV. That code never crosses the network, and your phone shows no certificate warnings.
+
+What that doesn't stop: the setup page itself loads over plain HTTP, so someone on the same Wi-Fi who actively takes over your phone's connection could swap the page for their own before it loads. If you share your Wi-Fi with people or gadgets you don't trust, plug a USB keyboard and mouse into the Pi and sign in on the TV. The phone remote (port 8080) is still plain HTTP.
 
 On your own Raspberry Pi OS, the phone remote is off unless you turn it on. It only answers devices on your home network, but by default it has no password, so anyone on your Wi-Fi can change the channel.
 

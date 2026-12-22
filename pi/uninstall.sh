@@ -36,8 +36,9 @@ units="$HOME/.config/systemd/user"; apps="$HOME/.local/share/applications/skippe
 export XDG_RUNTIME_DIR="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}"
 export DBUS_SESSION_BUS_ADDRESS="${DBUS_SESSION_BUS_ADDRESS:-unix:path=$XDG_RUNTIME_DIR/bus}"
 cd "$HOME"
+local etc="${SKIPPER_ETC:-/etc}"   # only the tests set it: it is looked at, never written to
 
-if [ -e /etc/skipper-image ] && [ "$force" = 0 ]; then
+if [ -e "$etc/skipper-image" ] && [ "$force" = 0 ]; then
   echo "This card was made from the Skipper image, so Skipper is the whole system on it."
   echo "To use the Pi for something else, put a different card in, or flash this one with Raspberry Pi Imager."
   return 1
@@ -122,8 +123,8 @@ if [ "${#added[@]}" -gt 0 ]; then
     echo "To remove them too: sudo apt remove ${added[*]}"
   fi
 fi
-for f in /etc/systemd/journald.conf.d/skipper.conf /etc/systemd/system.conf.d/skipper-watchdog.conf; do
-  if [ -e "$f" ]; then echo "From --harden, still there. To remove it: sudo rm $f"; fi
+for f in "$etc/systemd/journald.conf.d/skipper.conf" "$etc/systemd/system.conf.d/skipper-watchdog.conf"; do
+  if [ -e "$f" ]; then echo "One system setting from Skipper is still there. To remove it: sudo rm $f"; fi
 done
 if command -v tailscale >/dev/null; then echo "Tailscale is still installed. If you only had it for Skipper: sudo tailscale logout, then sudo apt remove tailscale"; fi
 echo "If the screen's resolution looks different, restart the Pi: Skipper ran it at 1080p."

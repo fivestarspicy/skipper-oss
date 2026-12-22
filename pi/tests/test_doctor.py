@@ -55,6 +55,19 @@ class SigninTests(unittest.TestCase):
         self.assertEqual(doctor.signin_state(FakeBrowser(cookies=None))[0], "in")
         self.assertEqual(doctor.signin_state(FakeBrowser(url="https://tv.youtube.com/welcome", cookies=None))[0], "out")
 
+    def test_a_busy_tab_is_asked_again(self):
+        b, naps = FakeBrowser(broken=True), []
+        def nap(s):
+            naps.append(s)
+            b.broken = len(naps) < 2
+        self.assertEqual(doctor.check_signin(b, sleep=nap).status, PASS)
+        self.assertEqual(len(naps), 2)
+
+    def test_a_dead_tab_fails(self):
+        r = doctor.check_signin(FakeBrowser(broken=True), sleep=lambda s: None)
+        self.assertEqual(r.status, FAIL)
+        self.assertIn("ConnectionRefusedError", r.detail)
+
     def test_never_reports_cookie_values(self):
         for b in (FakeBrowser(), FakeBrowser(url="https://tv.youtube.com/welcome", cookies=("SID",))):
             self.assertNotIn("SECRET", repr(doctor.check_signin(b).as_dict()))
