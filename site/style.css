@@ -193,6 +193,7 @@ h2{font:800 clamp(30px,5vw,42px)/1.1 var(--display);letter-spacing:-.025em;margi
 .waitlist input:focus{outline:2px solid var(--acc);outline-offset:1px}
 .wl-msg{flex-basis:100%;font-size:13px;color:var(--mute);min-height:1em;margin:2px 0 0}
 .wl-msg.ok{color:#2a7d46}.wl-msg.err{color:#b42318}
+html:not(.js) .waitlist{display:none}
 .sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
 .flash{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:28px 28px 24px;margin-top:8px}
 .flash h3{font:800 clamp(22px,3.4vw,28px)/1.15 var(--display);letter-spacing:-.02em;margin:8px 0 0}

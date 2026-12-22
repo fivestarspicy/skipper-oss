@@ -165,13 +165,16 @@ Only change files in the folders AGENTS.md lists. If you had to work around some
   <div class="panel" role="tabpanel" id="p-kit" aria-labelledby="t-kit">
     <h3>A box that arrives ready.</h3>
     <p class="aside">We're thinking about a kit: a Raspberry Pi 5, a case, a power supply and a card with Skipper already on it. You plug it into the TV and sign in. It doesn't exist yet. If you'd want one, leave your email and we'll write when it does. That's the only email you'll get.</p>
-    <form class="waitlist" action="/api/waitlist" method="post">
+    <form class="waitlist">
+      <label for="wl-name" class="sr">Name (optional)</label>
+      <input id="wl-name" name="name" type="text" maxlength="100" autocomplete="name" placeholder="Name (optional)">
       <label for="wl-email" class="sr">Email</label>
-      <input id="wl-email" name="email" type="email" required autocomplete="email" placeholder="you@example.com">
+      <input id="wl-email" name="email" type="email" required maxlength="254" autocomplete="email" placeholder="you@example.com">
       <button type="submit" class="btn primary">Join the waitlist</button>
       <p class="wl-msg mono" role="status" aria-live="polite"></p>
     </form>
-    <p class="aside">This is a waitlist, not a preorder. No payment, no commitment. We only use your email to say the kit is ready.</p>
+    <noscript><p class="aside">The sign-up form needs JavaScript.</p></noscript>
+    <p class="aside">This is a waitlist, not a preorder. No payment, no commitment. We only use your email to say the kit is ready. Signups are stored in PostHog and aren't linked to your visit.</p>
   </div>
 </section>
 

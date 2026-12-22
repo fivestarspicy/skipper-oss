@@ -38,6 +38,6 @@ The page's link-preview tags (`og:image`, `og:url`, canonical) point at https://
 
 ## Kit waitlist
 
-The "Get a kit" tab posts emails to `/api/waitlist`, a Pages Function in `functions/api/waitlist.js` (at the repo root, next to `site/`). It keeps one key per email in a KV namespace and nothing else: no IP, no user agent, no analytics id.
+The "Get a kit" tab records each signup as a response to the "Skipper kit waitlist" survey in the Skipper PostHog project (Surveys → Skipper kit waitlist). `demo.js` posts straight to PostHog's capture API, so it doesn't need `analytics.js` and works with Do Not Track on. An ad blocker that blocks PostHog blocks the signup too, and the form says so.
 
-To turn it on: Workers & Pages → KV → create a namespace (for example `skipper-waitlist`), then in the Pages project go to Settings → Bindings → add a KV namespace binding named `WAITLIST`, and redeploy. Until then the form says the waitlist isn't open yet. To read the list: `npx wrangler kv key list --namespace-id <id>`.
+Each signup gets a throwaway visitor id and no person profile, so it isn't linked to a visit. The same email signing up twice counts once. It only sends from skipper.ad; previews and forks don't. The survey and question ids in `demo.js` must match the survey.
