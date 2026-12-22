@@ -289,3 +289,20 @@ footer .fine-print{flex-basis:100%;font-size:12px}
 .doc ul{margin:8px 0 0;padding-left:20px}
 .doc li{margin:6px 0}
 .doc a{color:inherit}
+
+/* ---------- article pages (gambling-ads.html) ---------- */
+.post{max-width:680px}
+.post h1{font-size:clamp(38px,6.4vw,60px);line-height:1.02}
+.hero.wide{padding:40px 0 8px}.hero.wide h1{max-width:800px;font-size:clamp(38px,6.6vw,64px);line-height:1.02}
+.shot{position:relative;margin-bottom:52px}
+.shot .screen{--x:50%}
+.shot .cover{transform:none}.shot .cover-card{opacity:1;transform:none}
+.shot .ad{opacity:1;justify-content:center}.shot .ad .lines span{animation:none}.shot .ad .fine{right:52%}
+.shot .split-line{position:absolute;top:0;bottom:0;left:50%;width:2px;background:#fff;z-index:4}
+section.tight{padding:56px 0}
+.post p{color:var(--body);margin-top:14px}.post a{color:var(--ink);font-weight:600}
+.lim b{font-weight:600}.lim li{color:var(--body)}.lim b{color:var(--ink)}
+.polls{display:grid;grid-template-columns:1fr 1fr;gap:40px;margin-top:30px}
+.polls p{color:var(--body);font-size:15.5px;margin-top:8px}
+.src{font-size:13.5px;color:var(--mute);margin-top:22px}
+@media (max-width:760px){.polls{grid-template-columns:1fr;gap:26px}.shot .ad .lines{display:none}}

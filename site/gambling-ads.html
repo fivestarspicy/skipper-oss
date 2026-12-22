@@ -1,0 +1,115 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>How to block gambling ads on TV when kids are watching</title>
+<meta name="description" content="There's no switch that turns off gambling ads on live TV. Here's what works, from the mute button to a Raspberry Pi that covers the breaks for you.">
+<meta property="og:title" content="How to block gambling ads on TV when kids are watching">
+<meta property="og:description" content="There's no switch that turns off gambling ads on live TV. Here's what works, from the mute button to a Raspberry Pi that covers the breaks for you.">
+<meta property="og:image" content="https://skipper.ad/img/og.png">
+<meta property="og:type" content="article">
+<meta property="og:url" content="https://skipper.ad/gambling-ads">
+<link rel="canonical" href="https://skipper.ad/gambling-ads">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="theme-color" content="#F3F1EA">
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<link rel="preload" href="/fonts/InterDisplay-ExtraBold.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="/fonts/Inter-Regular.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="/style.css">
+</head>
+<body>
+<div class="w">
+
+<nav class="top">
+  <a class="logo" href="/">Skipper<b>.</b></a>
+  <div class="links">
+    <a href="/#how">How it works</a>
+    <a href="/#install">Install</a>
+    <a href="/#pricing">Pricing</a>
+    <a href="/#limits">FYI</a>
+    <a href="https://github.com/fivestarspicy/skipper-oss">GitHub ↗</a>
+  </div>
+</nav>
+
+<header class="hero wide">
+  <h1>How to block gambling ads on TV when kids are watching</h1>
+  <p>I don't know of a setting that turns off gambling ads on live TV. You can mute the breaks, watch the game late and fast-forward, or put something over the ads. Skipper does the last one for you.</p>
+</header>
+
+<section class="demo">
+  <div class="tv shot" data-nosnippet aria-hidden="true">
+    <div class="screen">
+      <div class="ad ad-palace on"><div class="brand">Parlay<br>Palace</div><div class="lines"><span>Bet on the game you're watching.</span><span>Then on the next one.</span></div><div class="sticker">NO-SWEAT BET*</div></div>
+      <div class="layer yours"><div class="cover"><img src="/img/cover.jpg" alt=""><div class="shade"></div>
+        <div class="cover-card"><div class="cc-top mono"><i></i>Ad break<span class="brk-clock">0:42</span></div><b>Nothing in it needs you.</b><span>Sound's off. This lifts when the game is back.</span></div></div></div>
+      <div class="split-line"></div>
+    </div>
+  </div>
+  <p class="cap">Left: the broadcast. Right: the same moment with Skipper. The sportsbook is made up.</p>
+</section>
+
+<section class="tight" id="why">
+  <div class="post">
+  <h2>Why I made this</h2>
+  <p>Sports are the only thing our family still watches live, which makes a live game pretty much the <em>last</em> place a commercial can still find us.</p>
+  <p>The ads always bugged me a little. It seems like commercials boost the sound 20% right at the start of a conversation, so everyone races to grab the remote from between the cushions or on top of the mantle. But that was the deal we all signed up for: to watch the game, you sit through a truck on a dirt road, a low-calorie beer and some guy turning into his parents. THEN you get your game back.</p>
+  <p>And then sports gambling was legalized. Erm, sports <em>trading</em>. Over the past two years it has felt like half the ads are somebody yelling at us. The local casinos want us to "bet bet bet!" Guys who are betting are egging on other guys who <em>should</em> be betting. Sydney Sweeney, wearing very little, would like us to know her app is "just sports", not war or politics.</p>
+  <p>I have nothing against anyone placing a bet. What I do have something against is the conditioning, and the SELLING of it. Car and truck ads hope you'll think of the brand someday when you're in the market. That's fine, that's how modern media works. But these gambling apps want you to do it RIGHT NOW, on the phone already in your hand, before the next snap, and they won't shut up about it.</p>
+  <p>So I tried to take the screen back. The original idea was pretty modest: when the ads came on, the TV would switch over to a Raspberry Pi playing something calm, basically the complete opposite of a sports betting ad. Pretty quickly the Pi was running the whole game, overlaying information and swapping things in to cover the ads, and it's been a blast to build.</p>
+  <p>Skipper is a tiny program that runs on your Raspberry Pi (or any other computer, eventually). It covers the picture and mutes the sound until the game comes back. It'll miss an ad now and then, and it can't stop the announcers from reading the odds, but the quiet during a break is pure bliss.</p>
+  <p>I must confess that I do miss the occasional Progressive ad. Skipper can't stop you from turning into your parents either, but it can skip the commercials.</p>
+  </div>
+  <div class="polls">
+    <div><div class="num">62%</div><p>of US adults worry that gambling ads are affecting young viewers.</p></div>
+    <div><div class="num">58%</div><p>support restricting sports betting ads during live games.</p></div>
+  </div>
+  <p class="src">Poll of 1,500 US adults, February 2026, <a href="https://www.sacredheart.edu/news-room/news-listing/shu-poll-reveals-youth-overexposure-to-gambling-ads/">Sacred Heart University</a>.</p>
+</section>
+
+<section class="tight" id="free">
+  <h2>What you can do tonight, for free</h2>
+  <ul class="lim">
+    <li><b>Mute and look away.</b> It works, as long as someone always has the remote.</li>
+    <li><b>Start the game late.</b> Record it, start watching after kickoff, and fast-forward through the breaks until you catch up. You'll need to stay off the group chat.</li>
+    <li><b>Limit gambling ads in your Google account.</b> This covers <a href="https://support.google.com/My-Ad-Center-Help/answer/12155260">Google Search, YouTube and Discover</a>. Google doesn't say it covers YouTube TV, so don't count on it for the game.</li>
+  </ul>
+</section>
+
+<section class="tight" id="skipper">
+  <div class="post">
+  <h2>How well Skipper works</h2>
+  <p>It's free and open source. You plug a Raspberry Pi 5 into your TV and watch YouTube TV through it. Skipper covers the whole break, not only the betting ads.</p>
+  </div>
+  <div class="stats">
+    <div><div class="num">97–98%</div><p>of ad time hidden, in tests on 49 recorded games.</p></div>
+    <div><div class="num">1–2%</div><p>of the game hidden by mistake, mostly in the first seconds after a break.</p></div>
+  </div>
+</section>
+
+<section class="tight" id="misses">
+  <h2>What it won't catch</h2>
+  <ul class="lim">
+    <li><b>Betting during the game itself.</b> Odds on the screen, a sportsbook logo on the field and anything the announcers say will still get through.</li>
+    <li><b>The first few seconds of a break.</b> Skipper waits a moment to be sure it's an ad.</li>
+    <li><b>Every basketball break.</b> Basketball is its weakest sport.</li>
+    <li><b>Anything outside YouTube TV.</b> That's the only service it works with for now.</li>
+  </ul>
+</section>
+
+<section class="tight" id="setup">
+  <h2>Set it up</h2>
+  <p class="lead">You need a Raspberry Pi 5, a memory card, a TV with HDMI and a YouTube TV subscription.</p>
+  <div class="btns"><a class="btn primary" href="/#install">Set up Skipper</a><a class="btn" href="/#demo">Watch the demo (no ads)</a></div>
+</section>
+
+<footer>
+  <div><b>Skipper.</b> Skip the ads, not the game.</div>
+  <div><a href="https://github.com/fivestarspicy/skipper-oss/blob/main/LICENSE">AGPL license</a> · <a href="https://github.com/fivestarspicy/skipper-oss/issues">Help and support ↗</a> · <a href="https://github.com/fivestarspicy/skipper-oss">GitHub ↗</a></div>
+  <div class="fine-print">No cookies. We use analytics to see how people use the site. <a href="/privacy">Privacy</a></div>
+</footer>
+
+</div>
+<script src="/analytics.js" defer></script>
+</body>
+</html>
