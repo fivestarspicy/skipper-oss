@@ -1,0 +1,8 @@
+// skipper.ad on Cloudflare: the files in site/, plus site-worker/ for the kit waitlist form.
+// Nothing here runs on the Pi. See site/README.md.
+{
+  "name": "skipper",
+  "main": "site-worker/index.js",
+  "compatibility_date": "2026-12-01",
+  "assets": { "directory": "./site" }
+}

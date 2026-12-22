@@ -8,3 +8,5 @@ __pycache__/
 pi/assets/*.jpg
 !pi/assets/default-cover.jpg
 pi/assets/*.png
+.wrangler/
+node_modules/

@@ -235,46 +235,26 @@ document.querySelectorAll('[data-copy]').forEach((b) => {
   pick(tabs[0]);
 })();
 
-// the kit waitlist: each signup is a response to the "Skipper kit waitlist" survey in PostHog.
-// It goes straight to PostHog's capture API, not through posthog-js, with a throwaway id, so a signup
-// isn't linked to a visit. The token is public by design.
+// the kit waitlist: posts to /api/waitlist on our own domain (site-worker/index.js), which records it in PostHog
 (function () {
   const form = document.querySelector('.waitlist');
   if (!form) return;
-  const URL_ = 'https://us.i.posthog.com/i/v0/e/';
-  const TOKEN = 'phc_qhMETu9mNYqLNtgxaCxtrSEDh6nQ4QCYaZUZHBV2rJ73';
-  const SURVEY = '01a29eb5-e64a-0000-f07d-0919bd991240';
-  const Q_EMAIL = 'eb7a862a-76cc-432a-928c-962eade9b6d1', Q_NAME = 'd39eece1-ad90-4c24-bd99-50c38722c5e1';
   const live = /(^|\.)skipper\.ad$/.test(location.hostname);
   const msg = form.querySelector('.wl-msg'), btn = form.querySelector('button');
   const say = (cls, text) => { msg.className = 'wl-msg mono ' + cls; msg.textContent = text; };
 
-  // the same email always gives the same submission id, so signing up twice counts once
-  async function submissionId(email) {
-    const bytes = new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(SURVEY + email)));
-    const h = [...bytes.slice(0, 16)].map((b) => b.toString(16).padStart(2, '0')).join('');
-    return [h.slice(0, 8), h.slice(8, 12), h.slice(12, 16), h.slice(16, 20), h.slice(20)].join('-');
-  }
-
   form.addEventListener('submit', async (e) => {
     e.preventDefault();
     if (!live) { say('err', 'This is a preview. Sign-ups only work on skipper.ad.'); return; }
-    const email = form.elements.email.value.trim().toLowerCase(), name = form.elements.name.value.trim();
     btn.disabled = true; say('', 'Sending…');
     try {
-      const properties = {
-        $survey_id: SURVEY, $survey_submission_id: await submissionId(email), $survey_completed: true,
-        $survey_questions: [{ id: Q_EMAIL, question: 'Email' }, { id: Q_NAME, question: 'Name' }],
-        ['$survey_response_' + Q_EMAIL]: email,
-        $process_person_profile: false, $geoip_disable: true,
-      };
-      if (name) properties['$survey_response_' + Q_NAME] = name;
-      const r = await fetch(URL_, { method: 'POST', headers: { 'content-type': 'application/json' }, credentials: 'omit',
-        body: JSON.stringify({ api_key: TOKEN, event: 'survey sent', distinct_id: crypto.randomUUID(), properties }) });
+      const r = await fetch('/api/waitlist', { method: 'POST', headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ email: form.elements.email.value, name: form.elements.name.value }) });
+      if (r.status === 400) { say('err', "That email doesn't look right. Check it and try again."); btn.disabled = false; return; }
       if (!r.ok) throw new Error(r.status);
       form.reset(); say('ok', "You're on the list. We'll write once, when the kit is ready.");
     } catch (err) {
-      say('err', "That didn't go through. If you run an ad blocker (we'd understand), pause it for this page and try again.");
+      say('err', "That didn't go through. Try again in a minute.");
     }
     btn.disabled = false;
   });
