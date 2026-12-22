@@ -253,6 +253,7 @@ html:not(.js) .waitlist{display:none}
 footer{padding:40px 0 64px;border-top:1px solid var(--line);color:var(--mute);font-size:14px;display:flex;justify-content:space-between;gap:16px;flex-wrap:wrap}
 footer b{color:var(--ink)}
 footer a{text-decoration:none}footer a:hover{color:var(--ink)}
+footer .fine-print a{text-decoration:underline}
 footer .fine-print{flex-basis:100%;font-size:12px}
 
 @media (max-width:760px){
@@ -278,3 +279,13 @@ footer .fine-print{flex-basis:100%;font-size:12px}
   .fantasy{padding:16px 18px}
   .lbl.right{top:13%}
 }
+
+/* privacy page */
+.doc{padding:24px 0 72px;max-width:660px}
+.doc h1{font-size:clamp(40px,7vw,56px)}
+.doc h2{font-size:24px;margin:36px 0 8px}
+.doc p,.doc li{color:var(--body);line-height:1.6}
+.doc p+p,.doc ul+p{margin-top:12px}
+.doc ul{margin:8px 0 0;padding-left:20px}
+.doc li{margin:6px 0}
+.doc a{color:inherit}
