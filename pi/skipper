@@ -8,6 +8,7 @@
 #   skipper logs            follow skipper's log (ctrl-c to stop)
 #   skipper restart | stop | start
 #   skipper off | on        stop hiding breaks until `skipper on` (keeps running; same as the phone remote's switch)
+#   skipper count [on|off]  ads skipped, today and in total; on / off = the line on the cover
 #   skipper update          install the newest release now, instead of waiting for tonight
 #   skipper version
 set -euo pipefail
@@ -46,6 +47,7 @@ control.write_json(d / "control.json", c)
 print("skipper is", "on: hiding breaks" if c["enabled"] else "off: nothing is covered until `skipper on`")
 PY
   ;;
+  count)    exec "$PY" -m adswap.tally "$@" ;;
   update)   exec "$PY" -m adswap.update "$@" ;;
   version)  cat "$BOX/VERSION" 2>/dev/null || echo unknown ;;
   *) echo "unknown command: $cmd (try: skipper help)" >&2; exit 2 ;;

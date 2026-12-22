@@ -54,6 +54,13 @@ From then on, Skipper starts with the Pi and covers the breaks. Type `skipper` t
 
 [pi/README.md](pi/README.md) covers running it by hand, including a dry run on a recording. [pi/systemd/README.md](pi/systemd/README.md) covers the services. If you look after a friend's box (a health ping that never says what's on, optional remote access, `--harden`), see [docs/friends-boxes.md](docs/friends-boxes.md).
 
+### The ad count
+
+The cover shows one small line in the corner: "14 ads skipped tonight · 312 in total". Skipper times how long ads were hidden and counts 30 seconds as one ad, so the numbers are estimates. They're kept in a file on the Pi and never sent anywhere.
+
+- `skipper count` shows today and the total, in ads and minutes.
+- `skipper count off` hides the line, `skipper count on` brings it back.
+
 ## Model files
 
 The trained detector ships in `pi/model/` (trained on 49 games' worth of per-second labels; no video or frames are included):
