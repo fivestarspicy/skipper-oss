@@ -253,6 +253,7 @@ html:not(.js) .waitlist{display:none}
 footer{padding:40px 0 64px;border-top:1px solid var(--line);color:var(--mute);font-size:14px;display:flex;justify-content:space-between;gap:16px;flex-wrap:wrap}
 footer b{color:var(--ink)}
 footer a{text-decoration:none}footer a:hover{color:var(--ink)}
+footer .fine-print{flex-basis:100%;font-size:12px}
 
 @media (max-width:760px){
   .flash,.panel{padding:20px 18px 18px}
