@@ -35,3 +35,9 @@ npx wrangler pages deploy site --project-name skipper
 ```
 
 The page's link-preview tags (`og:image`, `og:url`, canonical) point at https://skipper.ad. Change them in `index.html` if the domain changes.
+
+## Kit waitlist
+
+The "Get a kit" tab posts emails to `/api/waitlist`, a Pages Function in `functions/api/waitlist.js` (at the repo root, next to `site/`). It keeps one key per email in a KV namespace and nothing else: no IP, no user agent, no analytics id.
+
+To turn it on: Workers & Pages → KV → create a namespace (for example `skipper-waitlist`), then in the Pages project go to Settings → Bindings → add a KV namespace binding named `WAITLIST`, and redeploy. Until then the form says the waitlist isn't open yet. To read the list: `npx wrangler kv key list --namespace-id <id>`.

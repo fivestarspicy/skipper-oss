@@ -105,11 +105,27 @@
 <section id="install">
   <div class="eyebrow">Install</div>
   <h2>Plug it in, sign in once.</h2>
-  <div class="flash">
-    <div class="eyebrow">Easiest · no terminal, no keyboard</div>
+  <div class="need">
+    <h3 class="mono">What you need</h3>
+    <ul>
+      <li><b>Raspberry Pi 5</b><span>4&nbsp;GB of memory or more, with its power supply. A 4&nbsp;GB Pi 4 might work.</span></li>
+      <li><b>microSD card</b><span>16&nbsp;GB or bigger. Just one: the Skipper image is Raspberry Pi OS with Skipper already on it.</span></li>
+      <li><b>A TV with HDMI</b><span>And a micro-HDMI to HDMI cable, which is the plug a Pi 5 uses.</span></li>
+      <li><b>YouTube TV</b><span>A subscription. Skipper plays it, it doesn't replace it.</span></li>
+      <li><b>A phone</b><span>Only for setup: Wi-Fi and the YouTube TV sign-in.</span></li>
+    </ul>
+  </div>
+  <p class="lead">Three ways to get it. Pick one.</p>
+  <div class="tabs" role="tablist" aria-label="Ways to install">
+    <button type="button" role="tab" id="t-card" aria-controls="p-card" aria-selected="true"><b>Flash an SD card</b><span>Easiest. No terminal.</span></button>
+    <button type="button" role="tab" id="t-pi" aria-controls="p-pi" aria-selected="false" tabindex="-1"><b>I already have a Pi set up</b><span>One command, or your coding agent.</span></button>
+    <button type="button" role="tab" id="t-kit" aria-controls="p-kit" aria-selected="false" tabindex="-1"><b>Get a kit</b><span>Waitlist. Nothing to buy yet.</span></button>
+  </div>
+
+  <div class="panel" role="tabpanel" id="p-card" aria-labelledby="t-card">
     <h3>Flash a card. Plug it in. Finish on your phone.</h3>
     <ol class="steps">
-      <li><b class="mono">01 · FLASH</b><span>Put the Skipper image on a 16&nbsp;GB+ microSD card with <a href="https://www.raspberrypi.com/software/">Raspberry Pi Imager</a> (Choose OS → Use custom). Skip its customisation step.</span></li>
+      <li><b class="mono">01 · FLASH</b><span>Put the Skipper image on a 16&nbsp;GB+ microSD card with <a href="https://www.raspberrypi.com/software/">Raspberry Pi Imager</a> (Choose OS → Use custom). This erases the card. Skip its customisation step.</span></li>
       <li><b class="mono">02 · PLUG IN</b><span>The card into the Pi, the Pi into the TV, then power. The first start takes a minute or two.</span></li>
       <li><b class="mono">03 · YOUR TURN</b><span>Scan the code on the TV to put it on your Wi-Fi. Then your phone becomes the TV's keyboard: sign in to YouTube TV.</span></li>
       <li><b class="mono">04 · DONE</b><span>It starts with the Pi, covers the breaks, and updates itself overnight.</span></li>
@@ -118,30 +134,44 @@
     <p class="aside">For a Raspberry Pi 5. About 1.6&nbsp;GB, with a <a href="https://github.com/fivestarspicy/skipper-oss/releases/latest">SHA-256 checksum</a> on the release page. Every box makes its own password and keys the first time it starts.</p>
   </div>
 
-  <h3 class="sub">Already running Raspberry Pi OS? One command.</h3>
-  <p class="aside">Open a terminal on the Pi and paste this. It checks your Pi first, installs everything, and opens YouTube TV on your TV. You sign in once, and that's it.</p>
-  <div class="cmd">
+  <div class="panel" role="tabpanel" id="p-pi" aria-labelledby="t-pi">
+    <h3>Paste one command, or hand it to your coding agent.</h3>
+    <p class="aside">Open a terminal on the Pi and paste this. It checks your Pi first, installs everything, and opens YouTube TV on your TV. You sign in once, and that's it.</p>
+    <div class="cmd">
 <pre id="cmd" class="code mono">curl -fsSL https://raw.githubusercontent.com/fivestarspicy/skipper-oss/main/get.sh | bash</pre>
-    <button type="button" class="copy" data-copy="#cmd" aria-label="Copy the install command">Copy</button>
-  </div>
-  <ol class="steps">
-    <li><b class="mono">01 · CHECKS</b><span>Your Pi, its OS, the screen and the network, before it changes anything. If something's off, it tells you exactly how to fix it.</span></li>
-    <li><b class="mono">02 · INSTALLS</b><span>About ten minutes the first time, mostly building the model. Running it again is safe.</span></li>
-    <li><b class="mono">03 · YOUR TURN</b><span>YouTube TV opens on the TV. Sign in once with the Pi's keyboard and mouse.</span></li>
-    <li><b class="mono">04 · DONE</b><span>It starts with the Pi, covers the breaks, and updates itself overnight. If an update doesn't start, it rolls back.</span></li>
-  </ol>
-  <p class="aside">Needs a Raspberry Pi 5 (a 4 GB Pi 4 might work) running Raspberry Pi OS (64-bit) with the desktop, plugged into the TV. Type <span class="mono">skipper</span> any time to check it's healthy.</p>
+      <button type="button" class="copy" data-copy="#cmd" aria-label="Copy the install command">Copy</button>
+    </div>
+    <ol class="steps">
+      <li><b class="mono">01 · CHECKS</b><span>Your Pi, its OS, the screen and the network, before it changes anything. If something's off, it tells you exactly how to fix it.</span></li>
+      <li><b class="mono">02 · INSTALLS</b><span>About ten minutes the first time, mostly building the model. Running it again is safe.</span></li>
+      <li><b class="mono">03 · YOUR TURN</b><span>YouTube TV opens on the TV. Sign in once with the Pi's keyboard and mouse.</span></li>
+      <li><b class="mono">04 · DONE</b><span>It starts with the Pi, covers the breaks, and updates itself overnight. If an update doesn't start, it rolls back.</span></li>
+    </ol>
+    <p class="aside">Needs a Raspberry Pi 5 (a 4 GB Pi 4 might work) running Raspberry Pi OS (64-bit) with the desktop, plugged into the TV. Type <span class="mono">skipper</span> any time to check it's healthy.</p>
 
-  <h3 class="sub">Or let your coding agent do it</h3>
-  <p class="aside">Have Claude Code or another coding agent? Start it on the Pi (on the Pi itself or over SSH) and paste this. It checks the Pi, installs Skipper, fixes what it can, and tells you when it's your turn to sign in. It never asks for your password.</p>
-  <div class="prompt">
-    <div class="prompt-head"><span class="mono">PROMPT FOR YOUR CODING AGENT</span><button type="button" class="copy" data-copy="#prompt">Copy prompt</button></div>
+    <h4 class="sub">Or let your coding agent do it</h4>
+    <p class="aside">Have Claude Code or another coding agent? Start it on the Pi (on the Pi itself or over SSH) and paste this. It checks the Pi, installs Skipper, fixes what it can, and tells you when it's your turn to sign in. It never asks for your password.</p>
+    <div class="prompt">
+      <div class="prompt-head"><span class="mono">PROMPT FOR YOUR CODING AGENT</span><button type="button" class="copy" data-copy="#prompt">Copy prompt</button></div>
 <pre id="prompt" class="mono">Set up Skipper on this Raspberry Pi so the only thing I have to do is sign in to YouTube TV on the TV. The playbook is https://github.com/fivestarspicy/skipper-oss/blob/main/AGENTS.md. Follow it.
 1. Check the Pi without changing anything: curl -fsSL https://raw.githubusercontent.com/fivestarspicy/skipper-oss/main/get.sh | bash -s -- --check. Tell me the Pi model, RAM and OS in one line, and fix anything that FAILs. Ask me before you use sudo for anything other than the installer.
 2. Install: cd ~/skipper-src && ./install.sh --box. It takes 5 to 15 minutes the first time, so run it in the background if your tool calls time out. While it runs, read ~/skipper-src/AGENTS.md and ask me if I want my own picture over the ads.
 3. Run skipper doctor --json and fix every FAIL, until the only thing left is my YouTube TV sign-in. Then tell me to sign in on the TV, and wait for it with skipper signin --json. Never ask for my password or type it for me.
 4. Once I'm signed in, run skipper selftest and skipper doctor. Then tell me in a few short lines what works, what to do now, and anything you couldn't fix.
 Only change files in the folders AGENTS.md lists. If you had to work around something, offer to open a pull request against fivestarspicy/skipper-oss so the next person doesn't run into it.</pre>
+    </div>
+  </div>
+
+  <div class="panel" role="tabpanel" id="p-kit" aria-labelledby="t-kit">
+    <h3>A box that arrives ready.</h3>
+    <p class="aside">We're thinking about a kit: a Raspberry Pi 5, a case, a power supply and a card with Skipper already on it. You plug it into the TV and sign in. It doesn't exist yet. If you'd want one, leave your email and we'll write when it does. That's the only email you'll get.</p>
+    <form class="waitlist" action="/api/waitlist" method="post">
+      <label for="wl-email" class="sr">Email</label>
+      <input id="wl-email" name="email" type="email" required autocomplete="email" placeholder="you@example.com">
+      <button type="submit" class="btn primary">Join the waitlist</button>
+      <p class="wl-msg mono" role="status" aria-live="polite"></p>
+    </form>
+    <p class="aside">This is a waitlist, not a preorder. No payment, no commitment. We only use your email to say the kit is ready.</p>
   </div>
 </section>
 

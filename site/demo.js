@@ -210,3 +210,46 @@ document.querySelectorAll('[data-copy]').forEach((b) => {
     setTimeout(() => { b.textContent = label; }, 1800);
   });
 });
+
+// install options: three tabs. Without JS every option shows, one after the other.
+(function () {
+  const tabs = [...document.querySelectorAll('.tabs [role="tab"]')];
+  if (!tabs.length) return;
+  document.documentElement.classList.add('js');
+  function pick(tab, focus) {
+    tabs.forEach((t) => {
+      const on = t === tab;
+      t.setAttribute('aria-selected', on);
+      t.tabIndex = on ? 0 : -1;
+      document.getElementById(t.getAttribute('aria-controls')).hidden = !on;
+    });
+    if (focus) tab.focus();
+  }
+  tabs.forEach((t, i) => {
+    t.addEventListener('click', () => pick(t));
+    t.addEventListener('keydown', (e) => {
+      const d = { ArrowRight: 1, ArrowLeft: -1, ArrowDown: 1, ArrowUp: -1 }[e.key];
+      if (d) { e.preventDefault(); pick(tabs[(i + d + tabs.length) % tabs.length], true); }
+    });
+  });
+  pick(tabs[0]);
+})();
+
+// the kit waitlist: posts to /api/waitlist on this same site
+(function () {
+  const form = document.querySelector('.waitlist');
+  if (!form) return;
+  const msg = form.querySelector('.wl-msg'), btn = form.querySelector('button');
+  form.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    btn.disabled = true; msg.className = 'wl-msg mono'; msg.textContent = 'Sending…';
+    try {
+      const r = await fetch(form.action, { method: 'POST', headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ email: form.email.value.trim() }) });
+      if (r.ok) { msg.classList.add('ok'); msg.textContent = "You're on the list. We'll write once, when the kit is ready."; form.email.value = ''; }
+      else if (r.status === 400) { msg.classList.add('err'); msg.textContent = "That email doesn't look right."; }
+      else { msg.classList.add('err'); msg.textContent = "The waitlist isn't open yet. Try again soon."; }
+    } catch (err) { msg.classList.add('err'); msg.textContent = "Couldn't reach the waitlist. Try again soon."; }
+    btn.disabled = false;
+  });
+})();
