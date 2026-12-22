@@ -139,23 +139,31 @@ def check_tools():
 
 # ------------------------------------------------------------------ services
 
-def check_units(unit_dir=UNIT_DIR, sd=sysd):
+def autostart_off():
+    """the person chose to open skipper themselves (`skipper autostart off`)."""
+    return (Path.home() / ".config/skipper/no-autostart").exists()
+
+
+def check_units(unit_dir=UNIT_DIR, sd=sysd, by_hand=None):
+    by_hand = autostart_off() if by_hand is None else by_hand
     missing = [u for u in CORE_UNITS if not (Path(unit_dir) / u).exists()]
     if missing:
         return Result("services", FAIL, "not installed: " + ", ".join(missing), "cd ~/skipper-src && ./install.sh --box")
-    disabled = [u for u in CORE_UNITS if sd("is-enabled", u)[1] != "enabled"]
+    disabled = [] if by_hand else [u for u in CORE_UNITS if sd("is-enabled", u)[1] != "enabled"]
     if disabled:
         return Result("services", FAIL, "not enabled: " + ", ".join(disabled),
                       "systemctl --user enable --now " + " ".join(disabled) + "  (or ./install.sh --box)")
     inactive = [u for u in CORE_UNITS if sd("is-active", u)[1] != "active"]
     if inactive:
-        return Result("services", FAIL, "enabled but not running: " + ", ".join(inactive),
-                      "systemctl --user restart adswap-live; if it keeps stopping: journalctl --user -u adswap-live -n 50")
-    return Result("services", PASS, "chromium + live enabled and running")
+        return Result("services", FAIL, ("not running: " if by_hand else "enabled but not running: ") + ", ".join(inactive),
+                      "skipper open; if it keeps stopping: journalctl --user -u adswap-live -n 50")
+    return Result("services", PASS, "chromium + live running" if by_hand else "chromium + live enabled and running")
 
 
-def check_reboot(sd=sysd, autostart=AUTOSTART, root="/"):
+def check_reboot(sd=sysd, autostart=AUTOSTART, root="/", by_hand=None):
     """will the box come back on its own after a power cut? desktop auto-login + something that starts the units."""
+    if autostart_off() if by_hand is None else by_hand:
+        return Result("after a reboot", PASS, "stays closed until you open it (skipper autostart on changes that)")
     who = preflight.autologin_user(root)
     me = os.environ.get("USER") or ""
     target = sd("is-active", "graphical-session.target")[1] == "active"

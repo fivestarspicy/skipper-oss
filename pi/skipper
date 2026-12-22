@@ -6,19 +6,68 @@
 #   skipper selftest        put the cover up for half a second and take it down (stops skipper ~10 s)
 #   skipper status          what skipper sees right now (state, health, channel)
 #   skipper logs            follow skipper's log (ctrl-c to stop)
-#   skipper restart | stop | start
+#   skipper demo            show what a commercial break looks like now (6 seconds, any time)
+#   skipper picture FILE    your own picture over the ads (`skipper picture default` = back to the lake)
+#   skipper quit | open     close Skipper and YouTube TV and get the screen back | open them again
+#   skipper autostart [off|on]  should it open by itself when the Pi starts?
+#   skipper restart | stop | start   only the ad hiding (YouTube TV stays open)
 #   skipper off | on        stop hiding breaks until `skipper on` (keeps running; same as the phone remote's switch)
 #   skipper count [on|off]  ads skipped, today and in total; on / off = the line on the cover
 #   skipper update          install the newest release now, instead of waiting for tonight
 #   skipper version
+#   skipper uninstall       take Skipper off this Pi (--dry-run lists what would go)
 set -euo pipefail
 SELF="$(readlink -f "$0")"
 BOX="$(dirname "$SELF")"
 PY="$BOX/.venv/bin/python"
 export XDG_RUNTIME_DIR="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}"
 export DBUS_SESSION_BUS_ADDRESS="${DBUS_SESSION_BUS_ADDRESS:-unix:path=$XDG_RUNTIME_DIR/bus}"
+FROM="$PWD"
+export ORT_DISABLE_TELEMETRY=1   # see adswap/__init__.py
+export PYTHONUNBUFFERED=1        # lines show up as they happen, also through the installer's log
 cd "$BOX"
 case "${1:-}" in -h|--help|help) sed -n '2,/^set /{/^#/p}' "$SELF" | sed 's/^# \{0,1\}//'; exit 0 ;; esac
+CONF="$HOME/.config/skipper"
+AUTOSTART="$HOME/.config/labwc/autostart"
+AUTOSTART_LINE='systemctl --user start adswap-live.service &'
+# these work without the python side, so a broken install can still be closed and removed
+case "${1:-}" in
+  uninstall) shift; exec bash "$BOX/uninstall.sh" "$@" ;;
+  quit)
+    systemctl --user stop adswap-live.service adswap-chromium.service
+    echo "closed. open it again: skipper open (or Skipper in the menu)"; exit 0 ;;
+  open) exec systemctl --user start adswap-chromium.service adswap-live.service ;;
+  autostart)
+    case "${2:-}" in
+      on)
+        rc=0
+        systemctl --user enable adswap-chromium.service adswap-live.service 2>/dev/null || rc=$?
+        if [ -e "$CONF/remote-was-on" ]; then systemctl --user enable adswap-remote.service 2>/dev/null || true; fi
+        rm -f "$CONF/no-autostart" "$CONF/remote-was-on"
+        # the desktop must activate graphical-session.target for the enabled units to start. raspberry pi os' labwc
+        # session may not: then labwc's own autostart file starts them
+        if [ "$(systemctl --user is-active graphical-session.target 2>/dev/null)" != active ]; then
+          mkdir -p "$(dirname "$AUTOSTART")"
+          grep -qsxF "$AUTOSTART_LINE" "$AUTOSTART" || printf '%s\n' "$AUTOSTART_LINE" >> "$AUTOSTART"
+        fi
+        echo "Skipper opens by itself when this Pi starts (change it: skipper autostart off)"; exit "$rc" ;;
+      off)
+        mkdir -p "$CONF"
+        # the phone remote opens chromium too, so it waits with the rest
+        if [ "$(systemctl --user is-enabled adswap-remote.service 2>/dev/null)" = enabled ]; then touch "$CONF/remote-was-on"; fi
+        systemctl --user disable adswap-chromium.service adswap-live.service adswap-remote.service >/dev/null 2>&1 || true
+        if [ -f "$AUTOSTART" ]; then
+          sed -i '\#^systemctl --user start adswap-live\.service &$#d' "$AUTOSTART"
+          if [ ! -s "$AUTOSTART" ]; then rm -f "$AUTOSTART"; fi
+        fi
+        touch "$CONF/no-autostart"
+        echo "Skipper only opens when you open it: skipper open, or Skipper in the menu"; exit 0 ;;
+      "") if [ -e "$CONF/no-autostart" ]; then echo off; else echo on; fi; exit 0 ;;
+      *) echo "skipper autostart on, or skipper autostart off" >&2; exit 2 ;;
+    esac ;;
+  picture)   # a file name is relative to where the person is, not to the box
+    if [ -n "${2:-}" ] && [ "${2#/}" = "$2" ] && [ -e "$FROM/$2" ]; then set -- picture "$FROM/$2"; fi ;;
+esac
 [ -x "$PY" ] || { echo "skipper is not installed properly ($PY missing): cd ~/skipper-src && ./install.sh --box" >&2; exit 1; }
 cmd="${1:-doctor}"; [ $# -gt 0 ] && shift
 case "$cmd" in
@@ -47,6 +96,10 @@ control.write_json(d / "control.json", c)
 print("skipper is", "on: hiding breaks" if c["enabled"] else "off: nothing is covered until `skipper on`")
 PY
   ;;
+  demo)     export WAYLAND_DISPLAY="${WAYLAND_DISPLAY:-wayland-0}"; exec "$PY" -m adswap.demo "$@" ;;
+  picture)  "$PY" -m adswap.picture "$@" || exit $?
+            # the running cover holds the old picture
+            if [ $# -gt 0 ] && systemctl --user is-active --quiet adswap-live.service; then systemctl --user restart adswap-live.service; fi ;;
   count)    exec "$PY" -m adswap.tally "$@" ;;
   update)   exec "$PY" -m adswap.update "$@" ;;
   version)  cat "$BOX/VERSION" 2>/dev/null || echo unknown ;;

@@ -757,7 +757,10 @@ def main(argv=None):
             browser.fade_in_s = a.fade_in_s
             log.info("sound fades back in over %g s when the cover comes down", a.fade_in_s)
         if getattr(a, "os_mute", False):
-            player.sink_mute(False)  # a killed run may have left the output muted
+            try:
+                player.sink_mute(False)  # a killed run may have left the output muted
+            except Exception as e:   # no sound output yet (tv off, pipewire still starting): not a reason to not start
+                log.warning("could not unmute the pi's output at start: %s", e)
         extra = {"os_mute": True} if getattr(a, "os_mute", False) else {}
         if getattr(a, "fancy_cover", False):   # opt-in: fades, an image folder, train-mode peek (cover.py --fx)
             extra["cover_args"] = ["--fx"] + (["--peek", a.peek] if getattr(a, "peek", None) else []) + \

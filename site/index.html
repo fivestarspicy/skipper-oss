@@ -124,37 +124,49 @@
   </div>
   <p class="lead">Skipper runs on a Raspberry Pi. Where are you starting from?</p>
   <div class="tabs" role="tablist" aria-label="Ways to install">
-    <button type="button" role="tab" id="t-card" aria-controls="p-card" aria-selected="true"><b>Start fresh</b><span>A new Pi, or one you can wipe. Easiest.</span></button>
-    <button type="button" role="tab" id="t-pi" aria-controls="p-pi" aria-selected="false" tabindex="-1"><b>Keep what's on my Pi</b><span>Add Skipper with one command.</span></button>
+    <button type="button" role="tab" id="t-card" aria-controls="p-card" aria-selected="true"><b>Start fresh</b><span>A new Pi, or a spare card. Easiest.</span></button>
+    <button type="button" role="tab" id="t-pi" aria-controls="p-pi" aria-selected="false" tabindex="-1"><b>Add it to my Pi</b><span>Installs one program. Nothing gets wiped.</span></button>
     <button type="button" role="tab" id="t-kit" aria-controls="p-kit" aria-selected="false" tabindex="-1"><b>I don't have a Pi</b><span>Buy one, or join the kit waitlist.</span></button>
   </div>
 
   <div class="panel" role="tabpanel" id="p-card" aria-labelledby="t-card">
     <h3>Put Skipper on an SD card, and the card in your Pi.</h3>
     <ol class="steps">
-      <li><b class="mono">01 · FLASH</b><span>Put the Skipper image on a 16&nbsp;GB+ microSD card with <a href="https://www.raspberrypi.com/software/">Raspberry Pi Imager</a> (Choose OS → Use custom). This erases the card, so use a spare if you want to keep your old one. Skip its customisation step.</span></li>
+      <li><b class="mono">01 · FLASH</b><span>Put the Skipper image on a 16&nbsp;GB+ microSD card with <a href="https://www.raspberrypi.com/software/">Raspberry Pi Imager</a> (Choose OS → Use custom). This erases the card, so use a spare. Skip its customisation step.</span></li>
       <li><b class="mono">02 · PLUG IN</b><span>The card into the Pi, the Pi into the TV, then power. The first start takes a minute or two.</span></li>
       <li><b class="mono">03 · YOUR TURN</b><span>Scan the code on the TV to put it on your Wi-Fi. Then your phone becomes the TV's keyboard: sign in to YouTube TV.</span></li>
       <li><b class="mono">04 · DONE</b><span>It starts with the Pi, covers the breaks, and updates itself overnight.</span></li>
     </ol>
     <div class="btns"><a class="btn primary" href="https://github.com/fivestarspicy/skipper-oss/releases/latest/download/skipper-rpi.img.xz">Download the SD card image</a><a class="btn" href="https://github.com/fivestarspicy/skipper-oss/blob/main/docs/sd-image.md">How it works</a></div>
+    <p class="aside"><b>Already use your Pi for something?</b> Pi-hole, Home Assistant and Kodi stay safe on their own card or SSD. Put the Skipper card in to watch, and swap back when you're done.</p>
     <p class="aside">For a Raspberry Pi 5. About 1.6&nbsp;GB, with a <a href="https://github.com/fivestarspicy/skipper-oss/releases/latest">SHA-256 checksum</a> on the release page. Every box makes its own password and keys the first time it starts.</p>
   </div>
 
   <div class="panel" role="tabpanel" id="p-pi" aria-labelledby="t-pi">
-    <h3>Paste one command, or hand it to your coding agent.</h3>
-    <p class="aside">Open a terminal on the Pi and paste this. It checks your Pi first, installs everything, and opens YouTube TV on your TV. You sign in once, and that's it.</p>
+    <h3>It's just a program. Your Pi stays your Pi.</h3>
+    <p class="aside">This adds Skipper to the Raspberry Pi OS you already have, like any other app. It doesn't wipe or reinstall anything, and your files and other programs stay where they are. Open a terminal on the Pi and paste this:</p>
     <div class="cmd">
 <pre id="cmd" class="code mono">curl -fsSL https://raw.githubusercontent.com/fivestarspicy/skipper-oss/main/get.sh | bash</pre>
       <button type="button" class="copy" data-copy="#cmd" aria-label="Copy the install command">Copy</button>
     </div>
     <ol class="steps">
-      <li><b class="mono">01 · CHECKS</b><span>Your Pi, its OS, the screen and the network, before it changes anything. If something's off, it tells you exactly how to fix it.</span></li>
-      <li><b class="mono">02 · INSTALLS</b><span>About ten minutes the first time, mostly building the model. Running it again is safe.</span></li>
-      <li><b class="mono">03 · YOUR TURN</b><span>YouTube TV opens on the TV. Sign in once with the Pi's keyboard and mouse.</span></li>
-      <li><b class="mono">04 · DONE</b><span>It starts with the Pi, covers the breaks, and updates itself overnight. If an update doesn't start, it rolls back.</span></li>
+      <li><b class="mono">01 · CHECKS</b><span>Your Pi, its OS, the screen and the network. Then it tells you what it will add, and asks before it does.</span></li>
+      <li><b class="mono">02 · INSTALLS</b><span>Usually a few minutes. Everything goes in your home folder, plus any system packages you don't have yet.</span></li>
+      <li><b class="mono">03 · YOUR TURN</b><span>YouTube TV opens on the TV. Sign in once with the Pi's keyboard and mouse, and Skipper shows you your first covered break.</span></li>
+      <li><b class="mono">04 · DONE</b><span>Pick a game. Want your screen back? <span class="mono">skipper quit</span>. Changed your mind? <span class="mono">skipper uninstall</span>.</span></li>
     </ol>
-    <p class="aside">Needs a Raspberry Pi 5 (a 4 GB Pi 4 might work) running Raspberry Pi OS (64-bit) with the desktop, plugged into the TV. Type <span class="mono">skipper</span> any time to check it's healthy.</p>
+    <p class="aside">Needs a Raspberry Pi 5 (a 4 GB Pi 4 might work) running Raspberry Pi OS (64-bit) with the desktop, plugged into the TV. No desktop, or a system like Home Assistant OS or LibreELEC? Pick "Start fresh" and use a spare card.</p>
+
+    <h4 class="sub" id="safe">Is it safe to paste that?</h4>
+    <p class="aside">Good question to ask about any command from a stranger. Here's what it does, so you can decide:</p>
+    <ul class="safe">
+      <li><b>You can read it first.</b> All the code is public, and the download is checked against its published checksum. <a href="https://github.com/fivestarspicy/skipper-oss/blob/main/SECURITY.md#look-before-you-run-it">How to look before you run it ↗</a></li>
+      <li><b>It asks before it installs.</b> Your password is only used to add system packages you don't have. Skipper itself runs as you, never as root.</li>
+      <li><b>What's on your TV stays on your Pi.</b> We don't have a server. It checks GitHub for updates at night, and you can turn that off.</li>
+      <li><b>It opens nothing on your network.</b> The phone remote does, and it's off unless you turn it on.</li>
+      <li><b>One command removes it.</b> <span class="mono">skipper uninstall</span> shows you the list, then asks.</li>
+    </ul>
+    <p class="aside"><a href="https://github.com/fivestarspicy/skipper-oss/blob/main/SECURITY.md">Everything it adds, and what we can't promise ↗</a></p>
 
     <h4 class="sub">Or let your coding agent do it</h4>
     <p class="aside">Have Claude Code or another coding agent? Start it on the Pi (on the Pi itself or over SSH) and paste this. It checks the Pi, installs Skipper, fixes what it can, and tells you when it's your turn to sign in. It never asks for your password.</p>
@@ -162,7 +174,7 @@
       <div class="prompt-head"><span class="mono">PROMPT FOR YOUR CODING AGENT</span><button type="button" class="copy" data-copy="#prompt">Copy prompt</button></div>
 <pre id="prompt" class="mono">Set up Skipper on this Raspberry Pi so the only thing I have to do is sign in to YouTube TV on the TV. The playbook is https://github.com/fivestarspicy/skipper-oss/blob/main/AGENTS.md. Follow it.
 1. Check the Pi without changing anything: curl -fsSL https://raw.githubusercontent.com/fivestarspicy/skipper-oss/main/get.sh | bash -s -- --check. Tell me the Pi model, RAM and OS in one line, and fix anything that FAILs. Ask me before you use sudo for anything other than the installer.
-2. Install: cd ~/skipper-src && ./install.sh --box. It takes 5 to 15 minutes the first time, so run it in the background if your tool calls time out. While it runs, read ~/skipper-src/AGENTS.md and ask me if I want my own picture over the ads.
+2. Tell me in a line or two what it will add to my Pi, then install: cd ~/skipper-src && ./install.sh --box --yes. It takes a few minutes, so run it in the background if your tool calls time out. While it runs, read ~/skipper-src/AGENTS.md and ask me if I want my own picture over the ads.
 3. Run skipper doctor --json and fix every FAIL, until the only thing left is my YouTube TV sign-in. Then tell me to sign in on the TV, and wait for it with skipper signin --json. Never ask for my password or type it for me.
 4. Once I'm signed in, run skipper selftest and skipper doctor. Then tell me in a few short lines what works, what to do now, and anything you couldn't fix.
 Only change files in the folders AGENTS.md lists. If you had to work around something, offer to open a pull request against fivestarspicy/skipper-oss so the next person doesn't run into it.</pre>

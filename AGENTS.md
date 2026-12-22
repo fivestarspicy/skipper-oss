@@ -27,15 +27,17 @@ Tell the person the Pi model, the RAM and the OS in one line. Then deal with eac
 ### 2. Install
 
 ```
-cd ~/skipper-src && ./install.sh --box
+cd ~/skipper-src && ./install.sh --box --yes
 ```
 
-`--box` is `--player --systemd --enable`. It installs the apt packages, the Python environment and the models, turns on nightly automatic updates, enables and starts Chromium and Skipper, and adds `skipper` to the PATH. At the end it runs `skipper doctor`.
+**Nothing on the Pi is wiped or reinstalled.** Before you run it, tell the person in a line or two what it adds (one program in their home folder, plus the system packages the installer names) and that `skipper uninstall` takes it off. [SECURITY.md](SECURITY.md) has the full list if they ask whether it's safe. If the Pi also does other things on its screen (the preflight's `also on this pi` row names Kodi and the like), ask whether Skipper should open by itself at startup, and add `--no-autostart` if not.
 
-- **It takes 5 to 15 minutes the first time.** Most of that is a one-time build of the feature extractor, which downloads about 1 GB of PyTorch into a throwaway folder. Tell the person before you start. If your tool calls time out after a few minutes, run it in the background (for example `nohup ./install.sh --box > /tmp/skipper-install.out 2>&1 &`) and check the output file now and then.
+`--yes` skips the installer's own "Go ahead?" question, because you just asked it. `--box` is `--player --systemd --enable`. It installs the apt packages, the Python environment and the models, turns on nightly automatic updates, enables and starts Chromium and Skipper, and adds `skipper` to the PATH. At the end it runs `skipper doctor`.
+
+- **It usually takes a few minutes.** Tell the person before you start. If your tool calls time out after a few minutes, run it in the background (for example `nohup ./install.sh --box --yes > /tmp/skipper-install.out 2>&1 &`) and check the output file now and then.
 - **Every run is logged** to `~/.local/state/adswap/install.log`, so you can read back an error even after your output got cut off.
-- **It's safe to run again.** A re-run picks up where a failed one stopped. It keeps the venv, the built model, the cover picture and the YouTube TV login.
-- Ask once, while it runs: "Do you want your own picture over the ads instead of the default lake? Any 1920×1080 JPG works." If they say yes, copy their picture to `~/adswap-box/assets/nature.jpg` and run `skipper restart`.
+- **It's safe to run again.** A re-run picks up where a failed one stopped. It keeps the venv, the cover picture and the YouTube TV login.
+- Ask once, while it runs: "Do you want your own picture over the ads instead of the default lake? Any JPG or PNG works." If they say yes: `skipper picture <file>`.
 
 ### 3. Run the doctor
 
@@ -81,7 +83,7 @@ Then report back in a few short lines:
 - **What works:** for example "Skipper 0.1.0 is running on your Pi 5. It starts by itself after a reboot and updates itself at night."
 - **What to do now:** pick a game on the TV, and the breaks get covered.
 - **Anything you couldn't fix**, with the doctor's `fix` line.
-- **Two everyday commands:** `skipper status` and `skipper off` / `skipper on`. `skipper help` lists the rest.
+- **Three everyday commands:** `skipper quit` / `skipper open` to get the screen back and open it again, and `skipper uninstall` if they change their mind. `skipper help` lists the rest.
 - **Optional extras**, mentioned once: the phone remote, a health ping if a friend looks after the box, and `--harden`. See [docs/friends-boxes.md](docs/friends-boxes.md) and [pi/systemd/README.md](pi/systemd/README.md).
 
 ## When something fails
@@ -90,16 +92,15 @@ Start with the `fix:` line the preflight or doctor printed. It is the most speci
 
 | symptom | cause | do |
 | --- | --- | --- |
-| preflight `64-bit os` FAIL | 32-bit Raspberry Pi OS (often a 64-bit kernel on a 32-bit userland) | Can't be fixed in place. Tell the person to reflash with **Raspberry Pi OS (64-bit)** using Raspberry Pi Imager, then start over |
+| preflight `64-bit os` FAIL | 32-bit Raspberry Pi OS (often a 64-bit kernel on a 32-bit userland) | Can't be fixed in place. Don't suggest wiping a Pi that does other things: offer the SD card image on a **spare** card ([docs/sd-image.md](docs/sd-image.md)), and swap cards to watch |
 | preflight `raspberry pi` or `memory` FAIL | Pi 3 or older, or under 4 GB of RAM | Not supported for the box. Tell them they need a Pi 5 (or at least a Pi 4 with 4 GB) |
-| preflight `os` FAIL | Older OS (bullseye) | Reflash with current Raspberry Pi OS (64-bit). Don't try a dist-upgrade |
-| preflight `sudo` FAIL | sudo wants a password and your shell has no terminal | Ask the person to run `sudo -v` in their own terminal on the Pi (it works for about 15 minutes), then retry right away. Or they can run `./install.sh --box` themselves |
-| preflight `network` FAIL | No internet, or DNS or a proxy problem | Check `ping -c1 pypi.org` and `curl -I https://download.pytorch.org`. Fix Wi-Fi or DNS, or ask the person |
-| preflight `desktop session` FAIL | The Pi boots to a console, uses X11, or the desktop belongs to another user | Ask first, then run `sudo raspi-config nonint do_boot_behaviour B4` (desktop with auto-login), `sudo raspi-config nonint do_wayland W3` (labwc) and `sudo reboot`. After the reboot, continue from step 1. If another user owns the desktop, install as that user |
+| preflight `os` FAIL | Older OS (bullseye) | Same: a spare card. Don't try a dist-upgrade |
+| preflight `sudo` FAIL | sudo wants a password and your shell has no terminal | Ask the person to run `sudo -v` in their own terminal on the Pi (it works for about 5 minutes), then retry right away. Or they can run `./install.sh --box` themselves |
+| preflight `network` FAIL | No internet, or DNS or a proxy problem | Check `ping -c1 pypi.org`. Fix Wi-Fi or DNS, or ask the person |
+| preflight `desktop session` FAIL | The Pi boots to a console, uses X11, or the desktop belongs to another user | No desktop at all (Pi OS Lite, a Pi-hole or Home Assistant server): offer a spare card. Otherwise this changes how the Pi starts, so ask first, then run `sudo raspi-config nonint do_boot_behaviour B4` (desktop with auto-login), `sudo raspi-config nonint do_wayland W3` (labwc) and `sudo reboot`. After the reboot, continue from step 1. If another user owns the desktop, install as that user |
 | `desktop auto-login` WARN | The desktop waits for a login after a reboot | Offer to run `sudo raspi-config nonint do_boot_behaviour B4`. Without it, Skipper only starts after someone logs in |
 | `screen` WARN | The TV is off or on the wrong HDMI port | Ask them to plug into HDMI 0 (next to the power socket on a Pi 5) and turn the TV on |
 | install stops at `apt` | Package lists are out of date, or another apt is running | `sudo apt-get update`, wait for any unattended upgrade to finish (`pgrep -a apt`), then re-run |
-| "could not build the feature extractor" | Network, disk space, or a PyTorch download that was cut off | Check `df -h ~` (it needs about 3 GB free) and the network, then re-run `./install.sh --box`. A re-run retries only this part |
 | doctor `python packages` FAIL on gi/GtkLayerShell | The venv was made without system packages, or the apt package is missing | Re-run `./install.sh --box`. It recreates the venv when needed |
 | doctor `services` FAIL: not running | Skipper or Chromium crashed at start | `journalctl --user -u adswap-live -n 50` and `journalctl --user -u adswap-chromium -n 50`. Fix what they say, then `skipper restart` |
 | doctor `after a reboot` FAIL | labwc doesn't start `graphical-session.target` and there's no autostart line | `echo 'systemctl --user start adswap-live.service &' >> ~/.config/labwc/autostart` (`--box` does this) |

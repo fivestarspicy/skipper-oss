@@ -163,5 +163,18 @@ class VerdictTests(unittest.TestCase):
         self.assertIn("install.sh --box", r.fix)
 
 
+class OpenedByHandTests(unittest.TestCase):
+    """`skipper autostart off`: not enabled is what the person asked for, not something to fix."""
+
+    def test_not_enabled_is_fine(self):
+        with tempfile.TemporaryDirectory() as d:
+            for u in doctor.CORE_UNITS:
+                (Path(d) / u).touch()
+            sd = lambda *a: (0, "active") if a[0] == "is-active" else (1, "disabled")   # noqa: E731
+            self.assertEqual(doctor.check_units(d, sd, by_hand=True).status, "PASS")
+            self.assertEqual(doctor.check_units(d, sd, by_hand=False).status, "FAIL")
+        self.assertEqual(doctor.check_reboot(sd=lambda *a: (3, ""), by_hand=True).status, "PASS")
+
+
 if __name__ == "__main__":
     unittest.main()

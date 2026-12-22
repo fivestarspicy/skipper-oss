@@ -15,7 +15,7 @@ HERE="$(cd "$(dirname "$0")" && pwd)"
 ROOT="$(cd "$HERE/.." && pwd)"
 BASE_URL="${BASE_URL:-https://downloads.raspberrypi.com/raspios_arm64_latest}"
 BASE_SHA256="${BASE_SHA256:-}"
-GROW_MB="${GROW_MB:-4096}"        # room for the build (pip, the throwaway torch for the onnx); trimmed off at the end
+GROW_MB="${GROW_MB:-4096}"        # room for the build (apt, pip); trimmed off at the end
 HEADROOM_MB="${HEADROOM_MB:-768}" # free space left in the image (the pi grows the filesystem to the card on first boot)
 NAME=skipper-rpi.img
 
@@ -78,7 +78,7 @@ boot="$MNT/boot/firmware"; [ -d "$boot" ] || boot="$MNT/boot"
 mount "${LOOP}p1" "$boot"
 mount --bind /dev "$MNT/dev"; mount --bind /dev/pts "$MNT/dev/pts"; mount -t tmpfs shm "$MNT/dev/shm"
 mount -t proc proc "$MNT/proc"; mount -t sysfs sys "$MNT/sys"; mount -t tmpfs run "$MNT/run"
-# the root fs has room for torch; the image's /tmp may be a small tmpfs on the pi but here it's just a folder
+# the image's /tmp may be a small tmpfs on the pi but here it's just a folder
 
 # network for apt and pip inside; nothing starts services inside
 mv "$MNT/etc/resolv.conf" "$MNT/etc/resolv.conf.skipper-orig" 2>/dev/null || true

@@ -42,7 +42,7 @@ the official raspberry pi os (64-bit, with desktop) at build time, plus:
   (`/etc/cloud/cloud-init.disabled`): on raspberry pi os it would make a passwordless-sudo user `pi` again and reset
   the hostname on every boot. that's also why imager's os customisation (which is cloud-init) has no effect here.
 - skipper, installed by its own `./install.sh --player --systemd` from the release tarball (so `~/adswap-box/VERSION`
-  is the release tag and the updater knows what it has), the onnx feature extractor already built, the
+  is the release tag and the updater knows what it has), the
   `--harden` settings (persistent capped journal, hardware watchdog, units start without a login), nightly updates on.
 - `/usr/local/lib/skipper-setup/`: the first-boot script and the setup server. `/etc/skipper-image` says which skipper
   and which raspberry pi os the image was built from.

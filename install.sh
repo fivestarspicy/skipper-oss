@@ -21,14 +21,18 @@
 #   --heartbeat URL       send a health ping every minute to URL (only up/down + a status word, never what's on)
 #   --remote-access [KEYFILE]  join the tailnet of whoever gave you a tailscale auth key, so they can ssh in to help.
 #                     asks for the key (not shown), or reads it from KEYFILE. never put the key itself on the line.
-# also, once: builds model/mobilenet_v3_small.onnx (downloads torch into a throwaway venv, a few minutes) and puts a
-# default cover picture at assets/nature.jpg. set SKIPPER_SKIP_ONNX=1 to skip the build (then copy the file in yourself).
-# safe to re-run: model files are refreshed from the repo; assets/*.jpg, the onnx and .venv in the target are kept.
+#   --yes, -y  don't ask "go ahead?" first (coding agents, scripts)
+#   --no-autostart  with --enable: don't open skipper by itself when the pi starts (open it with `skipper open` or the menu)
+#   --uninstall  take skipper off this pi again (the same as `skipper uninstall`)
+# sudo is used for one thing: `apt-get install` of packages that are missing (--cec, --harden and --remote-access say what
+# else they need). nothing here removes other software, or touches files outside the folders it names.
+# safe to re-run: model files are refreshed from the repo; assets/*.jpg and .venv in the target are kept.
 set -euo pipefail
 
+export ORT_DISABLE_TELEMETRY=1   # onnxruntime reports to microsoft by default. not here (see pi/adswap/__init__.py)
 SRC="$(cd "$(dirname "$0")" && pwd)"
 DEST="${ADSWAP_HOME:-$HOME/adswap-box}"
-CHECK=0; PREFLIGHT=1; ENABLE=0; PLAYER=0; CEC=0; UNITS=0; HARDEN=0; AUTOUPDATE=1; UPDATE=0; HEARTBEAT=""; TSREMOTE=0; TSKEYFILE=""; TSKEY=""; GHTOK=0; GHTOKFILE=""; GHTOKEN=""
+CHECK=0; PREFLIGHT=1; ENABLE=0; PLAYER=0; CEC=0; UNITS=0; HARDEN=0; AUTOUPDATE=1; UPDATE=0; YES=0; AUTOSTART=1; HEARTBEAT=""; TSREMOTE=0; TSKEYFILE=""; TSKEY=""; GHTOK=0; GHTOKFILE=""; GHTOKEN=""
 while [ $# -gt 0 ]; do
   case "$1" in
     --box) PLAYER=1; UNITS=1; ENABLE=1 ;;
@@ -59,7 +63,10 @@ while [ $# -gt 0 ]; do
         GHTOKFILE="$2"; shift
       fi ;;
     --update) UPDATE=1 ;;
-    -h|--help) sed -n '2,28p' "$0"; exit 0 ;;
+    -y|--yes) YES=1 ;;
+    --no-autostart) AUTOSTART=0 ;;
+    --uninstall) shift; exec bash "$SRC/pi/uninstall.sh" "$@" ;;
+    -h|--help) sed -n '2,/^set /{/^#/p}' "$0"; exit 0 ;;
     *) echo "unknown option: $1" >&2; exit 2 ;;
   esac
   shift
@@ -84,6 +91,7 @@ fi
 if [ "$UPDATE" = 0 ] && { [ "$PREFLIGHT" = 1 ] || [ "$CHECK" = 1 ]; }; then
   echo "== checking this pi can run skipper"
   pf=(); [ "$PLAYER" = 1 ] && pf+=(--player)
+  [ "$CHECK" = 1 ] || pf+=(--brief)
   if ! command -v python3 >/dev/null; then
     echo "python3 not found: use Raspberry Pi OS (64-bit), which has it" >&2; exit 3
   fi
@@ -97,6 +105,57 @@ if [ "$UPDATE" = 0 ] && { [ "$PREFLIGHT" = 1 ] || [ "$CHECK" = 1 ]; }; then
   echo
 fi
 
+# the apt packages this needs, and which of them this pi doesn't have yet: only those are installed, and sudo is only
+# used when there are any. raspberry pi os with desktop has most of them.
+apt_pkgs=(python3-venv)
+[ "$PLAYER" = 1 ] && apt_pkgs+=(python3-gi gir1.2-gtklayershell-0.1 chromium wlr-randr wireplumber)
+[ "$CEC" = 1 ] && apt_pkgs+=(v4l-utils mpv)
+apt_missing=()
+if command -v dpkg-query >/dev/null; then
+  for p in "${apt_pkgs[@]}"; do
+    [ "$(dpkg-query -W -f='${db:Status-Status}' "$p" 2>/dev/null)" = installed ] || apt_missing+=("$p")
+  done
+else
+  apt_missing=("${apt_pkgs[@]}")
+fi
+
+CONF="$HOME/.config/skipper"
+have_tty() { { : </dev/tty; } 2>/dev/null; }
+# ask QUESTION: yes / no from the terminal (not stdin: that's the script itself under `curl | bash`). enter = yes,
+# no answer within 5 minutes = no
+ask() {
+  local a
+  printf '%s [Y/n] ' "$1" >/dev/tty
+  if ! read -r -t 300 a </dev/tty; then echo >/dev/tty; return 1; fi
+  case "$a" in ""|y|Y|yes|Yes|YES) return 0 ;; *) return 1 ;; esac
+}
+
+# say what is about to happen, before anything does. asks only the first time, and only when someone is there to answer
+if [ "$ENABLE" = 1 ]; then
+  echo "This adds one program, Skipper, to the system you already have."
+  echo
+  echo "  adds            $DEST (the program), its settings in ~/.config, and a Skipper entry in the menu"
+  if [ "${#apt_missing[@]}" -gt 0 ]; then
+    echo "  adds with apt   ${apt_missing[*]}  (the only step that uses sudo, so it may ask for your password)"
+  else
+    echo "  adds with apt   nothing: this Pi already has what it needs (no sudo)"
+  fi
+  echo "  leaves alone    your files, your other programs and their settings, your usual browser. nothing is erased"
+  echo "  on the TV       YouTube TV opens full screen. 'skipper quit' closes it"
+  if [ "$AUTOUPDATE" = 1 ]; then
+    echo "  updates         checks GitHub for a new version every night (--no-auto-update leaves that off)"
+  fi
+  echo "  undo            skipper uninstall"
+  echo
+  if [ "$YES" = 0 ] && [ ! -f "$DEST/VERSION" ] && have_tty; then
+    if ! ask "Go ahead?"; then echo "OK, nothing was installed. (the download is in $SRC: read it, or delete it)"; exit 0; fi
+    if [ "$AUTOSTART" = 1 ] && ! ask "Open Skipper by itself every time this Pi starts? (say no if the Pi also does other things on this screen)"; then
+      AUTOSTART=0
+    fi
+    echo
+  fi
+fi
+
 # every first install / re-install is logged, so a failure can be read back later (an agent's output gets cut off)
 if [ "$UPDATE" = 0 ]; then
   LOG="$HOME/.local/state/adswap/install.log"
@@ -104,6 +163,25 @@ if [ "$UPDATE" = 0 ]; then
   echo "== install $(date -Is) $*" >> "$LOG"
   exec > >(tee -a "$LOG") 2>&1
 fi
+
+# step LABEL CMD...: run a noisy command with its output in the log only, and one line on the screen. if it fails, show
+# the end of what it said. updates and image builds have no one watching: they keep the full output.
+step() {
+  local label="$1" t0=$SECONDS out rc=0; shift
+  if [ "$UPDATE" = 1 ] || [ "${SKIPPER_IMAGE_BUILD:-0}" = 1 ]; then echo "== $label"; "$@"; return; fi
+  echo "  ...  $label"
+  out="$(mktemp)"
+  "$@" >"$out" 2>&1 || rc=$?
+  cat "$out" >> "$LOG"
+  if [ "$rc" = 0 ]; then
+    echo "  ok   $label ($((SECONDS - t0)) s)"
+  else
+    tail -n 25 "$out" | sed 's/^/       /'
+    echo "  FAIL $label. the whole output is in $LOG" >&2
+  fi
+  rm -f "$out"
+  return "$rc"
+}
 
 # the github token (private repo), read before the long install like the tailscale key; written to a 600 file below
 if [ "$GHTOK" = 1 ]; then
@@ -143,23 +221,36 @@ if [ "$arch" != "aarch64" ] && [ "$arch" != "x86_64" ]; then
 fi
 command -v python3 >/dev/null || { echo "python3 not found" >&2; exit 1; }
 
-apt_pkgs=(python3-venv)
-[ "$PLAYER" = 1 ] && apt_pkgs+=(python3-gi gir1.2-gtklayershell-0.1 chromium wlr-randr wireplumber)
-[ "$CEC" = 1 ] && apt_pkgs+=(v4l-utils mpv)
 if [ "$UPDATE" = 1 ]; then
   :   # unattended: no sudo. a release that needs a new apt package says so in its notes
+elif [ "${#apt_missing[@]}" = 0 ]; then
+  echo "  ok   system packages: all here already, no sudo needed"
 elif command -v apt-get >/dev/null; then
-  echo "== apt: ${apt_pkgs[*]}"
-  sudo apt-get install -y "${apt_pkgs[@]}"
+  echo "  ...  adding with sudo apt-get install: ${apt_missing[*]}"
+  # the password question first, on its own line, so it can't get lost in apt's output
+  sudo -n true 2>/dev/null || sudo -v
+  # --no-remove: never takes someone's other software out to make room
+  if ! step "system packages" sudo DEBIAN_FRONTEND=noninteractive apt-get install -y --no-remove "${apt_missing[@]}"; then
+    echo "  the package lists may be out of date: refreshing them and trying once more"
+    step "package lists" sudo apt-get update
+    step "system packages" sudo DEBIAN_FRONTEND=noninteractive apt-get install -y --no-remove "${apt_missing[@]}"
+  fi
+  # what skipper added, so uninstall can offer to take out exactly that
+  mkdir -p "$CONF"
+  printf '%s\n' "${apt_missing[@]}" >> "$CONF/apt-added"
+  sort -u -o "$CONF/apt-added" "$CONF/apt-added"
 else
-  echo "no apt-get: install these yourself if needed: ${apt_pkgs[*]}" >&2
+  echo "no apt-get: install these yourself if needed: ${apt_missing[*]}" >&2
 fi
 
-echo "== copying runtime to $DEST"
-mkdir -p "$DEST/model" "$DEST/assets"
+echo "  ok   copying Skipper to $DEST"
+mkdir -p "$DEST/model" "$DEST/assets" "$CONF"
+printf '%s\n' "$SRC" > "$CONF/src"   # so uninstall can find the download
 # pi/ contents become the box layout the systemd units expect (adswap/, scripts/, systemd/, run_queue.sh ...)
 (cd "$SRC/pi" && tar --exclude='__pycache__' --exclude='assets/*.jpg' -cf - .) | (cd "$DEST" && tar -xf -)
-cp "$SRC/requirements.txt" "$SRC/LICENSE" "$SRC/THIRD_PARTY.md" "$DEST/"
+# the box gets the locked list: exact versions, and pip refuses a file whose sha256 differs
+cp "$SRC/requirements.lock" "$DEST/requirements.txt"
+cp "$SRC/LICENSE" "$SRC/THIRD_PARTY.md" "$DEST/"
 # the installed version (the health ping reports it, the updater compares it): a release tarball carries a VERSION
 # file; a git checkout uses git describe (v1.2.3, or v1.2.3-4-gabc1234 past a tag, -dirty with local edits)
 if [ -f "$SRC/VERSION" ]; then
@@ -175,47 +266,24 @@ if [ "$PLAYER" = 1 ] && [ -f "$DEST/.venv/pyvenv.cfg" ] && ! grep -qi '^include-
   rm -rf "$DEST/.venv"
 fi
 if [ ! -x "$DEST/.venv/bin/python" ]; then
-  echo "== creating venv"
   if [ "$PLAYER" = 1 ]; then
     python3 -m venv --system-site-packages "$DEST/.venv"   # cover.py uses the apt python3-gi
   else
     python3 -m venv "$DEST/.venv"
   fi
 fi
-"$DEST/.venv/bin/pip" install --upgrade pip >/dev/null
-"$DEST/.venv/bin/pip" install -r "$DEST/requirements.txt"
-"$DEST/.venv/bin/python" -c "import numpy, onnxruntime, cv2; print('deps ok: onnxruntime', onnxruntime.__version__, 'opencv', cv2.__version__)"
+step "Python packages (exact versions, checksums verified)" \
+  "$DEST/.venv/bin/pip" install --no-cache-dir --disable-pip-version-check --require-hashes --only-binary :all: -r "$DEST/requirements.txt"
+"$DEST/.venv/bin/python" -c "import numpy, onnxruntime, cv2"
 
 # the picture shown during breaks: a default one unless you already put your own there.
 # an older default (listed by sha256) counts as "not your own" and is upgraded to the current one.
+cp "$SRC/pi/assets/default-cover.jpg" "$DEST/assets/default-cover.jpg"
 OLD_DEFAULT_COVERS="515d901a7a8efd88aa6c14f169e0808151e6e59d213307c11554f016680e2cc5"
 cover_sum=""
 [ -f "$DEST/assets/nature.jpg" ] && cover_sum="$(sha256sum "$DEST/assets/nature.jpg" | cut -d' ' -f1)"
 if [ -z "$cover_sum" ] || [[ " $OLD_DEFAULT_COVERS " == *" $cover_sum "* ]]; then
   cp "$SRC/pi/assets/default-cover.jpg" "$DEST/assets/nature.jpg"
-  echo "default cover picture at $DEST/assets/nature.jpg (replace it with any 1920x1080 jpg you like)"
-fi
-
-# the feature extractor both detectors need. not shipped as a file: built once from torchvision's published
-# MobileNetV3-Small weights (BSD-3) by tools/export_onnx.py, which checks onnx and torch agree. torch only lives in a
-# throwaway venv under the target (not /tmp, which is a small ram disk on raspberry pi os) and is deleted after.
-ONNX="$DEST/model/mobilenet_v3_small.onnx"
-if [ ! -f "$ONNX" ] && [ "$UPDATE" = 1 ]; then
-  echo "note: $ONNX is missing; run ./install.sh by hand to build it" >&2
-elif [ ! -f "$ONNX" ] && [ "${SKIPPER_SKIP_ONNX:-0}" != 1 ]; then
-  echo "== building $ONNX (one time: downloads about 1 GB of torch, takes a few minutes)"
-  build="$DEST/.onnx-build"
-  rm -rf "$build"; python3 -m venv "$build/venv"
-  if "$build/venv/bin/pip" install --no-cache-dir -q torch torchvision onnx onnxruntime numpy \
-       --index-url https://download.pytorch.org/whl/cpu --extra-index-url https://pypi.org/simple \
-     && TORCH_HOME="$build/torch" "$build/venv/bin/python" "$SRC/tools/export_onnx.py" --out "$ONNX"; then
-    echo "feature extractor ok"
-  else
-    rm -f "$ONNX"
-    echo "could not build the feature extractor (network or disk?). re-run ./install.sh to try again, or make it" >&2
-    echo "on another machine with tools/export_onnx.py and copy it to $ONNX" >&2
-  fi
-  rm -rf "$build"
 fi
 
 if [ "$CEC" = 1 ]; then
@@ -235,41 +303,49 @@ if [ "$UNITS" = 1 ]; then
   cp "$DEST"/systemd/adswap-{chromium,live,queue,remote}.service "$HOME/.config/systemd/user/"
   fix_uid "$HOME"/.config/systemd/user/adswap-{chromium,live,queue,remote}.service
   systemctl --user daemon-reload || true
-  echo "user units copied; enable them as described in $DEST/systemd/README.md"
+  [ "$ENABLE" = 1 ] || echo "user units copied; enable them as described in $DEST/systemd/README.md"
   if [ "$AUTOUPDATE" = 1 ]; then
     cp "$DEST"/systemd/adswap-update.{service,timer} "$HOME/.config/systemd/user/"
     systemctl --user daemon-reload || true
-    if systemctl --user enable --now adswap-update.timer; then
-      echo "automatic updates on: checks for a new release nightly around 4 am (turn off: touch ~/.config/skipper/no-auto-update)"
+    if systemctl --user enable --now adswap-update.timer 2>/dev/null; then
+      echo "  ok   automatic updates, around 4 am (turn off: touch ~/.config/skipper/no-auto-update)"
     else
       echo "could not enable automatic updates: run 'systemctl --user enable --now adswap-update.timer' from the desktop" >&2
     fi
   fi
 fi
 
-# --enable: chromium + skipper on now and after every reboot. the desktop must activate graphical-session.target
-# for WantedBy= to start them; raspberry pi os' labwc session may not, so then labwc's autostart starts them instead.
+# --enable: chromium + skipper on now and (unless --no-autostart) every time the desktop starts
 if [ "$ENABLE" = 1 ]; then
-  echo "== turning skipper on (chromium on youtube tv + the break hider)"
-  systemctl --user enable adswap-chromium.service adswap-live.service \
-    || echo "could not enable the services (no desktop session for this user?): 'skipper doctor' says what to do" >&2
-  sudo loginctl enable-linger "$USER" || echo "could not enable linger (fine on a desktop that logs in by itself)" >&2
-  if [ "$(systemctl --user is-active graphical-session.target 2>/dev/null)" != active ]; then
-    as="$HOME/.config/labwc/autostart"
-    mkdir -p "$(dirname "$as")"
-    if ! grep -qs 'systemctl --user start adswap-live.service' "$as"; then
-      echo 'systemctl --user start adswap-live.service &' >> "$as"
-      echo "the desktop doesn't start graphical-session.target: added a start line to $as"
-    fi
-  fi
+  # a choice made earlier (`skipper autostart off`) survives a re-install
+  [ -e "$CONF/no-autostart" ] && AUTOSTART=0
+  if [ "$AUTOSTART" = 1 ]; then a=on; else a=off; fi
+  "$DEST/skipper" autostart "$a" | sed 's/^/  ok   /' \
+    || echo "could not set up starting by itself (no desktop session for this user?): 'skipper doctor' says what to do" >&2
   if systemctl --user restart adswap-live.service; then   # pulls in chromium (Wants=)
-    echo "started: the TV should show YouTube TV in a few seconds"
+    echo "  ok   started: the TV should show YouTube TV in a few seconds"
   else
     echo "could not start skipper yet: 'skipper doctor' says why" >&2
   fi
   # `skipper` on the PATH (~/.local/bin is on raspberry pi os' PATH once it exists, from the next login)
   mkdir -p "$HOME/.local/bin"
   ln -sf "$DEST/skipper" "$HOME/.local/bin/skipper"
+  # and in the desktop's menu, so opening and closing it needs no terminal
+  mkdir -p "$HOME/.local/share/applications"
+  cat > "$HOME/.local/share/applications/skipper.desktop" <<EOF
+[Desktop Entry]
+Type=Application
+Name=Skipper
+Comment=YouTube TV with the commercial breaks covered
+Exec="$DEST/skipper" open
+Icon=$DEST/assets/skipper.svg
+Categories=AudioVideo;Video;TV;
+Actions=quit;
+
+[Desktop Action quit]
+Name=Close Skipper
+Exec="$DEST/skipper" quit
+EOF
 fi
 
 if [ "$UPDATE" = 1 ] && [ -d "$HOME/.config/systemd/user" ]; then
@@ -333,15 +409,31 @@ if [ "$ENABLE" = 1 ]; then
   # the end-to-end check: says what works, and the one thing left (almost always: sign in to youtube tv on the tv)
   sleep 8   # let chromium open its window and live.py write its first status
   echo
-  echo "== checking the box end to end (skipper doctor)"
-  set +e; "$DEST/skipper" doctor; rc=$?; set -e
+  echo "== checking everything end to end (skipper doctor)"
+  set +e; "$DEST/skipper" doctor; rc=$?
   echo
+  if [ "$rc" = 2 ] && [ "$YES" = 0 ] && have_tty; then
+    # someone is here: wait with them, then show them what they just got
+    echo "Your turn: sign in to YouTube TV on the TV, with this Pi's keyboard and mouse. You do this once."
+    echo "I'll notice when you're done. (ctrl-c is fine too: Skipper is installed, and works as soon as you've signed in.)"
+    echo
+    "$DEST/skipper" signin; rc=$?
+    echo
+    [ "$rc" = 0 ] && "$DEST/skipper" demo
+  fi
+  set -e
   case "$rc" in
-    0) echo "done. Skipper is running: pick a game on the TV." ;;
-    2) echo "almost done: sign in to YouTube TV on the TV (once). then run: skipper doctor" ;;
-    *) echo "installed, but something needs fixing: see the fix lines above, then run: skipper doctor" ;;
+    0) echo "Done. Pick a game on the TV, and Skipper takes it from there." ;;
+    2) echo "Almost done: sign in to YouTube TV on the TV (once). Then run: skipper demo" ;;
+    *) echo "Installed, but something needs fixing: see the fix lines above, then run: skipper doctor" ;;
   esac
-  echo "everyday commands: skipper help   (full path: $DEST/skipper)"
+  echo
+  echo "  skipper demo            see what a commercial break looks like now"
+  echo "  skipper picture FILE    your own picture over the ads"
+  echo "  skipper quit | open     close it when you want the screen back, and open it again"
+  echo "  skipper uninstall       take it off this Pi"
+  echo "  skipper help            everything else"
+  command -v skipper >/dev/null || echo "  (a new terminal finds the skipper command. in this one: $DEST/skipper)"
   exit 0   # the install itself worked; the doctor's verdict is for the next step
 elif [ "$UPDATE" = 0 ]; then
   echo "next: a dry run on a recording, see pi/README.md section 3"

@@ -4,7 +4,7 @@ Skipper's own code and its trained detector (`model.npz`, `model_ctx.npz`) are u
 
 | what | where | terms |
 | --- | --- | --- |
-| MobileNetV3-Small ImageNet weights, from torchvision | `mobilenet_v3_small.onnx`: built during install, and included in the SD card image | BSD-3-Clause, below |
+| MobileNetV3-Small ImageNet weights, from torchvision | `pi/model/mobilenet_v3_small.onnx`, converted with `tools/export_onnx.py` | BSD-3-Clause, below |
 | Moraine Lake photo, by Stephan ([source](https://commons.wikimedia.org/wiki/File:Moraine_Lake_17092005.jpg)) | `pi/assets/default-cover.jpg`, `site/img/cover.jpg`, `site/img/og.png` | Public domain |
 | Inter font | `site/fonts/`, and the SD card image's setup screens | SIL Open Font License 1.1, in `site/fonts/LICENSE-Inter.txt` |
 | JetBrains Mono font | `site/fonts/`, and the SD card image's setup screens | SIL Open Font License 1.1, in `site/fonts/LICENSE-JetBrainsMono.txt` |

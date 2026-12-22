@@ -29,22 +29,45 @@ Measured offline on 49 recorded broadcasts (NFL, college football, NBA, WNBA, ML
 
 ## Install
 
-**Easiest, no terminal:** flash `skipper-rpi.img.xz` from the [latest release](https://github.com/fivestarspicy/skipper-oss/releases/latest) to a microSD card with Raspberry Pi Imager (Use custom, skip customisation), plug the Pi into the TV, and follow the screen: a QR code puts it on your Wi-Fi, a second one makes your phone the TV's keyboard for the YouTube TV sign-in. Details: [docs/sd-image.md](docs/sd-image.md).
+**You don't have to wipe your Pi.** Skipper is one program that installs next to whatever is already on it.
 
-**On a Pi that already runs Raspberry Pi OS**, as your normal desktop user, in a terminal:
+| your Pi today | do this |
+| --- | --- |
+| Raspberry Pi OS (64-bit) with the desktop | [Add Skipper to it](#add-it-to-your-pi). One command, nothing is erased |
+| Pi-hole, Home Assistant OS, Kodi/LibreELEC, Pi OS Lite, or 32-bit | [Use a spare microSD card](#on-an-sd-card-of-its-own) and swap cards to watch. Your setup stays on its own card or SSD |
+| New, or yours to wipe | [Use the SD card image](#on-an-sd-card-of-its-own). No terminal needed |
+
+Wondering if it's safe to run? [SECURITY.md](SECURITY.md) lists everything it adds, what leaves your Pi, and how to check before you run anything.
+
+### Add it to your Pi
+
+As your normal desktop user, in a terminal:
 
 ```
 curl -fsSL https://raw.githubusercontent.com/fivestarspicy/skipper-oss/main/get.sh | bash
 ```
 
-That one command:
+1. **It looks first.** Pi model, memory, OS, desktop, screen, disk and network. If something won't work, it stops and tells you how to fix it. To run only this part: `... | bash -s -- --check`.
+2. **It says what it will add, and asks.** It also asks if Skipper should open by itself when the Pi starts. Say no if the Pi does other things on that screen.
+3. **It installs**, usually in a few minutes. sudo is only used to add system packages you don't have.
+4. **You sign in to YouTube TV** on the TV, once, with the Pi's keyboard and mouse. It notices, then shows you what a commercial break looks like from now on.
 
-1. **Checks the Pi first, before changing anything.** It looks at the Pi model and RAM, a 64-bit OS, the desktop session, the screen, disk space, sudo and the network. If anything fails, it stops and prints one `fix:` line for each problem. To run only the check: `... | bash -s -- --check`.
-2. **Installs.** It downloads the latest release to `~/skipper-src`, or `main` while there's no release yet. Then it runs `./install.sh --box`, which installs the runtime to `~/adswap-box`, builds the ONNX feature extractor once (about 1 GB of torch in a throwaway folder, so the first run takes 5 to 15 minutes; see [Model files](#model-files)), enables the services and turns on nightly updates.
-3. **Opens YouTube TV on the TV** and runs `skipper doctor`, an end-to-end check that says what works and what to do next.
-4. **Your turn:** sign in to YouTube TV once on the TV, with the Pi's keyboard and mouse. That's the only manual step. `skipper signin` waits for it and then checks everything again.
+| | |
+| --- | --- |
+| `skipper demo` | see a commercial break, any time |
+| `skipper picture ~/dog.jpg` | your own picture over the ads |
+| `skipper quit` / `skipper open` | get the screen back, and open it again (also in the menu) |
+| `skipper autostart off` | only open it when you want it |
+| `skipper` | is everything OK? |
+| `skipper uninstall` | take it off again |
 
-From then on, Skipper starts with the Pi and covers the breaks. Type `skipper` to check it's healthy, and `skipper help` for the everyday commands (`status`, `logs`, `off`/`on`, `restart`, `selftest`, `update`).
+### On an SD card of its own
+
+Flash `skipper-rpi.img.xz` from the [latest release](https://github.com/fivestarspicy/skipper-oss/releases/latest) to a microSD card with Raspberry Pi Imager (Use custom, skip customisation), plug the Pi into the TV, and follow the screen: a QR code puts it on your Wi-Fi, a second one makes your phone the TV's keyboard for the YouTube TV sign-in. Details: [docs/sd-image.md](docs/sd-image.md).
+
+Flashing erases that card and nothing else. If your Pi starts from an SSD, you can leave it plugged in: a Pi 5 tries the card first unless you changed its boot order. Take the card out to go back.
+
+### Other ways
 
 **With a coding agent:** start Claude Code (or another agent) on the Pi and give it the prompt from the website. It follows [AGENTS.md](AGENTS.md): preflight, install, doctor, then it tells you when it's your turn to sign in. It never asks for your password.
 
@@ -67,12 +90,13 @@ The trained detector ships in `pi/model/` (trained on 49 games' worth of per-sec
 
 - `model.npz` (15 KB): the default detector, a GAME/STUDIO/AD head plus a duration-aware filter.
 - `model_ctx.npz` (73 KB): the "game-centroid" variant, slightly better at equal game hidden and the one used in the real-time test. Run it with `--ctx --detector model/model_ctx.npz`.
-- `mobilenet_v3_small.onnx` (about 4 MB): the ImageNet MobileNetV3-Small feature extractor (torchvision weights, BSD-3) with the normalization built in. Both detectors need it. `install.sh` builds it once with `tools/export_onnx.py` (torch and torchvision in a throwaway venv that is deleted afterwards; the script checks that the ONNX and torch outputs agree). To skip that, set `SKIPPER_SKIP_ONNX=1` and copy a file made elsewhere into `~/adswap-box/model/`.
+- `mobilenet_v3_small.onnx` (3.7 MB): the ImageNet MobileNetV3-Small feature extractor (torchvision weights, BSD-3) with the normalization built in. Both detectors need it. `tools/export_onnx.py` makes it from torchvision's published weights and checks that the ONNX and torch outputs agree, if you'd rather build your own. The one here is the file GitHub's workflow built for the v0.2.0 SD card image.
 
-`install.sh` copies the `.npz` files to `~/adswap-box/model/`. `pi/adswap/detector.py` documents what's inside the `.npz` files.
+`install.sh` copies them to `~/adswap-box/model/`. `pi/adswap/detector.py` documents what's inside the `.npz` files.
 
 ## Repo layout
 
+- `SECURITY.md`: what it adds, what leaves the Pi, how to check; `requirements.lock`: the exact Python packages the Pi installs (`tools/lock_requirements.sh`)
 - `get.sh`: the one-command install; `AGENTS.md`: the install playbook for coding agents
 - `image/`: the SD card image builder and its first-boot setup (Wi-Fi hotspot, phone sign-in helper)
 - `pi/adswap/`: the runtime (`live.py` main loop, `preflight.py` / `doctor.py` install checks, `detector.py`, `state.py` state machine, `player.py` Chromium/DevTools, `cover.py` overlay, `cec.py`, `guards.py` fail-safes, `collect.py` frame collector)

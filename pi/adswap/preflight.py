@@ -7,7 +7,7 @@ each check is PASS, WARN (works, but not the tested setup) or FAIL (install woul
 every WARN / FAIL comes with a `fix`: one line a person or their coding agent can act on. exit 0 = no FAIL.
 
 what it checks: 64-bit userland, raspberry pi model and RAM, the os and python, free disk, sudo without a password
-prompt (a coding agent has no terminal to type one into), the network hosts the install downloads from, and for
+prompt (a coding agent has no terminal to type one into), the network hosts the install downloads from, what else runs here, and for
 --player: a wayland desktop session that comes back by itself after a reboot, a connected screen, devtools port free.
 nothing here changes the machine. SKIPPER_IMAGE_BUILD=1 (an sd-card image build in a chroot) keeps only the checks
 that make sense there: user, 64-bit, os, python, disk, network.
@@ -23,12 +23,18 @@ import sys
 from pathlib import Path
 
 PASS, WARN, FAIL = "PASS", "WARN", "FAIL"
-MIN_DISK_GB = 3.0        # the one-time torch build (~1.5 GB) + venv + runtime, with room to spare
+MIN_DISK_GB = 1.5        # chromium (if missing) + venv + runtime take ~0.6 GB; the rest is room to spare
 MIN_RAM_PLAYER_GB = 3.4  # a "4 GB" pi reports ~3.7-3.9 GiB; chromium + youtube tv + the detector need it
 MIN_PY = (3, 11)
-HOSTS = ("pypi.org", "files.pythonhosted.org", "download.pytorch.org", "github.com")
+HOSTS = ("pypi.org", "files.pythonhosted.org", "github.com")
 TESTED_CODENAMES = ("trixie",)
 OK_CODENAMES = ("bookworm", "trixie")
+# for a pi whose current system can't run skipper. nobody should wipe a working setup for this
+SPARE_CARD = ("no need to wipe this Pi: put Skipper on a spare microSD card (https://skipper.ad/#install, \"Start fresh\") and "
+              "swap cards when you want to watch. your current card or SSD stays as it is")
+# whole-system images that aren't a desktop you can add a program to
+APPLIANCES = {"haos": "Home Assistant OS", "hassos": "Home Assistant OS", "libreelec": "LibreELEC", "osmc": "OSMC",
+              "recalbox": "Recalbox", "batocera": "Batocera", "volumio": "Volumio", "alpine": "Alpine Linux"}
 
 
 class Result:
@@ -77,7 +83,7 @@ def check_arch(machine=None, dpkg_arch=None):
     if dpkg_arch in ("arm64", "amd64") or (not dpkg_arch and machine in ("aarch64", "x86_64")):
         return Result("64-bit os", PASS, f"{machine}" + (f", userland {dpkg_arch}" if dpkg_arch else ""))
     return Result("64-bit os", FAIL, f"kernel {machine}, userland {dpkg_arch or '?'}",
-                  "reflash with Raspberry Pi OS (64-bit) using Raspberry Pi Imager: onnxruntime has no 32-bit arm wheel")
+                  "Skipper needs a 64-bit system, and a 32-bit one can't be switched in place. " + SPARE_CARD)
 
 
 def pi_model(root="/"):
@@ -130,6 +136,9 @@ def check_os(root="/"):
     ids = {r.get("ID", "")} | set(r.get("ID_LIKE", "").split())
     name = r.get("PRETTY_NAME") or r.get("ID") or "unknown"
     code = r.get("VERSION_CODENAME", "")
+    if r.get("ID", "").lower() in APPLIANCES:
+        return Result("os", FAIL, name, f"{APPLIANCES[r['ID'].lower()]} is a complete system of its own, so Skipper can't be "
+                      "added to it. " + SPARE_CARD)
     if r.get("ID") not in ("debian", "raspbian"):
         return Result("os", WARN, name, "only Raspberry Pi OS / Debian are tested; apt packages may be named differently"
                       + ("" if ids & {"debian"} else " or missing"))
@@ -138,7 +147,7 @@ def check_os(root="/"):
     if code in OK_CODENAMES:
         return Result("os", WARN, name, "works, but the tested setup is Raspberry Pi OS based on Debian 13 (trixie)")
     return Result("os", FAIL, name,
-                  "use current Raspberry Pi OS (64-bit, Debian 13 trixie): older releases lack the packages player mode needs")
+                  "this release is too old for the packages Skipper needs. " + SPARE_CARD)
 
 
 def check_python(version=None):
@@ -160,18 +169,36 @@ def check_disk(path, min_gb=MIN_DISK_GB):
     return Result("disk space", PASS, f"{free:.1f} GB free at {p}")
 
 
-def check_sudo(tty=None, run=_run):
-    """the installer needs apt. a coding agent's shell has no terminal, so a sudo password prompt would hang or fail."""
+def has_terminal():
+    """is there a terminal to type a password in? sudo reads /dev/tty, not stdin: under `curl ... | bash` stdin is the
+    script itself, and the terminal is still there. (raspberry pi os asks for a sudo password since april 2026.)"""
+    try:
+        os.close(os.open("/dev/tty", os.O_RDWR | os.O_NOCTTY))
+        return True
+    except OSError:
+        return False
+
+
+def missing_packages(player=True, run=_run):
+    """the apt packages install.sh would add (keep in step with apt_pkgs there). none = it doesn't use sudo at all."""
+    want = ["python3-venv"] + (["python3-gi", "gir1.2-gtklayershell-0.1", "chromium", "wlr-randr", "wireplumber"] if player else [])
+    return [p for p in want if run(["dpkg-query", "-W", "-f=${db:Status-Status}", p]) != (0, "installed")]
+
+
+def check_sudo(tty=None, run=_run, missing=None):
+    """the installer needs apt, if a package is missing. a coding agent's shell has no terminal, so a sudo password prompt would hang or fail."""
+    if missing == []:
+        return Result("sudo", PASS, "not needed: every system package is already here")
     if shutil.which("sudo") is None:
         return Result("sudo", FAIL, "sudo not installed", "install sudo and give this user sudo rights")
     rc, _ = run(["sudo", "-n", "true"])
     if rc == 0:
         return Result("sudo", PASS, "works without a password prompt")
-    tty = sys.stdin.isatty() if tty is None else tty
+    tty = has_terminal() if tty is None else tty
     if tty:
-        return Result("sudo", PASS, "will ask for your password")
+        return Result("sudo", PASS, "will ask for your password if a system package is missing")
     return Result("sudo", FAIL, "needs a password and there is no terminal to type it in",
-                  "in your own terminal on the Pi run `sudo -v` (caches the password for ~15 min), then run this again; "
+                  "in your own terminal on the Pi run `sudo -v` (good for about 5 minutes), then run this again right away; "
                   "or run ./install.sh yourself")
 
 
@@ -207,7 +234,33 @@ def wayland_sockets(runtime_dir):
         return []
 
 
-def check_desktop(runtime_dir=None, procs=None):
+def desktop_installed(root="/"):
+    """any wayland or x11 session a login screen could start."""
+    return any(next(Path(root, d).glob("*.desktop"), None) for d in ("usr/share/wayland-sessions", "usr/share/xsessions"))
+
+
+# other things people run on a pi, by process name: what to know when skipper joins them. nothing here blocks an install
+FULLSCREEN_APPS = {"kodi.bin": "Kodi", "kodi": "Kodi", "kodi-wayland": "Kodi", "emulationstatio": "EmulationStation",
+                   "steamlink": "Steam Link", "moonlight-qt": "Moonlight"}
+SERVICES = {"pihole-FTL": "Pi-hole", "hass": "Home Assistant", "dockerd": "Docker", "Plex Media Serv": "Plex",
+            "jellyfin": "Jellyfin", "smbd": "file sharing", "octoprint": "OctoPrint", "homebridge": "Homebridge",
+            "mosquitto": "Mosquitto", "node-red": "Node-RED"}
+
+
+def check_neighbours(procs=None):
+    """what else this pi does. skipper opens no ports by default, so services aren't in its way; a second full-screen
+    program is."""
+    procs = running_procs() if procs is None else procs
+    full = sorted({n for p, n in FULLSCREEN_APPS.items() if p in procs})
+    svc = sorted({n for p, n in SERVICES.items() if p in procs})
+    if full:
+        return Result("also on this pi", WARN, ", ".join(full + svc),
+                      f"{full[0]} and Skipper both want the whole screen. say no when it asks about opening by itself, or run "
+                      "`skipper autostart off`, and open Skipper when you want it")
+    return Result("also on this pi", PASS, (", ".join(svc) + ": can stay, Skipper doesn't touch it") if svc else "nothing that gets in the way")
+
+
+def check_desktop(runtime_dir=None, procs=None, root="/"):
     """the overlay is a wayland layer-shell surface: it needs a wlroots desktop (labwc, raspberry pi os' default)."""
     runtime_dir = runtime_dir or f"/run/user/{os.getuid()}"
     socks = wayland_sockets(runtime_dir)
@@ -215,8 +268,11 @@ def check_desktop(runtime_dir=None, procs=None):
     comp = next((c for c in ("labwc", "wayfire", "sway") if c in procs), None)
     if not socks:
         x11 = "Xorg" in procs
+        if not x11 and not desktop_installed(root):
+            return Result("desktop session", FAIL, "this Pi has no desktop (Raspberry Pi OS Lite, or a server setup)",
+                          "Skipper plays YouTube TV on a screen, so it needs one. " + SPARE_CARD)
         return Result("desktop session", FAIL, "no wayland desktop running for this user" + (" (X11 is running)" if x11 else ""),
-                      "boot to the desktop with auto-login on Wayland: `sudo raspi-config nonint do_boot_behaviour B4` and "
+                      "this changes how the Pi starts, so check that suits what else it does: boot to the desktop with auto-login on Wayland: `sudo raspi-config nonint do_boot_behaviour B4` and "
                       "`sudo raspi-config nonint do_wayland W3` (labwc), then `sudo reboot`. if another user is logged in on the "
                       "desktop, install as that user")
     if "wayland-0" not in socks:
@@ -270,8 +326,8 @@ def check_autologin(root="/", user=None):
     if who:
         return Result("desktop auto-login", WARN, f"auto-logs in as {who}, not {user}",
                       f"install as {who}, or switch auto-login to {user} in raspi-config (System Options > Auto Login)")
-    return Result("desktop auto-login", WARN, "the desktop waits for a login after a reboot (the box won't start by itself)",
-                  "`sudo raspi-config nonint do_boot_behaviour B4` (desktop, auto-login)")
+    return Result("desktop auto-login", WARN, "the desktop waits for a login after a reboot (Skipper opens after someone logs in)",
+                  "fine if you like it that way. to skip the login: `sudo raspi-config nonint do_boot_behaviour B4` (desktop, auto-login)")
 
 
 def connected_screens(root="/"):
@@ -323,15 +379,25 @@ def run_all(player=True, dest=None, net=True, root="/", image=None):
         rows = [check_user(), check_arch(), check_os(root), check_python(), check_disk(dest)]
         return rows + ([check_network()] if net else [])
     rows = [check_user(), check_arch(), check_model(root, player), check_ram(root, player), check_os(root),
-            check_python(), check_disk(dest), check_sudo()]
+            check_python(), check_disk(dest), check_sudo(missing=missing_packages(player))]
     if net:
         rows.append(check_network())
     if player:
-        rows += [check_desktop(), check_autologin(root), check_screen(root), check_port()]
+        rows += [check_desktop(root=root), check_autologin(root), check_screen(root), check_port(), check_neighbours()]
     return rows
 
 
-def report(rows, out=print, title="preflight"):
+def report(rows, out=print, title="preflight", brief=False):
+    """brief (the installer): the rows that need reading, and one line for the rest."""
+    if brief:
+        ok = [r for r in rows if r.status == PASS]
+        rows = [r for r in rows if r.status != PASS]
+        out(f"  ok   {len(ok)} checks passed" + ("" if rows else ", nothing to fix"))
+        for r in rows:
+            out(f"  {r.status:<4} {r.name}: {r.detail}")
+            if r.fix:
+                out(f"       {'fix' if r.status == FAIL else 'note'}: {r.fix}")
+        return 1 if any(r.status == FAIL for r in rows) else 0
     w = max(len(r.name) for r in rows)
     out(f"{'check':<{w}}  result  detail")
     for r in rows:
@@ -349,12 +415,13 @@ def main(argv=None):
     ap.add_argument("--player", action="store_true", help="also check what player mode needs (desktop, screen, ram)")
     ap.add_argument("--no-network", action="store_true", help="skip the network check")
     ap.add_argument("--json", action="store_true", help="print a json list instead of the table")
+    ap.add_argument("--brief", action="store_true", help="one line for everything that passed")
     a = ap.parse_args(argv)
     rows = run_all(player=a.player, net=not a.no_network)
     if a.json:
         print(json.dumps([r.as_dict() for r in rows], indent=1))
         return 1 if any(r.status == FAIL for r in rows) else 0
-    return report(rows)
+    return report(rows, brief=a.brief)
 
 
 if __name__ == "__main__":
