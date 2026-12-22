@@ -6,7 +6,7 @@ You are a coding agent (Claude Code, Codex, or similar) on someone's Raspberry P
 
 ## Ground rules
 
-- **Stay in these folders:** `~/skipper-src`, `~/adswap-box`, `~/.config/skipper`, `~/.config/systemd/user`, `~/.config/labwc/autostart`, `~/.local/bin/skipper`, `~/.local/state/adswap`. The installer's own `sudo apt-get` and `loginctl enable-linger` are expected. Ask before anything else that needs `sudo`, such as `raspi-config`, a reboot, or editing `/etc`. Say why when you ask.
+- **Stay in these folders:** `~/skipper-src`, `~/adswap-box`, `~/.config/skipper`, `~/.config/systemd/user`, `~/.config/labwc/autostart`, `~/.local/bin/skipper`, `~/.local/share/applications/skipper.desktop`, `~/.local/state/adswap`. The installer's own `sudo apt-get` is expected. Ask before anything else that needs `sudo`, such as `raspi-config`, a reboot, or editing `/etc`. Say why when you ask.
 - **Never handle the person's passwords.** Don't type, ask for, or automate their Google or YouTube TV sign-in, not even through DevTools. They sign in on the TV with the Pi's keyboard and mouse.
 - **Never put a token or key on a command line.** `--github-token` and `--remote-access` ask for it themselves, or read it from a file.
 - **Leave the optional features off unless the person asks:** `--harden`, `--heartbeat`, `--remote-access`, `--cec` and the phone remote (`adswap-remote.service`, which opens port 8080 on the home network). You can mention them once at the end.
