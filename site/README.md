@@ -28,15 +28,15 @@ skipper.ad is a Cloudflare Worker named `skipper` that serves this folder as sta
 - Production branch: `main`. Root directory: `/`. Build command: empty.
 - Deploy command: `npx wrangler deploy --assets=./site --name=skipper`, plus a compatibility date.
 
-It serves files only, so Pages Functions (a `functions/` folder) don't run here.
+`wrangler.jsonc` in the repo root tells it to run `site-worker/index.js` for any path that isn't a file here. That's only the kit waitlist. To try both locally: `npx wrangler dev`.
 
 The page's link-preview tags (`og:image`, `og:url`, canonical) point at https://skipper.ad. Change them in `index.html` if the domain changes.
 
 ## Kit waitlist
 
-The "I don't have a Pi" tab records each signup as a response to the "Skipper kit waitlist" survey in the Skipper PostHog project (Surveys → Skipper kit waitlist). `demo.js` posts straight to PostHog's capture API, so it doesn't need `analytics.js` and works with Do Not Track on. An ad blocker that blocks PostHog blocks the signup too, and the form says so.
+The "I don't have a Pi" tab records each signup as a response to the "Skipper kit waitlist" survey in the Skipper PostHog project (Surveys → Skipper kit waitlist). `demo.js` posts to `/api/waitlist` on skipper.ad, and `site-worker/index.js` passes it to PostHog, so ad blockers and Do Not Track don't stop a signup.
 
-Each signup gets a throwaway visitor id and no person profile, so it isn't linked to a visit. The same email signing up twice counts once. It only sends from skipper.ad; previews and forks don't. The survey and question ids in `demo.js` must match the survey.
+Each signup gets a throwaway visitor id and no person profile, so it isn't linked to a visit. The same email signing up twice counts once. It only sends from skipper.ad; previews and forks don't. The survey and question ids in `site-worker/index.js` must match the survey.
 
 ## Analytics
 
