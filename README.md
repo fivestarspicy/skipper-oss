@@ -101,6 +101,8 @@ Versions up to v0.2.0 came out under PolyForm Noncommercial 1.0.0.
 
 The feature extractor, the default photo and the fonts are other people's work, under their own terms: see [THIRD_PARTY.md](THIRD_PARTY.md).
 
+Want to help? See [CONTRIBUTING.md](CONTRIBUTING.md).
+
 ## Website
 
 `site/` is the launch page (plain HTML/CSS/JS, no build step). See [site/README.md](site/README.md) to run it locally or deploy it to Cloudflare Pages.

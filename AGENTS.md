@@ -113,7 +113,7 @@ Never "fix" a failure by turning off a safety feature, such as the cover time ca
 
 ## If you had to work around something
 
-If the docs were wrong, a check gave bad advice, or you got a setup working that isn't covered here (a different Pi, OS or TV), offer to open a pull request against `fivestarspicy/skipper-oss` that fixes the docs or the check. That way the next person doesn't hit the same problem. Keep it small, and say what hardware you tested on.
+If the docs were wrong, a check gave bad advice, or you got a setup working that isn't covered here (a different Pi, OS or TV), offer to open a pull request against `fivestarspicy/skipper-oss` that fixes the docs or the check. That way the next person doesn't hit the same problem. Keep it small, and say what hardware you tested on. Show the person the terms in [CONTRIBUTING.md](CONTRIBUTING.md) first, and tick the box in the pull request only if they agree.
 
 ## Reference
 
