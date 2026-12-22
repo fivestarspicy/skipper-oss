@@ -100,9 +100,15 @@ Skipper started life as "adswap", and the code still uses that name internally: 
 
 ## License
 
-[PolyForm Noncommercial 1.0.0](LICENSE). Free to use, change and share for any noncommercial purpose: personal use, hobby projects, friends and family, schools, charities. Commercial use (selling it, building it into a paid product or service) needs a separate license from the author: open an issue to ask.
+Copyright (c) 2026 [fivestarspicy](https://github.com/fivestarspicy). Skipper is open source under the [GNU Affero General Public License, version 3](LICENSE) (AGPL-3.0-only).
 
-`mobilenet_v3_small.onnx` is torchvision's ImageNet MobileNetV3-Small, under torchvision's BSD-3-Clause license.
+You can use it, change it and share it, for anything, including at work. If you pass on a copy, or let other people use your changed version over a network, you have to give them the source code under the same license. If that doesn't work for what you're building, open an issue to ask about a separate license.
+
+Versions up to v0.2.0 came out under PolyForm Noncommercial 1.0.0.
+
+The feature extractor, the default photo and the fonts are other people's work, under their own terms: see [THIRD_PARTY.md](THIRD_PARTY.md).
+
+Want to help? See [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## Website
 
