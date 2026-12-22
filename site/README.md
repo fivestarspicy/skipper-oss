@@ -37,6 +37,12 @@ npx wrangler pages deploy site --project-name skipper
 
 The page's link-preview tags (`og:image`, `og:url`, canonical) point at https://skipper.ad. Change them in `index.html` if the domain changes.
 
+## Kit waitlist
+
+The "I don't have a Pi" tab records each signup as a response to the "Skipper kit waitlist" survey in the Skipper PostHog project (Surveys → Skipper kit waitlist). `demo.js` posts straight to PostHog's capture API, so it doesn't need `analytics.js` and works with Do Not Track on. An ad blocker that blocks PostHog blocks the signup too, and the form says so.
+
+Each signup gets a throwaway visitor id and no person profile, so it isn't linked to a visit. The same email signing up twice counts once. It only sends from skipper.ad; previews and forks don't. The survey and question ids in `demo.js` must match the survey.
+
 ## Analytics
 
 `analytics.js` loads PostHog on skipper.ad only (localhost, previews and forks send nothing). It's light on visitors: no cookies (localStorage), no person profiles, Do Not Track respected, IPs dropped by the project, inputs masked in replays. It turns on pageviews, web analytics, autocapture, heatmaps, dead clicks, web vitals, errors and session replay, plus these events. It watches the page from outside, so `demo.js` doesn't call it.
@@ -50,7 +56,7 @@ The page's link-preview tags (`og:image`, `og:url`, canonical) point at https://
 | `prompt_copied` | the coding-agent prompt is copied | `method` (button, select) |
 | `copy_failed` | a Copy button couldn't reach the clipboard | `target` |
 | `sd_image_download_clicked` | the SD card image download link | `placement` |
-| `github_clicked` | any other link to the repo | `placement`, `target` (repo, releases, docs, pulls, license) |
+| `github_clicked` | any other link to the repo | `placement`, `target` (repo, issues, releases, docs, pulls, license) |
 | `anchor_clicked` | an in-page link (nav, hero buttons) | `placement`, `to` |
 | `section_viewed` | a section with an id scrolls into view, once per visit | `section` |
 

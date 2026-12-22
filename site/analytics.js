@@ -47,7 +47,7 @@
       if (/\/releases\/.*\.img/.test(href)) {
         track('sd_image_download_clicked', { placement: placement(a) });
       } else if (/github\.com\/fivestarspicy\/skipper-oss/.test(href)) {
-        var target = /\/pulls/.test(href) ? 'pulls' : /LICENSE/.test(href) ? 'license' : /\/releases/.test(href) ? 'releases'
+        var target = /\/pulls/.test(href) ? 'pulls' : /\/issues/.test(href) ? 'issues' : /LICENSE/.test(href) ? 'license' : /\/releases/.test(href) ? 'releases'
           : /\/blob\//.test(href) ? 'docs' : 'repo';
         track('github_clicked', { placement: placement(a), target: target });
       } else if (href.charAt(0) === '#') {

@@ -3,9 +3,9 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Skipper: skip the ads, not the game</title>
-<meta name="description" content="A Raspberry Pi side project that spots commercial breaks in live sports and covers them with a calm picture, sound off, until the game comes back.">
-<meta property="og:title" content="Skipper: skip the ads, not the game">
+<title>Skipper: hide commercials during live sports on YouTube TV</title>
+<meta name="description" content="Skipper is a free Raspberry Pi 5 project that covers and mutes the commercials during live sports on YouTube TV, until the game comes back.">
+<meta property="og:title" content="Skipper: hide commercials during live sports on YouTube TV">
 <meta property="og:description" content="A Raspberry Pi that covers the commercial breaks in live sports. Watch football without the mental junk food.">
 <meta property="og:image" content="https://skipper.ad/img/og.png">
 <meta property="og:type" content="website">
@@ -25,28 +25,29 @@
   <a class="logo" href="/">Skipper<b>.</b></a>
   <div class="links">
     <a href="#how">How it works</a>
+    <a href="#install">Install</a>
     <a href="#pricing">Pricing</a>
-    <a href="#limits">Limits</a>
+    <a href="#limits">FYI</a>
     <a href="https://github.com/fivestarspicy/skipper-oss">GitHub ↗</a>
   </div>
 </nav>
 
 <header class="hero">
-  <div class="eyebrow">A side project for your Raspberry Pi</div>
+  <div class="eyebrow">Officially, a Raspberry Pi project</div>
   <h1>Skip the ads,<br>not the game.</h1>
-  <p>Skipper spots commercial breaks in live sports and covers them with a calm picture, sound off, until the game comes back. Watch football without the mental junk food.</p>
+  <p>Skipper spots commercial breaks in live sports on YouTube TV and covers them with a calm picture (and no sound) until the game comes back on. Watch football without the mental junk food.</p>
   <div class="btns">
-    <a class="btn primary" href="https://github.com/fivestarspicy/skipper-oss">Get it on GitHub</a>
+    <a class="btn primary" href="#install">Set it up</a>
     <a class="btn" href="#demo">Watch the demo (no ads)</a>
   </div>
 </header>
 
 <!-- the demo: a scripted loop, see demo.js -->
 <section id="demo" class="demo" aria-label="Demo: an ad break on the broadcast, covered on your TV">
-  <div class="tv">
+  <div class="tv" data-nosnippet>
     <div class="screen" data-split="55">
       <div class="layer broadcast" aria-hidden="true">
-        <div class="game"><img class="field" src="/img/field.svg" alt="">
+        <div class="game"><img class="field" src="/img/field-play.svg" alt="">
           <div class="bug"><span class="a">DUL 17</span><span class="b">NRT 14</span><span class="q">3RD <span class="clock">4:12</span></span><span class="d">3 &amp; 7</span></div>
           <div class="welcome">WELCOME BACK</div>
         </div>
@@ -55,32 +56,43 @@
       <div class="layer yours" aria-hidden="true">
         <div class="cover">
           <img src="/img/cover.jpg" alt="">
+          <div class="shade"></div>
           <div class="cover-card">
-            <b>Commercial break.</b>
-            <span>Nothing in it needs you. This lifts when the game is back.</span>
-            <em class="mono">ads skipped tonight: <span class="count">22</span></em>
+            <div class="cc-top mono"><i></i>Ad break<span class="brk-clock">0:00</span></div>
+            <b>Nothing in it needs you.</b>
+            <span>Sound's off. This lifts when the game is back.</span>
+            <div class="cc-foot mono"><span>ads skipped tonight</span><span class="count">22</span></div>
           </div>
         </div>
       </div>
       <div class="lbl left">ON THE BROADCAST</div>
-      <div class="lbl right">ON YOUR TV</div>
       <div class="chip"><i></i><span class="chip-text">Skipper · watching</span></div>
       <div class="handle" role="slider" tabindex="0" aria-label="Compare the broadcast with your TV" aria-valuemin="0" aria-valuemax="100" aria-valuenow="55"><span></span></div>
     </div>
   </div>
-  <p class="cap mono">A live loop, not a video. When a break hits, a line appears: drag it to compare. The ads rotate: a sportsbook, a prediction market that is definitely not a sportsbook, and daily fantasy. The brands are made up. The tactics aren't.</p>
-  <ol class="board">
-    <li data-step="game"><div class="thumb"><img src="/img/field.svg" alt=""></div><b class="mono">GAME</b><span>3rd and 7. Football is happening. Nobody is selling anything.</span></li>
-    <li data-step="ad"><div class="thumb ad-thumb"><span>NO-SWEAT BET*</span></div><b class="mono">AD</b><span>An ad cuts in with the next one, and the next one. Skipper squints at it for a few seconds.</span></li>
-    <li data-step="covered"><div class="thumb"><img src="/img/cover.jpg" alt=""></div><b class="mono">COVERED</b><span>Cover slides up, sound off. The counter ticks up by one.</span></li>
-    <li data-step="back"><div class="thumb"><img src="/img/field.svg" alt=""></div><b class="mono">GAME</b><span>"Welcome back." The cover lifts and the sound comes back.</span></li>
+  <ol class="timeline" aria-label="What the TV above is showing">
+    <li data-step="game"><i class="bar"><i></i></i><b>Game on</b><span>Football. Nobody is selling anything.</span></li>
+    <li data-step="ad"><i class="bar"><i></i></i><b>Ad starts</b><span>Skipper spots it within a few seconds.</span></li>
+    <li data-step="covered"><i class="bar"><i></i></i><b>Covered</b><span>A calm picture goes up. The sound goes off.</span></li>
+    <li data-step="back"><i class="bar"><i></i></i><b>Game's back</b><span>The cover fades away and the sound comes back.</span></li>
   </ol>
+  <p class="cap mono">When a commercial starts, Skipper covers the ad. Drag the line on the picture above to compare what you'd see with and without Skipper.</p>
 </section>
 
 <section id="how">
   <div class="eyebrow">How it works</div>
-  <h2>It watches one frame a second.<br>Which is more than the ads deserve.</h2>
+  <h2>Skipper watches one frame a second.<br>That's all it needs to spot an ad.</h2>
   <p class="lead">Everything runs on the Pi. Nothing is sent anywhere, mostly because there's nowhere to send it.</p>
+  <ol class="strip" aria-hidden="true">
+    <li><div><img src="/img/field.svg" alt=""></div><b class="mono">game</b></li>
+    <li><div><img src="/img/field.svg" alt=""></div><b class="mono">game</b></li>
+    <li><div><img src="/img/field.svg" alt=""></div><b class="mono">game</b></li>
+    <li class="f-c"><div><span class="st">BET*</span><img src="/img/cover.jpg" alt=""></div><b class="mono">ad, covered</b></li>
+    <li class="f-c"><div><span class="st">BET*</span><img src="/img/cover.jpg" alt=""></div><b class="mono">ad, covered</b></li>
+    <li class="f-c"><div><span class="st">BET*</span><img src="/img/cover.jpg" alt=""></div><b class="mono">ad, covered</b></li>
+    <li><div><img src="/img/field.svg" alt=""></div><b class="mono">game</b></li>
+    <li><div><img src="/img/field.svg" alt=""></div><b class="mono">game</b></li>
+  </ol>
   <div class="three">
     <div><div class="mono num-s">01</div><h3>Looks</h3><p>A small image model looks at the picture once a second.</p></div>
     <div><div class="mono num-s">02</div><h3>Decides</h3><p>Game, studio, or ad. It waits a few seconds before believing itself.</p></div>
@@ -89,10 +101,10 @@
 </section>
 
 <section>
-  <div class="eyebrow">Measured on 49 recorded broadcasts</div>
+  <div class="eyebrow">Tested on hundreds of live broadcasts</div>
   <h2>Pretty good, for a hobby.</h2>
   <div class="stats">
-    <div><div class="num">97–98%</div><p>of ad seconds hidden, on games it never trained on.</p></div>
+    <div><div class="num">97–98%</div><p>of ad seconds hidden, measured on 49 recorded games it never trained on.</p></div>
     <div><div class="num">1–2%</div><p>of game seconds hidden by mistake. Mostly the first few seconds after a break, which is mostly someone saying "welcome back."</p></div>
   </div>
 </section>
@@ -100,50 +112,86 @@
 <section id="install">
   <div class="eyebrow">Install</div>
   <h2>Plug it in, sign in once.</h2>
-  <div class="flash">
-    <div class="eyebrow">Easiest · no terminal, no keyboard</div>
-    <h3>Flash a card. Plug it in. Finish on your phone.</h3>
+  <div class="need">
+    <h3 class="mono">What you need</h3>
+    <ul>
+      <li><b>Raspberry Pi 5</b><span>4&nbsp;GB of memory or more, with its power supply. A 4&nbsp;GB Pi 4 might work.</span></li>
+      <li><b>microSD card</b><span>16&nbsp;GB or bigger. Just one: the Skipper image is Raspberry Pi OS with Skipper already on it.</span></li>
+      <li><b>A TV with HDMI</b><span>And a micro-HDMI to HDMI cable, which is the plug a Pi 5 uses.</span></li>
+      <li><b>YouTube TV</b><span>A subscription. Skipper plays it, it doesn't replace it.</span></li>
+      <li><b>A phone</b><span>Only for setup: Wi-Fi and the YouTube TV sign-in.</span></li>
+    </ul>
+  </div>
+  <p class="lead">Skipper runs on a Raspberry Pi. Where are you starting from?</p>
+  <div class="tabs" role="tablist" aria-label="Ways to install">
+    <button type="button" role="tab" id="t-card" aria-controls="p-card" aria-selected="true"><b>Start fresh</b><span>A new Pi, or one you can wipe. Easiest.</span></button>
+    <button type="button" role="tab" id="t-pi" aria-controls="p-pi" aria-selected="false" tabindex="-1"><b>Keep what's on my Pi</b><span>Add Skipper with one command.</span></button>
+    <button type="button" role="tab" id="t-kit" aria-controls="p-kit" aria-selected="false" tabindex="-1"><b>I don't have a Pi</b><span>Buy one, or join the kit waitlist.</span></button>
+  </div>
+
+  <div class="panel" role="tabpanel" id="p-card" aria-labelledby="t-card">
+    <h3>Put Skipper on an SD card, and the card in your Pi.</h3>
     <ol class="steps">
-      <li><b class="mono">01 · FLASH</b><span>Put the Skipper image on a 16&nbsp;GB+ microSD card with <a href="https://www.raspberrypi.com/software/">Raspberry Pi Imager</a> (Choose OS → Use custom). Skip its customisation step.</span></li>
+      <li><b class="mono">01 · FLASH</b><span>Put the Skipper image on a 16&nbsp;GB+ microSD card with <a href="https://www.raspberrypi.com/software/">Raspberry Pi Imager</a> (Choose OS → Use custom). This erases the card, so use a spare if you want to keep your old one. Skip its customisation step.</span></li>
       <li><b class="mono">02 · PLUG IN</b><span>The card into the Pi, the Pi into the TV, then power. The first start takes a minute or two.</span></li>
       <li><b class="mono">03 · YOUR TURN</b><span>Scan the code on the TV to put it on your Wi-Fi. Then your phone becomes the TV's keyboard: sign in to YouTube TV.</span></li>
       <li><b class="mono">04 · DONE</b><span>It starts with the Pi, covers the breaks, and updates itself overnight.</span></li>
     </ol>
     <div class="btns"><a class="btn primary" href="https://github.com/fivestarspicy/skipper-oss/releases/latest/download/skipper-rpi.img.xz">Download the SD card image</a><a class="btn" href="https://github.com/fivestarspicy/skipper-oss/blob/main/docs/sd-image.md">How it works</a></div>
-    <p class="aside">For a Raspberry Pi 5. About 1.6&nbsp;GB, with a <a href="https://github.com/fivestarspicy/skipper-oss/releases/latest">SHA-256 checksum</a> on the release page. Every box makes its own password and keys the first time it starts: nothing secret is shared between boxes.</p>
+    <p class="aside">For a Raspberry Pi 5. About 1.6&nbsp;GB, with a <a href="https://github.com/fivestarspicy/skipper-oss/releases/latest">SHA-256 checksum</a> on the release page. Every box makes its own password and keys the first time it starts.</p>
   </div>
 
-  <h3 class="sub">Already running Raspberry Pi OS? One command.</h3>
-  <p class="aside">Open a terminal on the Pi and paste this. It checks your Pi first, installs everything, and opens YouTube TV on your TV. You sign in once, and that's it.</p>
-  <div class="cmd">
+  <div class="panel" role="tabpanel" id="p-pi" aria-labelledby="t-pi">
+    <h3>Paste one command, or hand it to your coding agent.</h3>
+    <p class="aside">Open a terminal on the Pi and paste this. It checks your Pi first, installs everything, and opens YouTube TV on your TV. You sign in once, and that's it.</p>
+    <div class="cmd">
 <pre id="cmd" class="code mono">curl -fsSL https://raw.githubusercontent.com/fivestarspicy/skipper-oss/main/get.sh | bash</pre>
-    <button type="button" class="copy" data-copy="#cmd" aria-label="Copy the install command">Copy</button>
-  </div>
-  <ol class="steps">
-    <li><b class="mono">01 · CHECKS</b><span>Your Pi, its OS, the screen and the network, before it changes anything. If something's off, it tells you exactly how to fix it.</span></li>
-    <li><b class="mono">02 · INSTALLS</b><span>About ten minutes the first time, mostly building the model. Running it again is safe.</span></li>
-    <li><b class="mono">03 · YOUR TURN</b><span>YouTube TV opens on the TV. Sign in once with the Pi's keyboard and mouse.</span></li>
-    <li><b class="mono">04 · DONE</b><span>It starts with the Pi, covers the breaks, and updates itself overnight. If an update doesn't start, it rolls back.</span></li>
-  </ol>
-  <p class="aside">Needs a Raspberry Pi 5 (a 4 GB Pi 4 might work) running Raspberry Pi OS (64-bit) with the desktop, plugged into the TV. Type <span class="mono">skipper</span> any time to check it's healthy.</p>
+      <button type="button" class="copy" data-copy="#cmd" aria-label="Copy the install command">Copy</button>
+    </div>
+    <ol class="steps">
+      <li><b class="mono">01 · CHECKS</b><span>Your Pi, its OS, the screen and the network, before it changes anything. If something's off, it tells you exactly how to fix it.</span></li>
+      <li><b class="mono">02 · INSTALLS</b><span>About ten minutes the first time, mostly building the model. Running it again is safe.</span></li>
+      <li><b class="mono">03 · YOUR TURN</b><span>YouTube TV opens on the TV. Sign in once with the Pi's keyboard and mouse.</span></li>
+      <li><b class="mono">04 · DONE</b><span>It starts with the Pi, covers the breaks, and updates itself overnight. If an update doesn't start, it rolls back.</span></li>
+    </ol>
+    <p class="aside">Needs a Raspberry Pi 5 (a 4 GB Pi 4 might work) running Raspberry Pi OS (64-bit) with the desktop, plugged into the TV. Type <span class="mono">skipper</span> any time to check it's healthy.</p>
 
-  <h3 class="sub">Or let your coding agent do it</h3>
-  <p class="aside">Have Claude Code or another coding agent? Start it on the Pi (on the Pi itself or over SSH) and paste this. It checks the Pi, installs Skipper, fixes what it can, and tells you when it's your turn to sign in. It never asks for your password.</p>
-  <div class="prompt">
-    <div class="prompt-head"><span class="mono">PROMPT FOR YOUR CODING AGENT</span><button type="button" class="copy" data-copy="#prompt">Copy prompt</button></div>
+    <h4 class="sub">Or let your coding agent do it</h4>
+    <p class="aside">Have Claude Code or another coding agent? Start it on the Pi (on the Pi itself or over SSH) and paste this. It checks the Pi, installs Skipper, fixes what it can, and tells you when it's your turn to sign in. It never asks for your password.</p>
+    <div class="prompt">
+      <div class="prompt-head"><span class="mono">PROMPT FOR YOUR CODING AGENT</span><button type="button" class="copy" data-copy="#prompt">Copy prompt</button></div>
 <pre id="prompt" class="mono">Set up Skipper on this Raspberry Pi so the only thing I have to do is sign in to YouTube TV on the TV. The playbook is https://github.com/fivestarspicy/skipper-oss/blob/main/AGENTS.md. Follow it.
 1. Check the Pi without changing anything: curl -fsSL https://raw.githubusercontent.com/fivestarspicy/skipper-oss/main/get.sh | bash -s -- --check. Tell me the Pi model, RAM and OS in one line, and fix anything that FAILs. Ask me before you use sudo for anything other than the installer.
 2. Install: cd ~/skipper-src && ./install.sh --box. It takes 5 to 15 minutes the first time, so run it in the background if your tool calls time out. While it runs, read ~/skipper-src/AGENTS.md and ask me if I want my own picture over the ads.
 3. Run skipper doctor --json and fix every FAIL, until the only thing left is my YouTube TV sign-in. Then tell me to sign in on the TV, and wait for it with skipper signin --json. Never ask for my password or type it for me.
 4. Once I'm signed in, run skipper selftest and skipper doctor. Then tell me in a few short lines what works, what to do now, and anything you couldn't fix.
 Only change files in the folders AGENTS.md lists. If you had to work around something, offer to open a pull request against fivestarspicy/skipper-oss so the next person doesn't run into it.</pre>
+    </div>
   </div>
+
+  <div class="panel" role="tabpanel" id="p-kit" aria-labelledby="t-kit">
+    <h3>You'll need one. Two ways to get it.</h3>
+    <p class="aside"><b>Buy a Pi now.</b> Get a <a href="https://www.raspberrypi.com/products/raspberry-pi-5/">Raspberry Pi 5</a> with 4&nbsp;GB or more, then come back and pick "Start fresh".</p>
+    <p class="aside"><b>Or wait for a kit.</b> We're working on bundling a Raspberry Pi 5, a case, a power supply and a card with Skipper already on it, so you can just plug it into the TV and sign in. If you want one, leave your email and we'll reach out when it's available. We won't email you about anything else.</p>
+    <form class="waitlist">
+      <label for="wl-name" class="sr">Name (optional)</label>
+      <input id="wl-name" name="name" type="text" maxlength="100" autocomplete="name" placeholder="Name (optional)">
+      <label for="wl-email" class="sr">Email</label>
+      <input id="wl-email" name="email" type="email" required maxlength="254" autocomplete="email" placeholder="you@example.com">
+      <button type="submit" class="btn primary">Join the waitlist</button>
+      <p class="wl-msg mono" role="status" aria-live="polite"></p>
+    </form>
+    <noscript><p class="aside">The sign-up form needs JavaScript.</p></noscript>
+    <p class="aside">No payment or commitment. We only save your email to reach out about the kit.</p>
+  </div>
+  <p class="repo">All the code is on GitHub. Read it before you run it, or change it after. <a href="https://github.com/fivestarspicy/skipper-oss">View the code ↗</a></p>
+  <p class="repo"><b>Need help?</b> Ask on GitHub and we'll take a look. <a href="https://github.com/fivestarspicy/skipper-oss/issues">Open an issue ↗</a></p>
 </section>
 
 <section id="pricing">
   <div class="eyebrow">Pricing</div>
   <h2>Free, or also free.</h2>
-  <p class="lead">We looked at a lot of pricing pages before landing on this.</p>
+  <p class="lead">We looked at a lot of pricing pages before this huge decision.</p>
   <div class="price">
     <div class="pc">
       <div class="t">Free</div><div class="amt">$0</div><div class="per">forever, per household</div>
@@ -157,10 +205,10 @@ Only change files in the folders AGENTS.md lists. If you had to work around some
 </section>
 
 <section id="next">
-  <div class="eyebrow">Work in progress</div>
-  <h2>Or: the break, but useful.</h2>
-  <p class="lead">The cover can be your fantasy matchup, live stats, or whatever you'd actually look at. Put it over the break instead of the lake, or keep a quiet version in the corner during the game. Remix it however you like; if you have Claude Code, just describe what you want. It's half-built: ad-hiding comes first, then this.</p>
-  <div class="wip">
+  <div class="eyebrow">Coming soon</div>
+  <h2>What we're building next.</h2>
+  <p class="lead">Eventually, we'd love to make ad breaks useful, or at least more fun. Check your fantasy score and lineup, take a quick quiz, or watch a short video about something you're learning.</p>
+  <div class="wip" data-nosnippet>
     <figure>
       <div class="tv small"><div class="fantasy">
         <div class="mono f-week">WEEK 14 · YOUR MATCHUP</div>
@@ -188,28 +236,27 @@ Only change files in the folders AGENTS.md lists. If you had to work around some
 </section>
 
 <section id="limits">
-  <div class="eyebrow">Honest limits</div>
+  <div class="eyebrow">FYI</div>
   <h2>Things you should know first.</h2>
-  <p class="lead">It's a working prototype. Here's what that means.</p>
+  <p class="lead">It's a working prototype.</p>
   <ul class="lim">
-    <li>It works on live games most of the time. Most of the time is the honest number.</li>
+    <li>It works on live games most of the time.</li>
+    <li>We're still training the ad detection model, so it will get even better.</li>
     <li>A cover that runs past nine minutes comes down on its own. Skipper assumes it got something wrong, which is usually right.</li>
     <li>Basketball is its weakest sport. NBA TV fills breaks with highlights of other games, which, fair.</li>
-    <li>Player mode means the Pi plays YouTube TV itself. The capture-card route isn't ready.</li>
-    <li>Needs YouTube TV, a Raspberry Pi 5, and an afternoon. A Pi 4 with 4 GB probably works. A Pi 3 doesn't; we asked it nicely.</li>
-    <li>Automating a streaming site may break its terms of service. Check yours.</li>
+    <li>The Pi plays YouTube TV itself, so YouTube TV is the only service it works with for now.</li>
+    <li>Needs YouTube TV, a Raspberry Pi 5, and an afternoon. A Pi 4 with 4 GB probably works. A Pi 3? ¯\_(ツ)_/¯ Nobody's tried yet. Be our guest.</li>
   </ul>
-  <div class="note"><span class="mono">IN PROGRESS</span>We're still training the model. Every break it misses becomes homework. Basketball is first in line. You'll see the updates in the repo.</div>
 </section>
 
 <section class="about">
-  <p class="big">Skipper is a side project. There is no company, no roadmap deck, and no Series A. There's a Raspberry Pi, a README, and some kids who were learning the odds before the fractions.</p>
-  <p>It gets better when you send what you fixed. Pull requests are welcome: a new overlay, a better model, support for a Pi we haven't tried. <a href="https://github.com/fivestarspicy/skipper-oss/pulls">Open one on GitHub ↗</a></p>
+  <p class="big">Skipper is a side project. There is no company, no roadmap deck, and no Series A. There's a Raspberry Pi, a README, and a growing feeling that kids shouldn't know what a parlay is before they find out about Santa.</p>
+  <p>Pull requests are welcome: new overlays, better models, support for other hardware. <a href="https://github.com/fivestarspicy/skipper-oss/pulls">Open one on GitHub ↗</a></p>
 </section>
 
 <footer>
   <div><b>Skipper.</b> Skip the ads, not the game.</div>
-  <div><a href="https://github.com/fivestarspicy/skipper-oss/blob/main/LICENSE">PolyForm Noncommercial</a> · <a href="https://github.com/fivestarspicy/skipper-oss">GitHub ↗</a></div>
+  <div><a href="https://github.com/fivestarspicy/skipper-oss/blob/main/LICENSE">PolyForm Noncommercial</a> · <a href="https://github.com/fivestarspicy/skipper-oss/issues">Help and support ↗</a> · <a href="https://github.com/fivestarspicy/skipper-oss">GitHub ↗</a></div>
   <div class="fine-print">This page counts visits anonymously with PostHog: no cookies, and Do Not Track is respected. The Pi itself sends nothing.</div>
 </footer>
 
