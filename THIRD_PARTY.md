@@ -6,6 +6,7 @@ Skipper's own code and its trained detector (`model.npz`, `model_ctx.npz`) are u
 | --- | --- | --- |
 | MobileNetV3-Small ImageNet weights, from torchvision | `pi/model/mobilenet_v3_small.onnx`, converted with `tools/export_onnx.py` | BSD-3-Clause, below |
 | Moraine Lake photo, by Stephan ([source](https://commons.wikimedia.org/wiki/File:Moraine_Lake_17092005.jpg)) | `pi/assets/default-cover.jpg`, `site/img/cover.jpg`, `site/img/og.png` | Public domain |
+| TweetNaCl.js 1.0.3 ([source](https://github.com/dchest/tweetnacl-js)) | `image/rootfs/usr/local/lib/skipper-setup/web/nacl.js`, on the SD card image's setup page | Public domain (Unlicense) |
 | Inter font | `site/fonts/`, and the SD card image's setup screens | SIL Open Font License 1.1, in `site/fonts/LICENSE-Inter.txt` |
 | JetBrains Mono font | `site/fonts/`, and the SD card image's setup screens | SIL Open Font License 1.1, in `site/fonts/LICENSE-JetBrainsMono.txt` |
 

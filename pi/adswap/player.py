@@ -249,6 +249,9 @@ def start_chromium(url=URL, profile="~/.config/adswap-chromium", port=PORT):
     """chromium full screen on the tv, with the devtools port (localhost only). the profile keeps the
     youtube tv login: sign in once by hand in this profile."""
     args = ["chromium", "--ozone-platform=wayland", "--password-store=basic", "--start-fullscreen", "--hide-crash-restore-bubble",
+            # google's sign-in page looks for cameras, and chromium asks the desktop, which puts "Allow app to Use the
+            # Camera?" on the tv: no phone tap can reach that window. without this it looks for them itself, silently.
+            "--disable-features=WebRtcPipeWireCamera",
             "--autoplay-policy=no-user-gesture-required", f"--remote-debugging-port={port}",
             f"--user-data-dir={os.path.expanduser(profile)}", url]
     return subprocess.Popen(args, env=session_env(), stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)

@@ -28,12 +28,14 @@ class FakeRandr:
 
 
 class FakeBrowser:
-    def __init__(self):
-        self.calls = []
+    def __init__(self, state="fullscreen"):
+        self.calls, self.state = [], state
 
     def call(self, method, **params):
         self.calls.append((method, params))
-        return {"windowId": 7} if method == "Browser.getWindowForTarget" else {}
+        if method == "Browser.setWindowBounds":
+            self.state = params["bounds"].get("windowState", self.state)
+        return {"windowId": 7, "bounds": {"windowState": self.state}} if method == "Browser.getWindowForTarget" else {}
 
 
 class FakeCover:
@@ -72,7 +74,22 @@ class GuardTest(unittest.TestCase):
         g, run, b, c = self.guard([out()])
         self.assertEqual(g.check(), "ok")
         self.assertEqual(len(run.calls), 1)
-        self.assertEqual((b.calls, c.relayouts), ([], 0))
+        self.assertEqual(([m for m, _ in b.calls], c.relayouts), (["Browser.getWindowForTarget"], 0))
+
+    def test_window_that_lost_full_screen_is_put_back(self):
+        g, run, b, c = self.guard([out()])
+        b.state = "maximized"
+        with self.assertLogs("adswap.display", "WARNING"):
+            self.assertEqual(g.check(), "refit")
+        self.assertEqual([p["bounds"] for m, p in b.calls if m == "Browser.setWindowBounds"],
+                         [{"windowState": "normal"}, {"windowState": "fullscreen"}])
+        b.state, b.calls[:] = "normal", []
+        self.assertEqual(g.check(), "ok")         # too soon to look again
+        self.assertEqual(b.calls, [])
+        self.now = display.FULLSCREEN_EVERY_S
+        with self.assertLogs("adswap.display", "WARNING"):
+            self.assertEqual(g.check(), "refit")
+        self.assertEqual(b.state, "fullscreen")
 
     def test_4k_is_put_back_and_browser_and_cover_refit(self):
         g, run, b, c = self.guard([out(w=3840, h=2160)])
