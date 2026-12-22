@@ -138,18 +138,27 @@ h2{font:800 clamp(30px,5vw,42px)/1.1 var(--display);letter-spacing:-.025em;margi
 @media (prefers-reduced-motion:reduce){.timeline li.active .bar i{animation:none;width:100%}}
 
 /* ---------- sections ---------- */
-.strip{position:relative;overflow:hidden;margin:6px 0 34px;padding:4px 0;-webkit-mask:linear-gradient(90deg,transparent,#000 12%,#000 88%,transparent);mask:linear-gradient(90deg,transparent,#000 12%,#000 88%,transparent)}
-.strip ol{list-style:none;display:flex;gap:8px;width:max-content;animation:strip 12s linear infinite}
-.strip li{width:96px;flex:none}
-.strip li div{aspect-ratio:16/9;border-radius:5px;overflow:hidden;background:#222;display:flex;align-items:center;justify-content:center}
-.strip img{width:100%;height:100%;object-fit:cover;display:block}
-.strip .f-a div{background:radial-gradient(circle at 30% 20%,#7b2ff7,#2a0a5e 70%)}
-.strip .st{background:#FFD400;color:#111;font:900 11px var(--display);padding:2px 6px;transform:rotate(-3deg);box-shadow:2px 2px 0 #ff2e88}
-.strip b{display:block;font-size:11px;font-weight:600;color:var(--mute);margin-top:5px}
-.strip b em{font-style:normal;color:var(--line);color:#a9a69c}
-.strip .f-a b{color:var(--acc)}.strip .f-c b{color:var(--ink)}
-@keyframes strip{to{transform:translateX(-1248px)}}
-@media (prefers-reduced-motion:reduce){.strip ol{animation:none}}
+/* eight frames, one a second. An ad frame arrives and the lake drops over it. */
+.strip{list-style:none;display:grid;grid-template-columns:repeat(8,1fr);gap:10px;margin:6px 0 34px;padding:0}
+.strip li{animation:frame 12s linear infinite both}
+.strip div{position:relative;aspect-ratio:16/9;border-radius:6px;overflow:hidden;background:#222}
+.strip img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;display:block}
+.strip .f-c div{background:radial-gradient(circle at 30% 20%,#7b2ff7,#2a0a5e 70%);display:flex;align-items:center;justify-content:center}
+.strip .f-c img{animation:drop 12s cubic-bezier(.3,0,.2,1) infinite both}
+.strip .st{background:#FFD400;color:#111;font:900 15px var(--display);padding:2px 7px;transform:rotate(-3deg);box-shadow:2px 2px 0 #ff2e88}
+.strip b{display:block;font-size:11px;font-weight:600;color:var(--mute);margin-top:6px}
+.strip .f-c b{color:var(--ink)}
+.strip li:nth-child(2),.strip li:nth-child(2) img{animation-delay:1s}
+.strip li:nth-child(3),.strip li:nth-child(3) img{animation-delay:2s}
+.strip li:nth-child(4),.strip li:nth-child(4) img{animation-delay:3s}
+.strip li:nth-child(5),.strip li:nth-child(5) img{animation-delay:4s}
+.strip li:nth-child(6),.strip li:nth-child(6) img{animation-delay:5s}
+.strip li:nth-child(7),.strip li:nth-child(7) img{animation-delay:6s}
+.strip li:nth-child(8),.strip li:nth-child(8) img{animation-delay:7s}
+@keyframes frame{0%{opacity:.12}2%,72%{opacity:1}76%,100%{opacity:.12}}
+@keyframes drop{0%,2%{transform:translateY(-101%);animation-timing-function:cubic-bezier(.3,0,.2,1)}9%,76%{transform:none}77%,100%{transform:translateY(-101%)}}
+@media (max-width:640px){.strip{grid-template-columns:repeat(4,1fr)}}
+@media (prefers-reduced-motion:reduce){.strip li,.strip img,.strip .f-c img{animation:none}}
 .three{display:grid;grid-template-columns:repeat(3,1fr);gap:30px}
 .num-s{color:var(--acc);font-size:14px}
 .three h3{font:700 18px Inter;margin:8px 0 6px}.three p{color:var(--body);font-size:15.5px}
@@ -236,8 +245,7 @@ html:not(.js) .waitlist{display:none}
 .lim{list-style:none}
 .lim li{padding:13px 0 13px 28px;border-top:1px solid var(--line);font-size:16px;position:relative}
 .lim li::before{content:"—";position:absolute;left:0;color:var(--mute)}
-.note{margin-top:28px;padding:18px 20px;background:var(--card);border:1px solid var(--line);border-radius:10px;font-size:15.5px}
-.note span{display:block;color:var(--acc);font-size:12px;letter-spacing:.06em;margin-bottom:2px}
+.repo{margin-top:22px;font-size:15.5px;color:var(--body)}.repo a{color:var(--ink);font-weight:600}
 
 .about{padding:64px 0}
 .about .big{font:700 clamp(21px,3vw,25px)/1.35 var(--display);letter-spacing:-.015em;max-width:720px}

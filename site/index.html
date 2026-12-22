@@ -33,7 +33,7 @@
 </nav>
 
 <header class="hero">
-  <div class="eyebrow">Your Raspberry Pi, now with standards</div>
+  <div class="eyebrow">Officially, a Raspberry Pi project</div>
   <h1>Skip the ads,<br>not the game.</h1>
   <p>Skipper spots commercial breaks in live sports and covers them with a calm picture (and no sound) until the game comes back on. Watch football without the mental junk food.</p>
   <div class="btns">
@@ -83,9 +83,16 @@
   <div class="eyebrow">How it works</div>
   <h2>Skipper watches one frame a second.<br>That's all it needs to spot an ad.</h2>
   <p class="lead">Everything runs on the Pi. Nothing is sent anywhere, mostly because there's nowhere to send it.</p>
-  <div class="strip" aria-hidden="true">
-    <ol><li class="f-g"><div><img src="/img/field.svg" alt=""></div><b class="mono">game <em>0.02</em></b></li><li class="f-g"><div><img src="/img/field.svg" alt=""></div><b class="mono">game <em>0.03</em></b></li><li class="f-g"><div><img src="/img/field.svg" alt=""></div><b class="mono">game <em>0.01</em></b></li><li class="f-g"><div><img src="/img/field.svg" alt=""></div><b class="mono">game <em>0.04</em></b></li><li class="f-a"><div><span class="st">BET*</span></div><b class="mono">ad? <em>0.71</em></b></li><li class="f-a"><div><span class="st">BET*</span></div><b class="mono">ad <em>0.96</em></b></li><li class="f-c"><div><img src="/img/cover.jpg" alt=""></div><b class="mono">covered</b></li><li class="f-c"><div><img src="/img/cover.jpg" alt=""></div><b class="mono">covered</b></li><li class="f-c"><div><img src="/img/cover.jpg" alt=""></div><b class="mono">covered</b></li><li class="f-c"><div><img src="/img/cover.jpg" alt=""></div><b class="mono">covered</b></li><li class="f-g"><div><img src="/img/field.svg" alt=""></div><b class="mono">game <em>0.05</em></b></li><li class="f-g"><div><img src="/img/field.svg" alt=""></div><b class="mono">game <em>0.02</em></b></li><li class="f-g"><div><img src="/img/field.svg" alt=""></div><b class="mono">game <em>0.02</em></b></li><li class="f-g"><div><img src="/img/field.svg" alt=""></div><b class="mono">game <em>0.03</em></b></li><li class="f-g"><div><img src="/img/field.svg" alt=""></div><b class="mono">game <em>0.01</em></b></li><li class="f-g"><div><img src="/img/field.svg" alt=""></div><b class="mono">game <em>0.04</em></b></li><li class="f-a"><div><span class="st">BET*</span></div><b class="mono">ad? <em>0.71</em></b></li><li class="f-a"><div><span class="st">BET*</span></div><b class="mono">ad <em>0.96</em></b></li><li class="f-c"><div><img src="/img/cover.jpg" alt=""></div><b class="mono">covered</b></li><li class="f-c"><div><img src="/img/cover.jpg" alt=""></div><b class="mono">covered</b></li><li class="f-c"><div><img src="/img/cover.jpg" alt=""></div><b class="mono">covered</b></li><li class="f-c"><div><img src="/img/cover.jpg" alt=""></div><b class="mono">covered</b></li><li class="f-g"><div><img src="/img/field.svg" alt=""></div><b class="mono">game <em>0.05</em></b></li><li class="f-g"><div><img src="/img/field.svg" alt=""></div><b class="mono">game <em>0.02</em></b></li></ol>
-  </div>
+  <ol class="strip" aria-hidden="true">
+    <li><div><img src="/img/field.svg" alt=""></div><b class="mono">game</b></li>
+    <li><div><img src="/img/field.svg" alt=""></div><b class="mono">game</b></li>
+    <li><div><img src="/img/field.svg" alt=""></div><b class="mono">game</b></li>
+    <li class="f-c"><div><span class="st">BET*</span><img src="/img/cover.jpg" alt=""></div><b class="mono">ad, covered</b></li>
+    <li class="f-c"><div><span class="st">BET*</span><img src="/img/cover.jpg" alt=""></div><b class="mono">ad, covered</b></li>
+    <li class="f-c"><div><span class="st">BET*</span><img src="/img/cover.jpg" alt=""></div><b class="mono">ad, covered</b></li>
+    <li><div><img src="/img/field.svg" alt=""></div><b class="mono">game</b></li>
+    <li><div><img src="/img/field.svg" alt=""></div><b class="mono">game</b></li>
+  </ol>
   <div class="three">
     <div><div class="mono num-s">01</div><h3>Looks</h3><p>A small image model looks at the picture once a second.</p></div>
     <div><div class="mono num-s">02</div><h3>Decides</h3><p>Game, studio, or ad. It waits a few seconds before believing itself.</p></div>
@@ -115,17 +122,17 @@
       <li><b>A phone</b><span>Only for setup: Wi-Fi and the YouTube TV sign-in.</span></li>
     </ul>
   </div>
-  <p class="lead">Three ways to get it. Pick one.</p>
+  <p class="lead">Skipper runs on a Raspberry Pi. Where are you starting from?</p>
   <div class="tabs" role="tablist" aria-label="Ways to install">
-    <button type="button" role="tab" id="t-card" aria-controls="p-card" aria-selected="true"><b>Flash an SD card</b><span>Easiest. No terminal.</span></button>
-    <button type="button" role="tab" id="t-pi" aria-controls="p-pi" aria-selected="false" tabindex="-1"><b>I already have a Pi set up</b><span>One command, or your coding agent.</span></button>
-    <button type="button" role="tab" id="t-kit" aria-controls="p-kit" aria-selected="false" tabindex="-1"><b>Get a kit</b><span>Waitlist. Nothing to buy yet.</span></button>
+    <button type="button" role="tab" id="t-card" aria-controls="p-card" aria-selected="true"><b>Start fresh</b><span>A new Pi, or one you can wipe. Easiest.</span></button>
+    <button type="button" role="tab" id="t-pi" aria-controls="p-pi" aria-selected="false" tabindex="-1"><b>Keep what's on my Pi</b><span>Add Skipper with one command.</span></button>
+    <button type="button" role="tab" id="t-kit" aria-controls="p-kit" aria-selected="false" tabindex="-1"><b>I don't have a Pi</b><span>Buy one, or join the kit waitlist.</span></button>
   </div>
 
   <div class="panel" role="tabpanel" id="p-card" aria-labelledby="t-card">
-    <h3>Flash a card. Plug it in. Finish on your phone.</h3>
+    <h3>Put Skipper on an SD card, and the card in your Pi.</h3>
     <ol class="steps">
-      <li><b class="mono">01 · FLASH</b><span>Put the Skipper image on a 16&nbsp;GB+ microSD card with <a href="https://www.raspberrypi.com/software/">Raspberry Pi Imager</a> (Choose OS → Use custom). This erases the card. Skip its customisation step.</span></li>
+      <li><b class="mono">01 · FLASH</b><span>Put the Skipper image on a 16&nbsp;GB+ microSD card with <a href="https://www.raspberrypi.com/software/">Raspberry Pi Imager</a> (Choose OS → Use custom). This erases the card, so use a spare if you want to keep your old one. Skip its customisation step.</span></li>
       <li><b class="mono">02 · PLUG IN</b><span>The card into the Pi, the Pi into the TV, then power. The first start takes a minute or two.</span></li>
       <li><b class="mono">03 · YOUR TURN</b><span>Scan the code on the TV to put it on your Wi-Fi. Then your phone becomes the TV's keyboard: sign in to YouTube TV.</span></li>
       <li><b class="mono">04 · DONE</b><span>It starts with the Pi, covers the breaks, and updates itself overnight.</span></li>
@@ -163,8 +170,9 @@ Only change files in the folders AGENTS.md lists. If you had to work around some
   </div>
 
   <div class="panel" role="tabpanel" id="p-kit" aria-labelledby="t-kit">
-    <h3>A box that arrives ready.</h3>
-    <p class="aside">We're thinking about a kit: a Raspberry Pi 5, a case, a power supply and a card with Skipper already on it. You plug it into the TV and sign in. It doesn't exist yet. If you'd want one, leave your email and we'll write when it does. That's the only email you'll get.</p>
+    <h3>You'll need one. Two ways to get it.</h3>
+    <p class="aside"><b>Buy a Pi now.</b> Get a <a href="https://www.raspberrypi.com/products/raspberry-pi-5/">Raspberry Pi 5</a> with 4&nbsp;GB or more, then come back and pick "Start fresh".</p>
+    <p class="aside"><b>Or wait for a kit.</b> We're thinking about one: a Raspberry Pi 5, a case, a power supply and a card with Skipper already on it. You plug it into the TV and sign in. It doesn't exist yet. If you'd want one, leave your email and we'll write when it does. That's the only email you'll get.</p>
     <form class="waitlist">
       <label for="wl-name" class="sr">Name (optional)</label>
       <input id="wl-name" name="name" type="text" maxlength="100" autocomplete="name" placeholder="Name (optional)">
@@ -176,6 +184,7 @@ Only change files in the folders AGENTS.md lists. If you had to work around some
     <noscript><p class="aside">The sign-up form needs JavaScript.</p></noscript>
     <p class="aside">This is a waitlist, not a preorder. No payment, no commitment. We only use your email to say the kit is ready. Signups are stored in PostHog and aren't linked to your visit.</p>
   </div>
+  <p class="repo">All the code is on GitHub. Read it before you run it, or change it after. <a href="https://github.com/fivestarspicy/skipper-oss">View the code ↗</a></p>
 </section>
 
 <section id="pricing">
@@ -197,7 +206,7 @@ Only change files in the folders AGENTS.md lists. If you had to work around some
 <section id="next">
   <div class="eyebrow">Coming soon</div>
   <h2>What we're building next.</h2>
-  <p class="lead">Hiding the ads comes first. Next, we want the break to be useful: your fantasy matchup instead of the lake, or a quiet score in the corner while the game is on.</p>
+  <p class="lead">Eventually, we'd love to make ad breaks useful, or at least more fun. Check your fantasy score and lineup, take a quick quiz, or watch a short video about something you're learning.</p>
   <div class="wip">
     <figure>
       <div class="tv small"><div class="fantasy">
@@ -228,20 +237,20 @@ Only change files in the folders AGENTS.md lists. If you had to work around some
 <section id="limits">
   <div class="eyebrow">FYI</div>
   <h2>Things you should know first.</h2>
-  <p class="lead">It's a working prototype. Here's what that means.</p>
+  <p class="lead">It's a working prototype.</p>
   <ul class="lim">
     <li>It works on live games most of the time.</li>
+    <li>We're still training the ad detection model, so it will get even better.</li>
     <li>A cover that runs past nine minutes comes down on its own. Skipper assumes it got something wrong, which is usually right.</li>
     <li>Basketball is its weakest sport. NBA TV fills breaks with highlights of other games, which, fair.</li>
     <li>The Pi plays YouTube TV itself, so YouTube TV is the only service it works with for now.</li>
     <li>Needs YouTube TV, a Raspberry Pi 5, and an afternoon. A Pi 4 with 4 GB probably works. A Pi 3? ¯\_(ツ)_/¯ Nobody's tried yet. Be our guest.</li>
   </ul>
-  <div class="note"><span class="mono">IN PROGRESS</span>We're still training the model. Every break it misses becomes homework. Basketball is first in line. You'll see the updates in the repo.</div>
 </section>
 
 <section class="about">
-  <p class="big">Skipper is a side project. There is no company, no roadmap deck, and no Series A. There's a Raspberry Pi, a README, and some kids who were learning the odds before the fractions.</p>
-  <p>It gets better when you send what you fixed. Pull requests are welcome: a new overlay, a better model, support for a Pi we haven't tried. <a href="https://github.com/fivestarspicy/skipper-oss/pulls">Open one on GitHub ↗</a></p>
+  <p class="big">Skipper is a side project. There is no company, no roadmap deck, and no Series A. There's a Raspberry Pi, a README, and a growing feeling that kids shouldn't know what a parlay is before they find out about Santa.</p>
+  <p>Pull requests are welcome: new overlays, better models, support for other hardware. <a href="https://github.com/fivestarspicy/skipper-oss/pulls">Open one on GitHub ↗</a></p>
 </section>
 
 <footer>
