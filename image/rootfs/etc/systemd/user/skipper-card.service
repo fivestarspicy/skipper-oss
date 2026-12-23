@@ -1,0 +1,11 @@
+[Unit]
+Description=Skipper: the card with a QR code in the corner of the TV (skipper_setup.py starts and stops it)
+After=graphical-session.target
+ConditionPathExists=/run/skipper/card.json
+
+[Service]
+# a fallback for a unit started before the session exported its environment (session-start imports the real one)
+Environment=WAYLAND_DISPLAY=wayland-0
+ExecStart=/usr/bin/python3 /usr/local/lib/skipper-setup/card.py
+Restart=on-failure
+RestartSec=3

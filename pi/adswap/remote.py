@@ -33,6 +33,7 @@ import ipaddress
 import json
 import logging
 import re
+import socket
 import struct
 import sys
 import threading
@@ -52,6 +53,7 @@ from adswap.skip import status_line as skipmap_line
 
 log = logging.getLogger("adswap.remote")
 
+CARD_DIR = Path("/run/skipper")   # there while the sd card image's setup service runs (skipper_setup.py)
 TV_HOST = "https://tv.youtube.com/"
 WATCH_URL = "https://tv.youtube.com/watch/"
 SCRATCH_TAG = "#adswap-scratch"
@@ -678,7 +680,8 @@ class Remote:
 
     ACTIONS = ("playpause", "play", "pause", "back", "forward", "live", "captions", "reload",
                "adswap_on", "adswap_off", "not_ad", "is_ad", "cancel_override", "tune", "refresh_guide",
-               "train_on", "train_off", "confirm", "undo_label", "review", "mode_auto", "mode_sports", "mode_show")
+               "train_on", "train_off", "confirm", "undo_label", "review", "mode_auto", "mode_sports", "mode_show",
+               "show_password")
 
     def __init__(self, state_dir, tv, open_cdp, favorites=DEFAULT_FAVORITES, scratch_ids=None, clock=time.time,
                  sleep=time.sleep, mono=time.monotonic, spawn=None, nudge_s=5.0, cache_s=0.8, peek=None, rec_dir=None):
@@ -918,6 +921,14 @@ class Remote:
     def do_adswap_off(self, _):
         ctl.write_control(self.dir, enabled=False)
         return "adswap off: nothing will be covered"
+
+    def do_show_password(self, _):
+        """sd card image only: ask the setup service (root) to put the box's admin password on the tv for a minute. it
+        never comes through here: this page is plain http, and anyone on the wi-fi can open it."""
+        if not CARD_DIR.is_dir():
+            raise ActionError("this box has no password card")
+        (self.dir / "show-password").touch()
+        return "look at your tv"
 
     def _mark(self, kind, src="remote"):
         """a training label: what live.py saw at the tap (status.json), plus the tab's own time if live.py is down."""
@@ -1161,8 +1172,13 @@ MANIFEST = {"name": "tv remote", "short_name": "remote", "start_url": "/", "disp
 PAGE = Path(__file__).with_name("remote.html")
 
 
+def named(page, hostname):
+    """the page with the box's name in it, if it has one of its own (the sd card image makes skipper-ab12)."""
+    return page.replace(b"{{box}}", hostname.encode() if re.fullmatch(r"skipper-[0-9a-f]{4}", hostname) else b"")
+
+
 def make_handler(remote, token=None, page=None):
-    page_bytes = page if page is not None else PAGE.read_bytes()
+    page_bytes = named(page if page is not None else PAGE.read_bytes(), socket.gethostname().lower())
     icon = png_icon()
 
     class Handler(BaseHTTPRequestHandler):

@@ -77,14 +77,15 @@ function view(v) {
     case "wifi": steps(1); return `
       <div class="fade">
         ${v.error ? `<div class="err">${esc(v.error)}</div>` : ""}
-        <div class="eyebrow">Welcome to Skipper</div>
-        <h1>Let's get you online.</h1>
+        <div class="eyebrow">${v.again ? "Skipper can't reach your Wi-Fi" : "Welcome to Skipper"}</div>
+        <h1>${v.again ? "Let's get you back online." : "Let's get you online."}</h1>
         <ol>
           <li><span>Open your phone's camera and scan the code. It joins <b>${esc(v.hotspot)}</b>, Skipper's own Wi-Fi.</span></li>
           <li><span>A setup page opens. Pick your home Wi-Fi and type its password.</span></li>
-          <li><span>That's it. This screen shows the next step.</span></li>
+          <li><span>${v.again ? "That's it. YouTube TV comes back by itself." : "That's it. This screen shows the next step."}</span></li>
         </ol>
         <p style="margin-top:2.4vw;font-size:1.15vw;color:#8d8a82">No camera? Join <span class="chip">${esc(v.hotspot)}</span> with password <span class="chip">${esc(v.psk)}</span>, then open <span class="chip">10.42.0.1</span> in a browser.</p>
+        ${v.again ? `<p style="margin-top:1vw;font-size:1.15vw;color:#8d8a82">Same Wi-Fi as before? Skipper tries it again every few minutes, so you can also just wait.</p>` : ""}
       </div>
       <div class="qrcard fade"><div class="qr">${v.wifi_qr || ""}</div><div class="cap">Join Skipper's Wi-Fi</div><div class="sub">${esc(v.hotspot)}</div></div>`;
     case "connecting": steps(1); return `

@@ -5,6 +5,8 @@ After=network-online.target
 ConditionPathExists=!%h/.config/skipper/no-auto-update
 
 [Service]
+# onnxruntime sends usage events to microsoft unless told not to (adswap/__init__.py sets this too)
+Environment=ORT_DISABLE_TELEMETRY=1
 Type=oneshot
 WorkingDirectory=%h/adswap-box
 ExecStartPre=/bin/mkdir -p %h/.local/state/adswap

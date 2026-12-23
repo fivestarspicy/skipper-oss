@@ -55,6 +55,19 @@ class SigninTests(unittest.TestCase):
         self.assertEqual(doctor.signin_state(FakeBrowser(cookies=None))[0], "in")
         self.assertEqual(doctor.signin_state(FakeBrowser(url="https://tv.youtube.com/welcome", cookies=None))[0], "out")
 
+    def test_a_busy_tab_is_asked_again(self):
+        b, naps = FakeBrowser(broken=True), []
+        def nap(s):
+            naps.append(s)
+            b.broken = len(naps) < 2
+        self.assertEqual(doctor.check_signin(b, sleep=nap).status, PASS)
+        self.assertEqual(len(naps), 2)
+
+    def test_a_dead_tab_fails(self):
+        r = doctor.check_signin(FakeBrowser(broken=True), sleep=lambda s: None)
+        self.assertEqual(r.status, FAIL)
+        self.assertIn("ConnectionRefusedError", r.detail)
+
     def test_never_reports_cookie_values(self):
         for b in (FakeBrowser(), FakeBrowser(url="https://tv.youtube.com/welcome", cookies=("SID",))):
             self.assertNotIn("SECRET", repr(doctor.check_signin(b).as_dict()))
@@ -161,6 +174,19 @@ class VerdictTests(unittest.TestCase):
         r = doctor.safe("models", boom)
         self.assertEqual((r.name, r.status), ("models", FAIL))
         self.assertIn("install.sh --box", r.fix)
+
+
+class OpenedByHandTests(unittest.TestCase):
+    """`skipper autostart off`: not enabled is what the person asked for, not something to fix."""
+
+    def test_not_enabled_is_fine(self):
+        with tempfile.TemporaryDirectory() as d:
+            for u in doctor.CORE_UNITS:
+                (Path(d) / u).touch()
+            sd = lambda *a: (0, "active") if a[0] == "is-active" else (1, "disabled")   # noqa: E731
+            self.assertEqual(doctor.check_units(d, sd, by_hand=True).status, "PASS")
+            self.assertEqual(doctor.check_units(d, sd, by_hand=False).status, "FAIL")
+        self.assertEqual(doctor.check_reboot(sd=lambda *a: (3, ""), by_hand=True).status, "PASS")
 
 
 if __name__ == "__main__":

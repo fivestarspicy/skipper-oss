@@ -491,6 +491,14 @@ class Actions(Base):
             for word in ("library", "record", "dvr", "setting", "account", "buy", "purchase"):
                 self.assertNotIn(word, prefix.lower())
 
+    def test_the_password_is_asked_for_but_never_sent(self):
+        with mock.patch.object(remote, "CARD_DIR", self.d / "nope"), self.assertRaises(remote.ActionError):
+            self.r.act("show_password")
+        self.assertFalse((self.d / "show-password").exists())
+        with mock.patch.object(remote, "CARD_DIR", self.d):
+            self.assertEqual(self.r.act("show_password"), "look at your tv")
+        self.assertEqual((self.d / "show-password").read_bytes(), b"")
+
     def test_user_paused_written_before_the_pause(self):
         self.r.act("pause")
         first = next(c for c in self.tv.calls if c[0] == ("click", "Pause"))
@@ -748,6 +756,12 @@ class Checks(unittest.TestCase):
         self.assertNotRegex(html, r"(src|href)=\"(https?:)?//")    # no cdn, no external requests
         self.assertNotIn("innerHTML", html)                         # guide text only ever goes in as text
         self.assertIn("X-Adswap", html)
+
+    def test_only_a_skipper_cards_own_name_goes_in_the_page(self):
+        page = remote.PAGE.read_bytes()
+        self.assertIn(b'const BOX = "skipper-ab12"', remote.named(page, "skipper-ab12"))
+        for other in ("raspberrypi", 'skipper-ab12"</script>', "skipper-kitchen"):    # not unique, or not ours
+            self.assertIn(b'const BOX = "";', remote.named(page, other))
 
 
 class Http(Base):
