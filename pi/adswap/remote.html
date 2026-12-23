@@ -407,9 +407,12 @@ function render(s) {
   }
   if (s.note) say(s.note, /can't/.test(s.note));
   const g = s.guide;
-  $("guideInfo").textContent = (g.refreshing ? "refreshing the guide... " : "") +
-    (g.count ? g.count + " channels, guide from " + fmtAge(g.age_s) : "no guide yet") +
-    (g.error ? " (last refresh failed: " + g.error + ")" : "");
+  $("guideInfo").textContent = g.count ? (g.refreshing ? "refreshing the guide... " : "") + g.count + " channels, guide from " +
+      fmtAge(g.age_s) + (g.error ? " (last refresh failed: " + g.error + ")" : "") : "";
+  noGuide = g.refreshing ? "Reading your channels from YouTube TV. The first time can take a few minutes." :
+    g.error ? "Couldn't read your channels yet. Skipper tries again by itself in a few minutes, or tap ↻. Until then, pick a channel on the TV. (" + g.error + ")" :
+    "No channels yet: tap ↻ to read the guide.";
+  if (guide && !guide.channels.length) drawGuide();
   if (g.fetched_at !== guideAt || (guide && g.count !== guide.channels.length)) loadGuide();   // or a learned channel
   $("revSec").classList.toggle("hide", !a.review);
   markCurrent();
@@ -619,7 +622,7 @@ $("revOpen").addEventListener("click", () => {
 $("revMore").addEventListener("click", () => revLoad(true));
 
 // ---------- guide ----------
-let guide = null, loadingGuide = false;
+let guide = null, loadingGuide = false, noGuide = "No channels yet: tap ↻ to read the guide.";
 
 async function loadGuide() {
   if (loadingGuide) return;
@@ -660,7 +663,7 @@ function row(c) {
 function drawGuide() {
   const list = $("list");
   list.textContent = "";
-  if (!guide || !guide.channels.length) { list.appendChild(el("div", "empty", "no channels yet: tap ↻ to read the guide")); return; }
+  if (!guide || !guide.channels.length) { list.appendChild(el("div", "empty", noGuide)); return; }
   const by = {};
   guide.channels.forEach(c => by[c.key] = c);
   const q = $("search").value.trim().toLowerCase();

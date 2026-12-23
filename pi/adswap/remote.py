@@ -259,10 +259,11 @@ class Cdp:
             pass
 
 
-def open_cdp(port=player.PORT, fetch=fetch_json):
+def open_cdp(port=player.PORT, fetch=fetch_json, timeout=60):
+    # a small pi can take most of a minute to answer while it lays out the whole guide
     import websocket
     url = fetch(f"http://localhost:{port}/json/version")["webSocketDebuggerUrl"]
-    return Cdp(websocket.create_connection(url, timeout=15, suppress_origin=True))
+    return Cdp(websocket.create_connection(url, timeout=timeout, suppress_origin=True))
 
 
 class Scratch:
@@ -495,6 +496,11 @@ class Guide:
         log.info("learned a channel past the guide: %s", i)
         return e["name"]
 
+    def listed(self):
+        """what the page shows. nothing until the guide has been read once: the extra channels alone look like a
+        guide with one channel in it."""
+        return [] if all(c.get("extra") for c in self.channels) else self.channels
+
     def by_key(self, key):
         return next((c for c in self.channels if c["key"] == key), None)
 
@@ -544,7 +550,7 @@ class Guide:
         return self.fetched_at is None or now - self.fetched_at >= every_s
 
 
-def scrape_guide(cdp, ids, sleep=time.sleep, clock=time.monotonic, timeout_s=45.0, settle=3):
+def scrape_guide(cdp, ids, sleep=time.sleep, clock=time.monotonic, timeout_s=150.0, settle=3):
     """all guide rows from a scratch tab. waits until the row count has stopped growing for `settle` polls."""
     with scratch_tab(cdp, ids) as tab:
         t0, last, same = clock(), -1, 0
@@ -781,7 +787,7 @@ class Remote:
                            "detector": c["mode"], "show": show_line(s.get("show")) if s.get("alive") else None},
                 "guide": {"fetched_at": self.guide.fetched_at, "age_s": self.guide.age_s(),
                           "refreshing": self.guide.refreshing, "error": self.guide.error,
-                          "count": len(self.guide.channels)}}
+                          "count": len(self.guide.listed())}}
 
     def peek_ok(self, max_age_s=6.0):
         """live.py --peek is writing (the file exists and is fresh). a stat, no read."""
@@ -833,7 +839,7 @@ class Remote:
 
     def guide_view(self):
         return {"fetched_at": self.guide.fetched_at, "age_s": self.guide.age_s(), "error": self.guide.error,
-                "channels": self.guide.channels, "sections": sections(self.guide.channels, self.favorites)}
+                "channels": self.guide.listed(), "sections": sections(self.guide.listed(), self.favorites)}
 
     def _say(self, text, secs=8.0):
         self.note = (text, self.clock() + secs)
@@ -1038,7 +1044,7 @@ class Remote:
                 raise ActionError("the guide could not be read just now; try again in a minute")
             return "the guide was just refreshed"
         self.spawn(self.guide.refresh)
-        return "refreshing the guide (about 20 s)"
+        return "refreshing the guide (20 s, or a few minutes on a small Pi)"
 
     def do_tune(self, body):
         key = body.get("channel")
