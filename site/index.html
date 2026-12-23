@@ -47,8 +47,7 @@
   <div class="tv" data-nosnippet>
     <div class="screen" data-split="55">
       <div class="layer broadcast" aria-hidden="true">
-        <div class="game"><img class="field" src="/img/field-play.svg" alt="">
-          <div class="bug"><span class="a">DUL 17</span><span class="b">NRT 14</span><span class="q">3RD <span class="clock">4:12</span></span><span class="d">3 &amp; 7</span></div>
+        <div class="game"><canvas class="field" width="320" height="180"></canvas>
           <div class="welcome">WELCOME BACK</div>
         </div>
         <div class="ads"></div>
@@ -84,14 +83,14 @@
   <h2>Skipper watches one frame a second.<br>That's all it needs to spot an ad.</h2>
   <p class="lead">Everything runs on the Pi. Nothing is sent anywhere, mostly because there's nowhere to send it.</p>
   <ol class="strip" aria-hidden="true">
-    <li><div><img src="/img/field.svg" alt=""></div><b class="mono">game</b></li>
-    <li><div><img src="/img/field.svg" alt=""></div><b class="mono">game</b></li>
-    <li><div><img src="/img/field.svg" alt=""></div><b class="mono">game</b></li>
+    <li><div><img src="/img/play-1.png" alt=""></div><b class="mono">game</b></li>
+    <li><div><img src="/img/play-2.png" alt=""></div><b class="mono">game</b></li>
+    <li><div><img src="/img/play-3.png" alt=""></div><b class="mono">game</b></li>
     <li class="f-c"><div><span class="st">BET*</span><img src="/img/cover.jpg" alt=""></div><b class="mono">ad, covered</b></li>
     <li class="f-c"><div><span class="st">BET*</span><img src="/img/cover.jpg" alt=""></div><b class="mono">ad, covered</b></li>
     <li class="f-c"><div><span class="st">BET*</span><img src="/img/cover.jpg" alt=""></div><b class="mono">ad, covered</b></li>
-    <li><div><img src="/img/field.svg" alt=""></div><b class="mono">game</b></li>
-    <li><div><img src="/img/field.svg" alt=""></div><b class="mono">game</b></li>
+    <li><div><img src="/img/play-4.png" alt=""></div><b class="mono">game</b></li>
+    <li><div><img src="/img/play-5.png" alt=""></div><b class="mono">game</b></li>
   </ol>
   <div class="three">
     <div><div class="mono num-s">01</div><h3>Looks</h3><p>A small image model looks at the picture once a second.</p></div>
@@ -238,10 +237,9 @@ Only change files in the folders AGENTS.md lists. If you had to work around some
     </figure>
     <figure>
       <div class="tv small"><div class="corner">
-        <img src="/img/field.svg" alt="">
+        <img class="px" src="/img/play-2.png" alt="">
         <div class="lbl">DURING THE GAME</div>
         <div class="mini-score mono"><span class="dim">YOU</span> <span class="up">102.6</span> · <span class="down">88.4</span> <span class="dim">BEN</span><br>Okafor on the field · +1.2</div>
-        <div class="bug"><span class="a">DUL 17</span><span class="b">NRT 14</span><span class="q">3RD 4:12</span><span class="d">3 &amp; 7</span></div>
       </div></div>
       <figcaption class="mono">Or a quiet corner, while the game is on.</figcaption>
     </figure>
@@ -274,6 +272,7 @@ Only change files in the folders AGENTS.md lists. If you had to work around some
 </footer>
 
 </div>
+<script src="/game.js" defer></script>
 <script src="/demo.js" defer></script>
 <script src="/analytics.js" defer></script>
 </body>
