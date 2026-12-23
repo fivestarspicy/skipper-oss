@@ -491,6 +491,14 @@ class Actions(Base):
             for word in ("library", "record", "dvr", "setting", "account", "buy", "purchase"):
                 self.assertNotIn(word, prefix.lower())
 
+    def test_the_password_is_asked_for_but_never_sent(self):
+        with mock.patch.object(remote, "CARD_DIR", self.d / "nope"), self.assertRaises(remote.ActionError):
+            self.r.act("show_password")
+        self.assertFalse((self.d / "show-password").exists())
+        with mock.patch.object(remote, "CARD_DIR", self.d):
+            self.assertEqual(self.r.act("show_password"), "look at your tv")
+        self.assertEqual((self.d / "show-password").read_bytes(), b"")
+
     def test_user_paused_written_before_the_pause(self):
         self.r.act("pause")
         first = next(c for c in self.tv.calls if c[0] == ("click", "Pause"))

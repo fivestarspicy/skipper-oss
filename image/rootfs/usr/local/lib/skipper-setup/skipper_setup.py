@@ -80,8 +80,11 @@ CARE_EVERY_S = 5
 SIGNED_OUT_S = 60         # the tv has to sit on the signed-out page this long before we say so
 CARD_S = 120              # how long the remote's qr code stays on the tv after a start
 PHONE_QUIET_S = 20        # the phone page asks every 1.5 s; quiet for this long = nobody has it open
+PASSWORD_S = 60           # the admin password on the tv, after someone asks for it on the remote
 CARD_FILE = "/run/skipper/card.json"   # RuntimeDirectory= of skipper-setup.service
 REMOTE_PORT = 8080
+# the remote (user skipper) touches this to ask for the password on the tv. root only ever looks at its date.
+ASK_FILE = f"/home/{USER}/.local/state/adswap/show-password"
 PHASES = ("starting", "no-network", "wifi", "connecting", "online", "signin", "done")
 USER_UNITS = ("adswap-chromium.service", "adswap-live.service", "adswap-remote.service")
 
@@ -574,7 +577,8 @@ class Setup:
     again = False             # True once first-time setup is behind them (class Care): the pages say so
 
     def __init__(self, net, units, tv, state_dir="/var/lib/skipper", hostname=None, clock=time.time,
-                 console=write_console, card=None, remote_up=remote_up):
+                 console=write_console, card=None, remote_up=remote_up,
+                 ask_file=ASK_FILE):
         self.net, self.units, self.tv = net, units, tv
         self.state_dir = Path(state_dir)
         self.clock = clock
@@ -599,6 +603,7 @@ class Setup:
         self.console = console
         self.card = card
         self.remote_up = remote_up
+        self.ask_file = Path(ask_file)
         self.remote_card = "off"  # "due" -> the clock when it went up -> "off"
         self.phone_seen = float("-inf")
         self.tv_seen = self.clock() + TV_GRACE_S - TV_SEEN_S   # last time the tv page asked for its state
@@ -765,8 +770,19 @@ class Setup:
     def remote_url(self, host=None):
         return f"http://{host or self.ip or self.hostname + '.local'}:{REMOTE_PORT}/"
 
+    def password_wanted(self):
+        try:
+            return 0 <= self.clock() - self.ask_file.lstat().st_mtime < PASSWORD_S
+        except OSError:
+            return False
+
     def card_now(self):
         now = self.clock()
+        if self.phase in ("signin", "done") and self.password_wanted():
+            # on the tv only: the remote is plain http, so the password itself never goes to a phone
+            return {"title": "Admin password", "url": "",
+                    "lines": [self.password() or "not on this box any more", f"for: ssh {USER}@{self.hostname}.local",
+                              "This goes away in a minute."]}
         if self.phase == "signin" and now - self.phone_seen > PHONE_QUIET_S:
             return {"title": "Sign in to YouTube TV", "url": self.setup_url(),
                     "lines": ["Scan this with your phone. It becomes", "the keyboard for this TV.",

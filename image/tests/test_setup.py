@@ -609,7 +609,8 @@ def care(tmp_path):
     def build(net=None, url="https://tv.youtube.com/live", remote_up=lambda: True):
         now, units = [1000.0], CareUnits()
         s = ss.Care(net or CareNet(), units, FakeTv(url), tmp_path, hostname="skipper-ab12", clock=lambda: now[0],
-                    console=lambda text: None, card=ss.Card(units, tmp_path / "card.json", os.getuid()), remote_up=remote_up, web=FakeWeb())
+                    console=lambda text: None, card=ss.Card(units, tmp_path / "card.json", os.getuid()), remote_up=remote_up, web=FakeWeb(),
+                    ask_file=tmp_path / "show-password")
         return s, now, tmp_path / "card.json"
     return build
 
@@ -630,6 +631,26 @@ def test_every_start_shows_the_remotes_code_for_a_while(care):
     now[0] += ss.CARD_S
     s.tick()
     assert not card.exists() and s.units.cards == [True, False] and not s.web.is_open
+
+
+def test_the_admin_password_goes_on_the_tv_for_a_minute_when_asked(care, tmp_path):
+    (tmp_path / "private").mkdir()
+    (tmp_path / "private/password").write_text("abcd-efgh-jkmn\n")
+    ask = tmp_path / "show-password"
+    s, now, card = care()
+    s.settle(show_remote=False)
+    ask.touch()
+    os.utime(ask, (now[0] - ss.PASSWORD_S - 1,) * 2)     # an old request doesn't bring it back after a restart
+    s.tick()
+    assert not card.exists()
+    os.utime(ask, (now[0],) * 2)
+    s.tick()
+    c = json.loads(card.read_text())
+    assert "abcd-efgh-jkmn" in c["lines"] and not c["url"]
+    assert "abcd-efgh-jkmn" not in json.dumps(s.phone_view())
+    now[0] += ss.PASSWORD_S
+    s.tick()
+    assert not card.exists()
 
 
 def test_signed_out_brings_the_sign_in_code_until_signed_in(care):

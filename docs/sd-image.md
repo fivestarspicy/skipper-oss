@@ -28,14 +28,16 @@ itself if one doesn't start). see [updates.md](updates.md).
 
 **the admin password** (`xxxx-xxxx-xxxx`) is made by the box on its first start and is shown on the tv during
 setup and on your phone at the end. you don't need it to watch. it's the password for user `skipper` over ssh
-(`ssh skipper@skipper-xxxx.local`) and for `sudo`. lost it? flash the card again (you'll sign in to youtube tv again).
+(`ssh skipper@skipper-xxxx.local`) and for `sudo`. lost it? the remote can put it on the tv again, see below. (if you changed it with `passwd`, the tv
+still shows the first one.)
 
-**stuck? unplug the pi and plug it back in.** that one move is the way back from all of these, with no keyboard:
+**stuck? unplug the pi and plug it back in.** that one move, or the remote, is the way back from all of these, with no keyboard:
 
 | what happened | what the tv does |
 | --- | --- |
 | lost the remote's link, or a new phone | after every start, a card in the corner shows the remote's qr code and address (`skipper-xxxx.local:8080`) for two minutes |
 | new router, new wi-fi password, moved house | after 3 minutes without a network, the wi-fi step from setup comes back. the saved wi-fi is still tried every 5 minutes, so a router that was only slow fixes itself |
+| lost the admin password | at the bottom of the remote, tap "show admin password on the tv" twice: it's on the tv for a minute, never on the phone (the remote isn't encrypted) |
 | youtube tv is signed out | no restart needed: after a minute the card shows the sign-in code, and your phone is the tv's keyboard again |
 
 two boxes in one house: each has its own name (`skipper-xxxx`), on its card and at the bottom of its remote. a saved link

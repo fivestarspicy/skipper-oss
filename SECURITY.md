@@ -66,7 +66,7 @@ The SD card image is a whole system, so it has more on: SSH, with a password eac
 
 **Setting up from your phone (SD card image only) is encrypted between your phone and the Pi.** During setup, your phone can act as the TV's keyboard. What you type, your taps, the picture of the TV and the Pi's admin password are all encrypted, with a key made from a code in the QR link on your TV. That code never crosses the network, and your phone shows no certificate warnings.
 
-What that doesn't stop: the setup page itself loads over plain HTTP, so someone on the same Wi-Fi who actively takes over your phone's connection could swap the page for their own before it loads. If you share your Wi-Fi with people or gadgets you don't trust, plug a USB keyboard and mouse into the Pi and sign in on the TV. The phone remote (port 8080) is still plain HTTP.
+What that doesn't stop: the setup page itself loads over plain HTTP, so someone on the same Wi-Fi who actively takes over your phone's connection could swap the page for their own before it loads. If you share your Wi-Fi with people or gadgets you don't trust, plug a USB keyboard and mouse into the Pi and sign in on the TV. The phone remote (port 8080) is still plain HTTP. It can ask for the admin password to be shown, but only on the TV, for a minute: the password isn't sent to the phone.
 
 On your own Raspberry Pi OS, the phone remote is off unless you turn it on. It only answers devices on your home network, but by default it has no password, so anyone on your Wi-Fi can change the channel.
 

@@ -212,7 +212,8 @@ footer { color: var(--dim); font-size: 13px; text-align: center; padding: 6px 12
   <div class="list" id="list"></div>
 </section>
 
-<footer><span id="box" class="hide"></span>volume and mute: use the tv's own remote. adswap mutes the ads by itself.</footer>
+<footer><span id="box" class="hide"></span>volume and mute: use the tv's own remote. adswap mutes the ads by itself.
+  <br><button id="pw" class="hide" data-act="show_password" data-confirm="tap again: everyone in the room will see it"><span>show admin password on the tv</span></button></footer>
 
 <script>
 "use strict";
@@ -234,7 +235,7 @@ const BOX = "{{box}}";
 if (/^skipper-[0-9a-f]{4}$/.test(BOX)) {
   document.title = "TV remote " + BOX;
   $("box").textContent = "this is " + BOX + ". lost this page? unplug skipper and plug it back in: the tv shows a code for it. ";
-  $("box").classList.remove("hide");
+  $("box").classList.remove("hide"); $("pw").classList.remove("hide");
   if (/^[0-9.]+$/.test(location.hostname)) {
     const home = "http://" + BOX + ".local:" + location.port + "/", probe = new Image();
     probe.onload = () => location.replace(home + (token ? "?token=" + encodeURIComponent(token) : ""));

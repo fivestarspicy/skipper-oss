@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """the small card in the corner of the tv: a qr code and a few words (skipper-card.service, in the desktop session).
 
-skipper_setup.py decides what it says and when, writes it to /run/skipper/card.json ({"title", "lines", "url"}) and
+skipper_setup.py decides what it says and when, writes it to /run/skipper/card.json ({"title", "lines", "url"}, no url = no code) and
 starts or stops this. it sits above the full-screen browser, in the bottom-right corner, and takes no keyboard focus.
   python3 card.py [FILE]
 """
@@ -32,9 +32,11 @@ def main(path="/run/skipper/card.json"):
     mon = display.get_monitor(0)
     H = mon.get_geometry().height
 
-    q = qrcode.QRCode(border=0)
-    q.add_data(card["url"])
-    m = q.get_matrix()
+    m = []
+    if card["url"]:
+        q = qrcode.QRCode(border=0)
+        q.add_data(card["url"])
+        m = q.get_matrix()
 
     win = Gtk.Window()
     GtkLayerShell.init_for_window(win)
@@ -52,14 +54,6 @@ def main(path="/run/skipper/card.json"):
         """ % (H * 0.022, H * 0.032)).encode())
     Gtk.StyleContext.add_provider_for_screen(Gdk.Screen.get_default(), css, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION)
 
-    # whole pixels per square, or phones have a harder time with it
-    cell = max(3, int(H * 0.2) // len(m))
-    side = cell * len(m)
-    rgb = b"".join(b"".join((b"\0" if on else b"\xff") * (3 * cell) for on in row) * cell for row in m)
-    code = Gtk.Image.new_from_pixbuf(GdkPixbuf.Pixbuf.new_from_bytes(
-        GLib.Bytes.new(rgb), GdkPixbuf.Colorspace.RGB, False, 8, side, side, side * 3))   # no pycairo needed
-    code.set_valign(Gtk.Align.CENTER)
-
     text = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=int(H * 0.006))
     text.set_valign(Gtk.Align.CENTER)
     for i, line in enumerate([card["title"], *card["lines"]]):
@@ -71,7 +65,15 @@ def main(path="/run/skipper/card.json"):
 
     row = Gtk.Box(spacing=int(H * 0.03))
     row.set_border_width(int(H * 0.028))      # also the white edge a qr code needs around it
-    row.pack_start(code, False, False, 0)
+    if m:
+        # whole pixels per square, or phones have a harder time with it
+        cell = max(3, int(H * 0.2) // len(m))
+        side = cell * len(m)
+        rgb = b"".join(b"".join((b"\0" if on else b"\xff") * (3 * cell) for on in line) * cell for line in m)
+        code = Gtk.Image.new_from_pixbuf(GdkPixbuf.Pixbuf.new_from_bytes(
+            GLib.Bytes.new(rgb), GdkPixbuf.Colorspace.RGB, False, 8, side, side, side * 3))   # no pycairo needed
+        code.set_valign(Gtk.Align.CENTER)
+        row.pack_start(code, False, False, 0)
     row.pack_start(text, False, False, 0)
     win.add(row)
     win.show_all()
