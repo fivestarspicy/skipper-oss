@@ -245,10 +245,63 @@ def sink_mute(on: bool, run=subprocess.run):
     run(["wpctl", "set-mute", "@DEFAULT_AUDIO_SINK@", "1" if on else "0"], env=session_env(), timeout=3, check=True)
 
 
+# bubbles chromium would put on the tv and that only a mouse can close. a box may have no mouse, and the phone's
+# picture of the tv doesn't even show them. (location is left alone: youtube tv has its own use for it.)
+QUIET_PREFS = {
+    "credentials_enable_service": False,                                    # "Save password?"
+    "credentials_enable_autosignin": False,
+    "profile": {"password_manager_enabled": False,
+                "password_manager_leak_detection": False,                   # "Change your password"
+                "default_content_setting_values": {"notifications": 2}},    # "wants to show notifications"
+    "autofill": {"profile_enabled": False, "credit_card_enabled": False},   # "Save address?" / "Save card?"
+    "translate": {"enabled": False},                                        # "Translate this page?"
+    "signin": {"allowed_on_next_startup": False},                           # "Sign in to Chromium?"
+}
+
+
+def _merge(into, new):
+    for k, v in new.items():
+        if isinstance(v, dict):
+            if not isinstance(into.get(k), dict):
+                into[k] = {}
+            _merge(into[k], v)
+        else:
+            into[k] = v
+    return into
+
+
+def quiet_profile(profile):
+    """write QUIET_PREFS into the profile's settings, keeping everything else in there (the youtube tv login is in
+    other files). only before chromium starts: it writes its own copy over the file while it runs. never raises."""
+    path = os.path.join(os.path.expanduser(profile), "Default", "Preferences")
+    try:
+        try:
+            with open(path, encoding="utf-8") as f:
+                prefs = json.load(f)
+        except FileNotFoundError:
+            prefs = {}
+        if not isinstance(prefs, dict):
+            raise ValueError("not a settings file")
+        old = json.dumps(prefs, sort_keys=True)
+        _merge(prefs, QUIET_PREFS)
+        if json.dumps(prefs, sort_keys=True) == old:
+            return True
+        os.makedirs(os.path.dirname(path), mode=0o700, exist_ok=True)
+        with open(path + ".skipper", "w", encoding="utf-8") as f:
+            os.fchmod(f.fileno(), 0o600)
+            json.dump(prefs, f)
+        os.replace(path + ".skipper", path)
+        return True
+    except (OSError, ValueError) as e:
+        log.warning("chromium's settings are left as they are: %s", e)
+        return False
+
+
 def start_chromium(url=URL, profile="~/.config/adswap-chromium", port=PORT):
     """chromium full screen on the tv, with the devtools port (localhost only). the profile keeps the
     youtube tv login: sign in once by hand in this profile."""
-    args = ["chromium", "--ozone-platform=wayland", "--password-store=basic", "--start-fullscreen", "--hide-crash-restore-bubble",
+    quiet_profile(profile)
+    args = ["chromium", "--ozone-platform=wayland", "--password-store=basic", "--no-first-run", "--start-fullscreen", "--hide-crash-restore-bubble",
             # google's sign-in page looks for cameras, and chromium asks the desktop, which puts "Allow app to Use the
             # Camera?" on the tv: no phone tap can reach that window. without this it looks for them itself, silently.
             "--disable-features=WebRtcPipeWireCamera",

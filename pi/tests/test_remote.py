@@ -303,6 +303,18 @@ class Tabs(unittest.TestCase):
         self.assertEqual((emu[0][1], emu[0][2]["height"]), ("SESS1", 30000))   # only ever on the scratch session
         self.assertEqual(cdp.methods()[-1], "Target.closeTarget")
 
+    def test_scrape_gives_a_slow_pi_time(self):
+        clock, polls = [0.0], [0]
+
+        def count(js):           # 20 s an answer, and nothing for the first minute
+            clock[0] += 20
+            polls[0] += 1
+            return 0 if polls[0] < 4 else 124
+        cdp = FakeCdp(evals={remote.GUIDE_COUNT_JS: count, remote.GUIDE_JS: rows()})
+        out = remote.scrape_guide(cdp, set(), sleep=lambda s: clock.__setitem__(0, clock[0] + s), clock=lambda: clock[0])
+        self.assertEqual(out, rows())
+        self.assertGreaterEqual(polls[0], 7)
+
     def test_leftover_scratch_closed(self):
         cdp = FakeCdp()
         cdp.targets = [{"targetId": "old", "type": "page", "url": "https://tv.youtube.com/live#adswap-scratch"},
@@ -431,6 +443,16 @@ class ExtraChannels(unittest.TestCase):
                          [{"name": "NBC Sports Network", "id": "oHFh9vgZlXY"}, {"name": "channel NNNNNNNNNN8", "id": "NNNNNNNNNN8"}])
         self.assertEqual(g.by_url("https://tv.youtube.com/watch/NNNNNNNNNN8")["name"], "channel NNNNNNNNNN8")
         self.assertEqual(len(Guide(self.path, rows, extra_path=self.extra).channels), 6)   # survives a restart
+
+    def test_extras_alone_are_not_a_guide(self):
+        def slow():
+            raise TimeoutError("Connection timed out")
+        g = Guide(self.path, slow, clock=lambda: self.now[0], extra_path=self.extra)
+        with self.assertLogs("adswap.remote", "ERROR"):
+            g.refresh()
+        self.assertEqual((len(g.channels), g.listed()), (1, []))     # the page says why instead of one odd channel
+        g = self.guide()
+        self.assertEqual(g.listed(), g.channels)
 
     def test_no_learning_without_a_guide(self):
         g = Guide(self.path, rows, clock=lambda: self.now[0], extra_path=self.extra)
