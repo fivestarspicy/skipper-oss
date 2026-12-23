@@ -36,7 +36,7 @@ svg { display: block; fill: none; stroke: currentColor; stroke-width: 2; stroke-
 
 /* ---------- the one screen ---------- */
 #main { position: fixed; inset: 0; max-width: 540px; margin: 0 auto; display: flex; flex-direction: column;
-        padding: max(10px, env(safe-area-inset-top)) var(--side) calc(var(--peek) + 14px); transform-origin: 50% 0; will-change: transform; }
+        touch-action: none; padding: max(10px, env(safe-area-inset-top)) var(--side) calc(var(--peek) + 14px); transform-origin: 50% 0; will-change: transform; }
 header { display: flex; align-items: center; justify-content: space-between; height: 48px; flex: none; }
 #status { display: flex; align-items: center; gap: 9px; font-size: 15px; font-weight: 500; color: var(--dim); }
 #status i { width: 8px; height: 8px; border-radius: 50%; background: var(--dim); transition: background-color .3s; }
@@ -50,8 +50,8 @@ header { display: flex; align-items: center; justify-content: space-between; hei
 
 /* the tv: what's on is written on it, and skipper's picture comes down over it like it does on the real one */
 #stageWrap { flex: 1 1 auto; display: grid; place-items: center; min-height: 0; padding: 8px 0; container-type: size; }
-#stage { position: relative; width: min(100cqw, 100cqh * 16 / 9); aspect-ratio: 16 / 9; touch-action: none; }
-#glow { position: absolute; inset: -9% -6% -16%; border-radius: 50%; opacity: .32; transition: opacity .8s;
+#stage { position: relative; width: 100%; width: min(100cqw, 100cqh * 16 / 9); aspect-ratio: 16 / 9; touch-action: none; }
+#glow { position: absolute; inset: -9% -6% -16%; border-radius: 50%; opacity: .42; transition: opacity .8s;
         background: radial-gradient(closest-side, var(--g1, #1c4a43), transparent); }
 #screen { position: absolute; inset: 0; border-radius: 20px; overflow: hidden; isolation: isolate; background: #151513;
           box-shadow: inset 0 0 0 1px rgba(255,255,255,.08), 0 18px 40px rgba(0,0,0,.45); }
@@ -64,8 +64,8 @@ header { display: flex; align-items: center; justify-content: space-between; hei
 #peek.on { opacity: 1; }
 #peek.on + #words { background: linear-gradient(transparent 30%, rgba(0,0,0,.78)); }
 #words { position: absolute; inset: 0; padding: 5.5% 6%; display: flex; flex-direction: column; justify-content: flex-end; transition: opacity .3s; }
-#channel { font-size: 15px; font-weight: 600; color: rgba(255,255,255,.72); }
-#title { font-size: clamp(22px, 8.2cqw, 40px); font-weight: 700; letter-spacing: -.022em; line-height: 1.08; margin-top: 3px; text-wrap: balance;
+#channel { flex: none; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 15px; font-weight: 600; color: rgba(255,255,255,.72); }
+#title { font-size: 28px; font-size: clamp(22px, 8.2cqw, 40px); font-weight: 700; letter-spacing: -.022em; line-height: 1.08; margin-top: 3px; text-wrap: balance;
          display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; padding-bottom: .06em; }
 #title.long { font-size: clamp(19px, 6cqw, 30px); }
 #sub, #skipLine { font-size: 14px; color: rgba(255,255,255,.7); margin-top: 4px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -117,7 +117,7 @@ header { display: flex; align-items: center; justify-content: space-between; hei
 #fix span { position: relative; display: inline-block; }
 #hint { flex: none; height: 34px; padding-top: 10px; text-align: center; font-size: 14px; color: var(--dim); font-variant-numeric: tabular-nums;
         overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.away #keys, .away #fix { opacity: .35; }
+.away #keys, .away #fix, .early #keys, .early #fix { opacity: .35; }
 #keys, #fix { transition: opacity .3s, transform .45s var(--pop), background-color .25s; }
 
 /* ---------- sheets ---------- */
@@ -237,7 +237,7 @@ button.item:active { background: var(--fill); }
 }
 </style>
 </head>
-<body>
+<body class="early">
 
 <main id="main">
   <header>
@@ -467,22 +467,32 @@ class Speed {
 // ---------- state: what the box says, plus what you just asked for until the box has caught up ----------
 let state = null, lastOk = 0, askedAt = 0, fails = 0, locked = false, polling = false, pollTimer = null;
 const want = {};          // paused / covered / enabled / train / captions / detector / key -> {v, until}
-function expect(k, v, ms) { want[k] = {v, until: Date.now() + (ms || 9000)}; if (state) render(); }
 function now(k, real) {
   const w = want[k];
   if (!w) return real;
+  if (w.open) return w.v;                       // still on its way: an old answer can't cancel it
   if (w.v === real || Date.now() > w.until) { delete want[k]; return real; }
   return w.v;
 }
 
-let line = Promise.resolve();   // one request at a time and in order: three quick taps on "back" are 45 seconds
+// one request at a time and in order: three quick taps on "back" are 45 seconds. if the box doesn't answer, the taps
+// waiting behind that one are dropped: a pause that lands a minute late is worse than none
+let line = Promise.resolve(), round = 0;
 function act(action, extra, wants) {
-  if (wants) Object.keys(wants).forEach(k => expect(k, wants[k], k === "key" ? 45000 : 9000));
-  const mine = wants && Object.keys(wants).map(k => [k, want[k]]);
-  const job = line.then(() => api("/api/action", Object.assign({action}, extra || {})));
+  const mine = Object.keys(wants || {}).map(k => [k, want[k] = {v: wants[k], open: true, from: state && state.tv ? state.tv.key : null}]), my = round;
+  if (mine.length && state) render();
+  const job = line.then(() => {
+    if (my !== round) throw new Error("unreachable");
+    return api("/api/action", Object.assign({action}, extra || {}));
+  });
   line = job.catch(() => {});
-  return job.then(j => { poll(true); return j; }, e => {
-    (mine || []).forEach(([k, w]) => { if (want[k] === w) delete want[k]; });   // it didn't happen: show the truth again
+  return job.then(j => {
+    mine.forEach(([k, w]) => { w.open = false; w.until = Date.now() + (k === "key" ? 45000 : 9000); });
+    poll(true);
+    return j;
+  }, e => {
+    if (e.message === "unreachable" && my === round) round++;
+    mine.forEach(([k, w]) => { if (want[k] === w) delete want[k]; });   // it didn't happen: show the truth again
     say(plain(e.message));
     if (state) render();
     poll(true);
@@ -542,7 +552,12 @@ const chanOf = key => guide && guide.channels.find(c => c.key === key);
 let covered = false, canCover = false, covSince = 0, heldUntil = 0, playing = false, curKey = null, noteSeen = null;
 function render() {
   const s = state, a = s.adswap, tv = s.tv, g = s.guide;
-  const real = tv ? tv.key : null, key = now("key", real), tuning = key !== real, target = tuning ? chanOf(key) : null;
+  const real = tv ? tv.key : null, w = want.key;
+  if (w && !w.open && w.v !== real) {
+    if (tv && tv.has_video && real !== w.from) delete want.key;       // it opened, but the guide has no id for it
+    else if (Date.now() > w.until && chanOf(w.v)) say(plain("can't open " + chanOf(w.v).name + " from here"));
+  }
+  const key = now("key", real), tuning = key !== real, target = tuning ? chanOf(key) : null;
 
   // the tv's words
   const paused = tv ? now("paused", !!tv.paused) : false;
@@ -555,6 +570,7 @@ function render() {
   }
   if (ch === title) ch = "";
   swap("title", title); swap("channel", ch); put("sub", sub);
+  document.body.classList.remove("early");
   $("title").classList.toggle("long", title.length > 34);
   $("stage").classList.toggle("tuning", tuning);
   put("skipLine", a.skipmap ? a.skipmap[0].toUpperCase() + a.skipmap.slice(1) : ""); $("skipLine").classList.toggle("hide", !a.skipmap || tuning);
@@ -573,7 +589,7 @@ function render() {
   covered = !!tv && a.alive && on && !tuning && now("covered", !!a.covered);
   canCover = !!tv && a.alive && on && !tuning;
   if (covered && !was) covSince = breakStart(a) || Date.now();
-  if (!drag) coverAt.go(covered ? 1 : 0);
+  if (!drag && covered !== was) coverAt.go(covered ? 1 : 0);
   heldUntil = a.override && a.override.show === "tv" && !covered ? Date.now() + a.override.left_s * 1000 : 0;
   const fix = !a.alive ? "Cover this ad" : !on ? "Turn on ad covering" : covered ? "Show the game" : "Cover this ad";
   if ($("fixText").textContent !== fix) swap("fixText", fix);
@@ -642,6 +658,7 @@ function tickTimes() {
 // ---------- the cover: tap the button, or pull it down and push it up with a finger ----------
 const coverAt = new Spring(0, x => {
   $("cover").style.transform = "translateY(" + ((x - 1) * 84.5) + "%)";      // 84.5% of itself = the whole screen and a bit
+  $("cover").firstElementChild.style.opacity = String(Math.max(0, Math.min(1, x * 2.5 - .8)));    // no "ad break" until it really is one
   $("words").style.transform = "translateY(" + (Math.max(0, x) * 14) + "%)";
 }, 210, 23);
 function setCover(on) {
@@ -677,6 +694,18 @@ const drop = () => {
 };
 $("screen").addEventListener("pointerup", drop);
 $("screen").addEventListener("pointercancel", drop);
+
+// the first time on this phone the picture peeks in from the top once: that's how you find out it can be pulled
+let peeked = true;
+try { peeked = !!localStorage.getItem("skipper-peeked"); } catch (e) {}
+function peekIn() {
+  if (peeked || !canCover || covered || drag || calm.matches || sheets.some(s => s.up)) return;
+  peeked = true;
+  try { localStorage.setItem("skipper-peeked", "1"); } catch (e) {}
+  coverAt.go(.26);
+  setTimeout(() => { if (!drag) coverAt.go(covered ? 1 : 0); }, 420);
+}
+setTimeout(() => setInterval(peekIn, 1000), 1500);
 
 // the box's own cover picture, so the phone shows the same thing the tv does
 (async () => {
@@ -886,7 +915,7 @@ function drawGuide() {
     if (hit.length) hit.forEach(c => out.push(row(c)));
     else { const e = el("div", "empty"); e.appendChild(el("strong", "", "Nothing found")); e.appendChild(el("span", "", "Try a team, a show or a channel name.")); out.push(e); }
   } else {
-    add("Live games", pick(sec.sports), row); add("Favorites", pick(sec.favorites), row); add("All channels", pick(sec.all), row);
+    add("Live games", pick(sec.sports), row); add("Favorites", pick(sec.favorites.filter(k => !sec.sports.includes(k))), row); add("All channels", pick(sec.all), row);
   }
   list.replaceChildren(...out);
   const seen = new Set(), quick = pick(sec.sports.concat(sec.favorites)).filter(c => (c.url || c.join) && !seen.has(c.key) && seen.add(c.key)).slice(0, 12);
@@ -897,6 +926,11 @@ function markCurrent() { document.querySelectorAll("[data-key]").forEach(b => b.
 let searchTimer = null;
 $("search").addEventListener("input", () => { clearTimeout(searchTimer); searchTimer = setTimeout(() => { drawGuide(); $("list").scrollTop = 0; }, 100); });
 $("search").addEventListener("keydown", e => { if (e.key === "Enter") e.target.blur(); });
+$("search").addEventListener("blur", () => scrollTo(0, 0));           // ios can leave the page pushed up
+if (window.visualViewport) visualViewport.addEventListener("resize", () => {   // the last results stay reachable above the keyboard
+  const keys = Math.max(0, innerHeight - visualViewport.height);
+  $("list").style.paddingBottom = keys > 80 ? keys + 24 + "px" : "";
+});
 
 // ---------- the real picture, when the box runs with --peek: about one frame a second ----------
 let peekOk = false, peekUrl = null;
@@ -1059,6 +1093,7 @@ $("revMore").addEventListener("click", () => revLoad(true));
 
 light("");
 drawGuide();
+health();
 poll();
 </script>
 </body>

@@ -768,7 +768,7 @@ class Checks(unittest.TestCase):
             self.assertIn(f'data-mode="{m}"', html)
 
     def test_page_words_are_for_people(self):
-        body = remote.PAGE.read_text().split("<body>")[1].split("<script>")[0]
+        body = remote.PAGE.read_text().split("<body")[1].split("<script>")[0]
         words = re.sub(r"<[^>]*>", " ", body).lower()
         for w in ("adswap", "detector", "survivor by title", "exception"):
             self.assertNotIn(w, words)
