@@ -109,12 +109,13 @@ for f in Inter-Regular Inter-Medium Inter-SemiBold Inter-Bold InterDisplay-Extra
   cp "$IMG/fonts/$f.woff2" /usr/local/lib/skipper-setup/web/fonts/    # the site's fonts (OFL), staged by build.sh
 done
 cp "$IMG"/fonts/LICENSE-*.txt /usr/local/lib/skipper-setup/web/fonts/
-chown -R root:root /usr/local/lib/skipper-setup /etc/systemd/system/skipper-*.service /etc/systemd/user/skipper-setup-screen.service \
+chown -R root:root /usr/local/lib/skipper-setup /etc/systemd/system/skipper-*.service /etc/systemd/user/skipper-*.service \
   /etc/xdg/autostart/skipper-session.desktop /etc/NetworkManager/dnsmasq-shared.d/skipper-captive.conf
 systemctl enable skipper-firstboot.service skipper-setup.service ssh.service NetworkManager.service avahi-daemon.service
 systemctl set-default graphical.target
 python3 -c "import qrcode, websocket, nacl.secret; print('setup deps ok')"
-python3 -m py_compile /usr/local/lib/skipper-setup/skipper_setup.py
+python3 -m py_compile /usr/local/lib/skipper-setup/skipper_setup.py /usr/local/lib/skipper-setup/card.py
+python3 -c "import gi; gi.require_version('GtkLayerShell', '0.1')"   # the tv card draws with the system python
 
 say "desktop: log in as $U by itself, wi-fi country US, no screen blanking"
 SUDO_USER=$U USER=$U raspi-config nonint do_boot_behaviour B4 >/dev/null 2>&1 || true

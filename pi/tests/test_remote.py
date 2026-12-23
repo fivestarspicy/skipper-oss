@@ -727,6 +727,12 @@ class Checks(unittest.TestCase):
         self.assertNotIn("innerHTML", html)                         # guide text only ever goes in as text
         self.assertIn("X-Adswap", html)
 
+    def test_only_a_skipper_cards_own_name_goes_in_the_page(self):
+        page = remote.PAGE.read_bytes()
+        self.assertIn(b'const BOX = "skipper-ab12"', remote.named(page, "skipper-ab12"))
+        for other in ("raspberrypi", 'skipper-ab12"</script>', "skipper-kitchen"):    # not unique, or not ours
+            self.assertIn(b'const BOX = "";', remote.named(page, other))
+
 
 class Http(Base):
     def setUp(self):

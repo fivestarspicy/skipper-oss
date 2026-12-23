@@ -33,6 +33,7 @@ import ipaddress
 import json
 import logging
 import re
+import socket
 import struct
 import sys
 import threading
@@ -1155,8 +1156,13 @@ MANIFEST = {"name": "tv remote", "short_name": "remote", "start_url": "/", "disp
 PAGE = Path(__file__).with_name("remote.html")
 
 
+def named(page, hostname):
+    """the page with the box's name in it, if it has one of its own (the sd card image makes skipper-ab12)."""
+    return page.replace(b"{{box}}", hostname.encode() if re.fullmatch(r"skipper-[0-9a-f]{4}", hostname) else b"")
+
+
 def make_handler(remote, token=None, page=None):
-    page_bytes = page if page is not None else PAGE.read_bytes()
+    page_bytes = named(page if page is not None else PAGE.read_bytes(), socket.gethostname().lower())
     icon = png_icon()
 
     class Handler(BaseHTTPRequestHandler):

@@ -212,7 +212,7 @@ footer { color: var(--dim); font-size: 13px; text-align: center; padding: 6px 12
   <div class="list" id="list"></div>
 </section>
 
-<footer>volume and mute: use the tv's own remote. adswap mutes the ads by itself.</footer>
+<footer><span id="box" class="hide"></span>volume and mute: use the tv's own remote. adswap mutes the ads by itself.</footer>
 
 <script>
 "use strict";
@@ -226,6 +226,21 @@ try {
   if (t) { localStorage.setItem("adswap-token", t); history.replaceState(null, "", "/"); }
   token = localStorage.getItem("adswap-token") || "";
 } catch (e) {}
+
+// a skipper card's own name (skipper-ab12), filled in by the box, else empty. two boxes in one house: this says which one
+// you're holding. the router can give the box a new address any day, and a link saved to the home screen would die with
+// it, so once this phone has shown it can reach the box by name, move there.
+const BOX = "{{box}}";
+if (/^skipper-[0-9a-f]{4}$/.test(BOX)) {
+  document.title = "TV remote " + BOX;
+  $("box").textContent = "this is " + BOX + ". lost this page? unplug skipper and plug it back in: the tv shows a code for it. ";
+  $("box").classList.remove("hide");
+  if (/^[0-9.]+$/.test(location.hostname)) {
+    const home = "http://" + BOX + ".local:" + location.port + "/", probe = new Image();
+    probe.onload = () => location.replace(home + (token ? "?token=" + encodeURIComponent(token) : ""));
+    probe.src = home + "icon.png?" + Date.now();
+  }
+}
 
 async function api(path, body) {
   const opt = {method: body ? "POST" : "GET", cache: "no-store",

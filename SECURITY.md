@@ -62,7 +62,7 @@ Skipper looks at the picture on the Pi itself. We have no server, so there's now
 
 Installed on your own Raspberry Pi OS: **nothing**. Chromium's control port (9222) only answers on the Pi itself.
 
-The SD card image is a whole system, so it has more on: SSH, with a password each box makes for itself on its first start, the phone remote on port 8080, and a setup page on port 80 that goes away after setup.
+The SD card image is a whole system, so it has more on: SSH, with a password each box makes for itself on its first start, the phone remote on port 8080, and a setup page on port 80 that closes after setup. The page only opens again when the Pi has no network or YouTube TV is signed out, with a new code on the TV.
 
 **Setting up from your phone (SD card image only) is encrypted between your phone and the Pi.** During setup, your phone can act as the TV's keyboard. What you type, your taps, the picture of the TV and the Pi's admin password are all encrypted, with a key made from a code in the QR link on your TV. That code never crosses the network, and your phone shows no certificate warnings.
 

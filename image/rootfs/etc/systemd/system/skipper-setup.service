@@ -1,10 +1,11 @@
 [Unit]
-Description=Skipper: first-time setup (Wi-Fi hotspot + setup page, YouTube TV sign-in helper)
+Description=Skipper: first-time setup, and the way back in later (remote QR code, new Wi-Fi, signed out)
 Wants=NetworkManager.service
 After=NetworkManager.service skipper-firstboot.service
-ConditionPathExists=!/var/lib/skipper/setup.done
 
 [Service]
+# the tv card's text (card.json); gone again when this stops
+RuntimeDirectory=skipper
 ExecStart=/usr/bin/python3 /usr/local/lib/skipper-setup/skipper_setup.py --port 80
 Restart=on-failure
 RestartSec=3

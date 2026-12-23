@@ -30,6 +30,19 @@ itself if one doesn't start). see [updates.md](updates.md).
 setup and on your phone at the end. you don't need it to watch. it's the password for user `skipper` over ssh
 (`ssh skipper@skipper-xxxx.local`) and for `sudo`. lost it? flash the card again (you'll sign in to youtube tv again).
 
+**stuck? unplug the pi and plug it back in.** that one move is the way back from all of these, with no keyboard:
+
+| what happened | what the tv does |
+| --- | --- |
+| lost the remote's link, or a new phone | after every start, a card in the corner shows the remote's qr code and address (`skipper-xxxx.local:8080`) for two minutes |
+| new router, new wi-fi password, moved house | after 3 minutes without a network, the wi-fi step from setup comes back. the saved wi-fi is still tried every 5 minutes, so a router that was only slow fixes itself |
+| youtube tv is signed out | no restart needed: after a minute the card shows the sign-in code, and your phone is the tv's keyboard again |
+
+two boxes in one house: each has its own name (`skipper-xxxx`), on its card and at the bottom of its remote. a saved link
+moves from the box's number to its name when your phone can reach it that way, so it survives the router handing out new
+numbers. cards flashed with v0.2.0 or older don't have any of this: updates don't touch the setup part, so flash the new
+image to get it.
+
 **start over:** flash the card again. or, to redo only the wi-fi and sign-in steps: `sudo rm /var/lib/skipper/setup.done
 /var/lib/skipper/phase && sudo reboot`.
 
@@ -57,7 +70,8 @@ the official raspberry pi os (64-bit, with desktop) at build time, plus:
 | 3 | the desktop logs in; a kiosk chromium shows the setup page on the tv | `/etc/xdg/autostart/skipper-session.desktop` → `session-start` → `skipper-setup-screen.service` (user) |
 | | if that page isn't up after 2 minutes, the setup server writes the same thing as plain text on the tv: the hotspot's name and password, then the setup link | `Setup.text_fallback` |
 | 4 | after the wi-fi works and someone starts the sign-in: the setup screen goes, `adswap-chromium`, `adswap-live` and `adswap-remote` are enabled and started | `Units.to_signin` |
-| 5 | youtube tv is signed in (the tab stays on tv.youtube.com, off /welcome), they tap "I'm signed in", 3 hours pass, or the box restarts: `/var/lib/skipper/setup.done`. the server keeps the "done" page up 30 more minutes, then exits for good | `Setup.finish` |
+| 5 | youtube tv is signed in (the tab stays on tv.youtube.com, off /welcome), they tap "I'm signed in", 3 hours pass, or the box restarts: `/var/lib/skipper/setup.done`. the server keeps the "done" page up 30 more minutes, then closes port 80 | `Setup.finish` |
+| later | on every start, the same service (`Care`) puts the remote's code on the tv, and opens port 80 again only while there is no network or youtube tv is signed out. `skipper-card.service` (user) draws the card | `Care`, `card.py` |
 
 ### no shared secrets
 
@@ -73,7 +87,7 @@ nothing secret is the same on two boxes, or known to whoever built the image:
   cross-site requests).
 - the home wi-fi password is written straight to networkmanager's keyfile (root only), never put on a command line.
 - the sign-in helper forwards taps and typing to chromium's devtools port, which stays on localhost. it only works
-  during setup, and the server exits 30 minutes after setup is done.
+  during setup or while youtube tv is signed out, and closes 30 minutes after.
 - what goes between the phone and the box is encrypted, though the page itself is plain http (phones would warn about
   any certificate a box could make for itself). the tv's qr code ends in `#` and a random code. browsers never send that
   part over the network, so only the phone and the box have it, and both make their keys from it (nacl secretbox:
