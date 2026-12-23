@@ -7,218 +7,351 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="apple-mobile-web-app-title" content="TV remote">
-<meta name="theme-color" content="#0d1117">
+<meta name="theme-color" content="#0c0c0b">
+<meta name="color-scheme" content="dark">
 <meta name="referrer" content="no-referrer">
 <link rel="manifest" href="/manifest.webmanifest">
 <link rel="apple-touch-icon" href="/apple-touch-icon.png">
 <title>TV remote</title>
 <style>
 :root {
-  --bg: #0d1117; --card: #161b22; --card2: #1f2630; --line: #2a3340; --text: #e6edf3; --dim: #8b98a8;
-  --accent: #4c9bff; --good: #3fb950; --warn: #d29922; --bad: #f85149; --radius: 16px;
+  --bg: #0c0c0b; --sheet: #1b1b19; --fill: rgba(255,255,255,.09); --fill2: rgba(255,255,255,.16); --line: rgba(255,255,255,.09);
+  --text: #f6f4ee; --dim: #a3a199; --acc: #ff7a33; --good: #4cc38a; --bad: #ff6b5e;
+  --ease: cubic-bezier(.32,.72,0,1);          /* settles like a sheet */
+  --pop: cubic-bezier(.34,1.45,.64,1);        /* a little past, then back */
+  --side: max(18px, env(safe-area-inset-left), env(safe-area-inset-right));
+  --peek: 176px;                              /* how much of the channel sheet shows when it is down */
 }
-* { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
-html, body { margin: 0; background: var(--bg); color: var(--text); }
-body {
-  font: 17px/1.35 -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
-  padding: max(12px, env(safe-area-inset-top)) max(12px, env(safe-area-inset-right))
-           max(24px, env(safe-area-inset-bottom)) max(12px, env(safe-area-inset-left));
-  max-width: 560px; margin: 0 auto; -webkit-user-select: none; user-select: none;
-  -webkit-text-size-adjust: 100%;
-}
-section { min-width: 0; background: var(--card); border-radius: var(--radius); padding: 14px; margin-bottom: 12px; }
-h2 { font-size: 13px; letter-spacing: .08em; text-transform: uppercase; color: var(--dim); margin: 0 0 10px; font-weight: 600; }
-button { font: inherit; color: var(--text); background: var(--card2); border: 1px solid var(--line); border-radius: 14px;
-         min-height: 60px; padding: 8px 10px; touch-action: manipulation; cursor: pointer; }
-button:active:not(:disabled) { background: #2b3542; transform: scale(.98); }
-button:disabled { opacity: .45; }
+* { box-sizing: border-box; -webkit-tap-highlight-color: transparent; min-width: 0; }
+html, body { margin: 0; height: 100%; background: var(--bg); color: var(--text); overflow: hidden; overscroll-behavior: none; }
+body { font: 17px/1.35 -apple-system, BlinkMacSystemFont, "SF Pro Text", Inter, "Segoe UI", Roboto, system-ui, sans-serif;
+       -webkit-font-smoothing: antialiased; -webkit-user-select: none; user-select: none; -webkit-text-size-adjust: 100%; }
+button { font: inherit; color: inherit; background: none; border: 0; padding: 0; margin: 0; touch-action: manipulation; cursor: pointer; }
+button:disabled { cursor: default; }
+:focus-visible { outline: 3px solid var(--acc); outline-offset: 3px; }
+svg { display: block; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
 .hide { display: none !important; }
+.press { transition: transform .45s var(--pop), background-color .25s, opacity .25s; }
+.press:active:not(:disabled) { transform: scale(.94); transition-duration: .09s, .09s, .25s; }
 
-/* now playing */
-#channel { font-size: 24px; font-weight: 700; }
-#title { font-size: 18px; margin-top: 2px; }
-#skipLine, #showLine { color: var(--dim); font-size: 14px; margin-top: 6px; }
-#sub { color: var(--dim); font-size: 14px; margin-top: 2px; min-height: 1em; }
-.row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-top: 10px; }
-.pill { display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px; border-radius: 999px; background: var(--card2);
-        font-size: 14px; border: 1px solid var(--line); }
-.dot { width: 9px; height: 9px; border-radius: 50%; background: var(--dim); }
-.dot.good { background: var(--good); } .dot.warn { background: var(--warn); } .dot.bad { background: var(--bad); }
-#msg { margin-top: 10px; padding: 10px 12px; border-radius: 12px; font-size: 15px; background: #13233a; border: 1px solid #23406a; }
-#msg.err { background: #3a1416; border-color: #6e2328; }
+/* ---------- the one screen ---------- */
+#main { position: fixed; inset: 0; max-width: 540px; margin: 0 auto; display: flex; flex-direction: column;
+        touch-action: none; padding: max(10px, env(safe-area-inset-top)) var(--side) calc(var(--peek) + 14px); transform-origin: 50% 0; will-change: transform; }
+header { display: flex; align-items: center; justify-content: space-between; height: 48px; flex: none; }
+#status { display: flex; align-items: center; gap: 9px; font-size: 15px; font-weight: 500; color: var(--dim); }
+#status i { width: 8px; height: 8px; border-radius: 50%; background: var(--dim); transition: background-color .3s; }
+#status[data-s="good"] i { background: var(--good); }
+#status[data-s="ad"] i { background: var(--acc); }
+#status[data-s="bad"] i { background: var(--bad); }
+#status[data-s="wait"] i { animation: breathe 1.4s ease-in-out infinite; }
+@keyframes breathe { 50% { opacity: .25; } }
+.round { width: 44px; height: 44px; border-radius: 50%; display: grid; place-items: center; background: var(--fill); flex: none; }
+.round svg { width: 20px; height: 20px; }
 
-/* buttons */
-.grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.3fr) minmax(0, 1fr); gap: 10px; }
-.grid button { min-height: 76px; font-size: 16px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; }
-.grid .big { font-size: 20px; font-weight: 700; background: #1d3a66; border-color: #2d5a9c; }
-.ico { font-size: 26px; line-height: 1; }
-
-/* adswap */
-.switch { display: flex; align-items: center; justify-content: space-between; min-height: 60px; width: 100%; text-align: left; }
-.knob { width: 58px; height: 34px; border-radius: 17px; background: #3a4350; position: relative; flex: none; transition: background .15s; }
-.knob::after { content: ""; position: absolute; top: 3px; left: 3px; width: 28px; height: 28px; border-radius: 50%; background: #fff; transition: left .15s; }
-.switch[aria-checked="true"] .knob { background: var(--good); }
-.switch[aria-checked="true"] .knob::after { left: 27px; }
-.mark { width: 100%; margin-top: 10px; min-height: 64px; font-size: 18px; font-weight: 600; }
-#notAd { background: #1e3b22; border-color: #2e6b37; }
-#isAd { background: #3b2a12; border-color: #6b4d1e; }
-#override { margin-top: 10px; color: var(--dim); font-size: 15px; display: flex; align-items: center; justify-content: space-between; gap: 10px; }
-#override button { min-height: 48px; }
-
-/* guide */
-.tools { display: flex; gap: 8px; }
-#search { flex: 1; font: inherit; font-size: 17px; color: var(--text); background: var(--card2); border: 1px solid var(--line);
-          border-radius: 12px; padding: 0 12px; min-height: 50px; -webkit-user-select: text; user-select: text; }
-#refresh { min-height: 50px; min-width: 50px; font-size: 20px; }
-#guideInfo { color: var(--dim); font-size: 13px; margin: 8px 2px 0; }
-.list h3 { font-size: 13px; letter-spacing: .06em; text-transform: uppercase; color: var(--dim); margin: 16px 2px 6px; font-weight: 600; }
-.ch { display: block; width: 100%; text-align: left; margin: 6px 0; padding: 10px 12px; min-height: 64px; border-radius: 12px; }
-.ch.on { border-color: var(--accent); background: #142640; }
-.ch .n { font-weight: 700; display: flex; justify-content: space-between; gap: 8px; }
-.ch .n small { font-weight: 400; color: var(--warn); font-size: 12px; }
-.ch .t { margin-top: 2px; }
-.ch .x { color: var(--dim); font-size: 13px; margin-top: 2px; }
-.ch .t, .ch .x { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.empty { color: var(--dim); font-size: 15px; padding: 8px 2px; }
-/* peek + train */
-#peekBox { position: relative; margin-top: 12px; border-radius: 12px; overflow: hidden; background: #000; aspect-ratio: 16 / 9; }
-#peek { width: 100%; height: 100%; object-fit: cover; display: block; opacity: 0; transition: opacity .25s; }
+/* the tv: what's on is written on it, and skipper's picture comes down over it like it does on the real one */
+#stageWrap { flex: 1 1 auto; display: grid; place-items: center; min-height: 0; padding: 8px 0; container-type: size; }
+#stage { position: relative; width: 100%; width: min(100cqw, 100cqh * 16 / 9); aspect-ratio: 16 / 9; touch-action: none; }
+#glow { position: absolute; inset: -9% -6% -16%; border-radius: 50%; opacity: .42; transition: opacity .8s;
+        background: radial-gradient(closest-side, var(--g1, #1c4a43), transparent); }
+#screen { position: absolute; inset: 0; border-radius: 20px; overflow: hidden; isolation: isolate; background: #151513;
+          box-shadow: inset 0 0 0 1px rgba(255,255,255,.08), 0 18px 40px rgba(0,0,0,.45); }
+#light { position: absolute; inset: -30%; transition: opacity .6s;
+         background: radial-gradient(52% 62% at 74% 20%, var(--g1, #2c8f7d), transparent), radial-gradient(60% 66% at 18% 82%, var(--g2, #1d5a68), transparent);
+         animation: drift 26s ease-in-out infinite alternate; }
+@keyframes drift { to { transform: translate3d(-9%, 6%, 0) scale(1.12); } }
+.still #light { animation-play-state: paused; }
+#peek { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; opacity: 0; transition: opacity .4s; }
 #peek.on { opacity: 1; }
-#peekTag { position: absolute; left: 8px; top: 8px; padding: 3px 9px; border-radius: 999px; font-size: 13px; font-weight: 600;
-           background: rgba(0,0,0,.6); border: 1px solid rgba(255,255,255,.25); }
-#peekTag.cov { background: rgba(120,70,10,.8); }
-/* train mode: the question + the two answers live in a bar pinned to the bottom (thumb reach) */
-#dock { position: fixed; left: 0; right: 0; bottom: 0; z-index: 10; padding: 10px max(12px, env(safe-area-inset-left)) max(14px, env(safe-area-inset-bottom));
-        background: rgba(13,17,23,.82); -webkit-backdrop-filter: blur(18px) saturate(160%); backdrop-filter: blur(18px) saturate(160%);
-        border-top: 1px solid rgba(255,255,255,.08); }
-#dock .inner { max-width: 560px; margin: 0 auto; }
-#dock .ask { margin-top: 0; }
-#dock .duo button { min-height: 92px; border-radius: 18px; }
-body.docked { padding-bottom: 200px; }
-.ask { margin-top: 12px; font-size: 16px; font-weight: 600; }
-.ask span { display: block; font-weight: 400; font-size: 14px; color: var(--dim); margin-top: 2px; }
-.duo { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 10px; }
-.duo button { min-height: 84px; font-size: 22px; font-weight: 700; }
-#tAd { background: #3b2a12; border-color: #6b4d1e; } #tShow { background: #1e3b22; border-color: #2e6b37; }
-.duo button.guess { outline: 3px solid var(--accent); outline-offset: -3px; }
-.duo small { display: block; font-size: 12px; font-weight: 400; color: var(--dim); }
-#sw2 { margin-top: 8px; }
-#explain { margin-top: 12px; font-size: 15px; padding: 10px 12px; border-radius: 12px; background: var(--card2); border: 1px solid var(--line); }
-#explain.unsure { border-color: var(--warn); background: #2e2410; }
-#explain .hint { display: block; color: var(--dim); font-size: 13px; margin-top: 4px; }
-#chart { width: 100%; height: 120px; display: block; margin-top: 10px; border-radius: 10px; background: #0b0f14; }
-.legend { color: var(--dim); font-size: 12px; margin-top: 4px; display: flex; gap: 10px; flex-wrap: wrap; }
-.legend i { display: inline-block; width: 12px; height: 3px; vertical-align: middle; margin-right: 4px; }
-.mixbar { display: flex; height: 10px; border-radius: 5px; overflow: hidden; margin-top: 10px; background: var(--card2); }
+#peek.on + #words { background: linear-gradient(transparent 30%, rgba(0,0,0,.78)); }
+#words { position: absolute; inset: 0; padding: 5.5% 6%; display: flex; flex-direction: column; justify-content: flex-end; transition: opacity .3s; }
+#channel { flex: none; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 15px; font-weight: 600; color: rgba(255,255,255,.72); }
+#title { font-size: 28px; font-size: clamp(22px, 8.2cqw, 40px); font-weight: 700; letter-spacing: -.022em; line-height: 1.08; margin-top: 3px; text-wrap: balance;
+         display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; padding-bottom: .06em; }
+#title.long { font-size: clamp(19px, 6cqw, 30px); }
+#sub, #skipLine { font-size: 14px; color: rgba(255,255,255,.7); margin-top: 4px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#sub { white-space: normal; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
+#sub:empty { display: none; }
+#halt { position: absolute; top: 5.5%; right: 5%; font-size: 13px; font-weight: 600; padding: 4px 10px; border-radius: 99px; background: rgba(0,0,0,.45);
+        opacity: 0; transform: scale(.8); transition: opacity .2s, transform .4s var(--pop); }
+#halt.on { opacity: 1; transform: none; }
+#cover { position: absolute; left: 0; right: 0; top: -20%; height: 120%; transform: translateY(-101%); will-change: transform;
+         background: #24414a center / cover; box-shadow: 0 10px 30px rgba(0,0,0,.5); }
+#cover::after { content: ""; position: absolute; inset: 40% 0 0; background: linear-gradient(transparent, rgba(0,0,0,.62)); }
+#cover div { position: absolute; left: 6%; right: 6%; bottom: 6%; z-index: 1; display: flex; justify-content: space-between; align-items: baseline;
+             font-size: clamp(22px, 7cqw, 34px); font-weight: 700; letter-spacing: -.02em; }
+#coverTime { font-variant-numeric: tabular-nums; font-weight: 500; letter-spacing: 0; font-size: .72em; opacity: .85; }
+#under { position: absolute; z-index: 3; right: 4%; top: 7%; width: 36%; aspect-ratio: 16 / 9; object-fit: cover; border-radius: 9px;
+         box-shadow: 0 0 0 1.5px rgba(255,255,255,.75), 0 6px 18px rgba(0,0,0,.4); opacity: 0; transform: scale(.7); transform-origin: 100% 0;
+         transition: opacity .25s, transform .5s var(--pop); pointer-events: none; }
+#under.on { opacity: 1; transform: none; }
+#jump { position: absolute; z-index: 4; left: 50%; top: 27%; padding: 10px 18px; border-radius: 99px; font-size: 20px; font-weight: 700; background: rgba(0,0,0,.66);
+        font-variant-numeric: tabular-nums; opacity: 0; transform: translate(-50%,-50%) scale(.8); transition: opacity .25s, transform .4s var(--pop); pointer-events: none; }
+#jump.on { opacity: 1; transform: translate(-50%,-50%); }
+#stage.tuning #words { opacity: .55; }
+#sweep { position: absolute; inset: 0; opacity: 0; pointer-events: none; }
+#sweep::before { content: ""; position: absolute; inset: 0; background: linear-gradient(100deg, transparent 30%, rgba(255,255,255,.13) 50%, transparent 70%); transform: translateX(-100%); }
+#stage.tuning #sweep { opacity: 1; }
+#stage.tuning #sweep::before { animation: sweep 1.5s ease-in-out infinite; }
+@keyframes sweep { to { transform: translateX(100%); } }
+
+/* play controls */
+#keys { display: flex; align-items: center; justify-content: space-between; flex: none; padding: 10px 0 18px; }
+#keys svg { width: 40px; height: 40px; }
+.key { width: 60px; height: 60px; border-radius: 50%; display: grid; place-items: center; position: relative; }
+.key.small { width: 52px; height: 52px; font-size: 14px; font-weight: 700; letter-spacing: .02em; color: var(--dim); }
+.key.small span { padding: 5px 7px; border-radius: 8px; border: 2px solid currentColor; line-height: 1; transition: background-color .25s, color .25s, border-color .25s; }
+.key.small[aria-pressed="true"] span { background: var(--text); border-color: var(--text); color: #111; }
+.key b { position: absolute; font-size: 12px; font-weight: 700; top: 50%; left: 50%; transform: translate(-50%, -46%); }
+.key:active:not(:disabled) { background: var(--fill); }
+#pp { width: 82px; height: 82px; background: var(--text); color: #111; }
+#pp:active:not(:disabled) { background: #fff; }
+#pp svg { grid-area: 1 / 1; width: 38px; height: 38px; fill: currentColor; stroke: none; transition: transform .35s var(--pop), opacity .18s; }
+#pp[data-is="pause"] .play, #pp[data-is="play"] .pause { transform: scale(.4); opacity: 0; }
+
+/* the one skipper button: it always offers the opposite of what the tv is doing */
+#fix { position: relative; flex: none; width: 100%; height: 60px; border-radius: 19px; background: var(--fill); font-size: 18px; font-weight: 600; overflow: hidden; }
+#fix:active:not(:disabled) { transform: scale(.97); background: var(--fill2); }
+#fix::before { content: ""; position: absolute; inset: 0; background: var(--acc); opacity: 0; transition: opacity .35s; }
+#fix.hot::before { opacity: 1; }
+#fix.hot { color: #1d0d03; }
+#fix span { position: relative; display: inline-block; }
+#hint { flex: none; height: 34px; padding-top: 10px; text-align: center; font-size: 14px; color: var(--dim); font-variant-numeric: tabular-nums;
+        overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.away #keys, .away #fix, .early #keys, .early #fix { opacity: .35; }
+#keys, #fix { transition: opacity .3s, transform .45s var(--pop), background-color .25s; }
+
+/* ---------- sheets ---------- */
+#scrim { position: fixed; inset: 0; background: #000; opacity: 0; pointer-events: none; }
+.sheet { position: fixed; left: 0; right: 0; bottom: 0; max-width: 540px; margin: 0 auto; height: calc(100% - max(44px, env(safe-area-inset-top) + 14px));
+         background: var(--sheet); border-radius: 26px 26px 0 0; box-shadow: inset 0 1px 0 var(--line); will-change: transform; transform: translateY(100%);
+         display: flex; flex-direction: column; }
+.sheet::after { content: ""; position: absolute; left: 0; right: 0; top: 99.9%; height: 40%; background: var(--sheet); }   /* under it, when it springs past the top */
+.sheet { visibility: hidden; }
+.sheet.shown { visibility: visible; }
+.grab { flex: none; padding: 0 var(--side); touch-action: none; cursor: grab; }
+.grab::before { content: ""; display: block; width: 38px; height: 5px; border-radius: 3px; background: rgba(255,255,255,.24); margin: 8px auto 4px; }
+.grab .bar { display: flex; align-items: center; justify-content: space-between; height: 48px; }
+h1 { font-size: 22px; font-weight: 700; letter-spacing: -.015em; margin: 0; }
+.done { font-weight: 600; color: var(--acc); min-height: 44px; min-width: 52px; text-align: right; }
+.body { flex: 1; overflow-y: auto; overscroll-behavior: contain; -webkit-overflow-scrolling: touch; touch-action: pan-y;
+        padding: 4px var(--side) calc(32px + env(safe-area-inset-bottom)); }
+
+/* channels */
+#stack { position: relative; flex: 1; min-height: 0; }
+#stack > * { position: absolute; inset: 0; }
+#strip { display: flex; gap: 10px; align-items: flex-start; overflow-x: auto; overflow-y: hidden; padding: 4px var(--side); scrollbar-width: none; touch-action: pan-x; bottom: auto; }
+#strip::-webkit-scrollbar { display: none; }
+.card { flex: 0 0 158px; height: 92px; border-radius: 16px; background: var(--fill); text-align: left; padding: 11px 13px; display: flex; flex-direction: column; justify-content: space-between; }
+.card strong { font-size: 15px; line-height: 1.2; font-weight: 600; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
+.card small, .ch small { font-size: 13px; color: var(--dim); }
+.card small { display: flex; gap: 7px; align-items: center; white-space: nowrap; }
+.card small span:last-child { overflow: hidden; text-overflow: ellipsis; }
+#strip p { margin: 6px 0; font-size: 15px; color: var(--dim); }
+#full { display: flex; flex-direction: column; opacity: 0; }
+#findBox { flex: none; margin: 2px var(--side) 6px; position: relative; }
+#findBox svg { position: absolute; left: 13px; top: 13px; width: 18px; height: 18px; color: var(--dim); }
+#search { width: 100%; height: 44px; font: inherit; color: var(--text); background: var(--fill); border: 0; border-radius: 13px; padding: 0 14px 0 40px;
+          -webkit-appearance: none; appearance: none; -webkit-user-select: text; user-select: text; }
+#search::placeholder { color: var(--dim); }
+h2 { font-size: 15px; font-weight: 600; color: var(--dim); margin: 20px 0 4px; }
+#list h2:first-child { margin-top: 8px; }
+.ch { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 62px; padding: 9px 0; text-align: left; border-bottom: 1px solid var(--line); transition: opacity .15s; }
+.ch:active:not(:disabled) { opacity: .5; }
+.ch:disabled { opacity: .4; }
+.ch > span:first-child { flex: 1; }
+.ch strong { display: block; font-weight: 600; }
+.ch strong, .ch small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ch small { display: block; font-size: 14px; margin-top: 1px; }
+/* little moving bars: this one is on the tv */
+.eq { display: none; gap: 2px; align-items: flex-end; height: 14px; flex: none; }
+.on .eq { display: flex; }
+.eq u { width: 3px; height: 100%; background: var(--acc); border-radius: 1.5px; transform-origin: 50% 100%; animation: eq .9s ease-in-out infinite alternate; }
+.eq u:nth-child(2) { animation-duration: .65s; } .eq u:nth-child(3) { animation-duration: 1.1s; }
+@keyframes eq { from { transform: scaleY(.25); } to { transform: scaleY(1); } }
+.still .eq u { animation: none; transform: scaleY(.3); }
+.empty { text-align: center; padding: 44px 12px; color: var(--dim); }
+.empty strong { display: block; color: var(--text); font-size: 19px; margin-bottom: 6px; }
+.pill { min-height: 44px; padding: 0 20px; border-radius: 22px; background: var(--fill); font-weight: 600; margin-top: 18px; color: var(--text); }
+.ghost { height: 44px; border-radius: 12px; background: var(--fill); margin: 12px 0; animation: breathe 1.6s ease-in-out infinite; }
+
+/* settings + teach */
+.group { background: var(--fill); border-radius: 18px; margin: 0 0 14px; overflow: hidden; }
+.group + .note { margin: -6px 14px 22px; }
+.note { font-size: 14px; color: var(--dim); }
+.item { display: flex; align-items: center; justify-content: space-between; gap: 14px; width: 100%; min-height: 56px; padding: 9px 16px; text-align: left; }
+.item + .item { box-shadow: inset 0 1px 0 var(--line); }
+button.item:active { background: var(--fill); }
+.item small { display: block; font-size: 14px; color: var(--dim); }
+.item em { font-style: normal; color: var(--dim); flex: none; }
+.item > svg { width: 18px; height: 18px; color: var(--dim); flex: none; }
+.knob { flex: none; width: 51px; height: 31px; border-radius: 16px; background: rgba(255,255,255,.18); position: relative; transition: background-color .3s; }
+.knob::after { content: ""; position: absolute; top: 2px; left: 2px; width: 27px; height: 27px; border-radius: 14px; background: #fff; box-shadow: 0 2px 5px rgba(0,0,0,.3);
+               transition: transform .42s var(--pop), width .2s; }
+.item:active .knob::after { width: 32px; }
+[aria-checked="true"] .knob { background: var(--acc); }
+[aria-checked="true"] .knob::after { transform: translateX(20px); }
+[aria-checked="true"]:active .knob::after { transform: translateX(15px); }
+#today { padding: 6px 2px 24px; font-size: 15px; color: var(--dim); }
+#today strong { display: block; color: var(--text); font-size: 44px; line-height: 1.05; letter-spacing: -.03em; font-weight: 700; font-variant-numeric: tabular-nums; }
+#seg { display: flex; margin: 0 0 22px; padding: 3px; border-radius: 13px; background: var(--fill); }
+#seg button { flex: 1; min-height: 40px; border-radius: 10px; font-size: 15px; font-weight: 600; color: var(--dim); transition: background-color .25s, color .25s; }
+#seg button[aria-pressed="true"] { background: rgba(255,255,255,.18); color: var(--text); }
+.duo { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin: 12px 0; }
+.duo button { min-height: 72px; border-radius: 18px; background: var(--fill); font-size: 18px; font-weight: 600; }
+.duo small { display: block; font-size: 13px; font-weight: 400; color: var(--dim); }
+.duo .guess { box-shadow: inset 0 0 0 2px var(--acc); }
+#explain { font-size: 15px; margin: 14px 2px; }
+#explain .hint { display: block; color: var(--dim); font-size: 14px; margin-top: 4px; }
+#chart { width: 100%; height: 120px; display: block; border-radius: 14px; background: rgba(0,0,0,.3); }
+.legend, #mixText, #stats { color: var(--dim); font-size: 13px; margin-top: 6px; }
+.mixbar { display: flex; height: 8px; border-radius: 4px; overflow: hidden; margin-top: 14px; background: var(--fill); }
 .mixbar > div { height: 100%; transition: width .4s; }
-#mixText { color: var(--dim); font-size: 13px; margin-top: 4px; }
-#stats { color: var(--dim); font-size: 13px; margin-top: 10px; }
-#undo { width: 100%; min-height: 44px; margin-top: 8px; font-size: 15px; }
-details { margin-top: 10px; color: var(--dim); font-size: 14px; }
-details summary { cursor: pointer; }
-details p { margin: 6px 0; }
-/* morning-after review */
-#revOpen { width: 100%; min-height: 56px; }
-#revInfo { color: var(--dim); font-size: 13px; margin: 8px 2px 0; }
-.cv { border-top: 1px solid var(--line); padding: 12px 0 4px; margin-top: 10px; }
+#revInfo { margin: 0 14px 8px; }
+.cv { border-top: 1px solid var(--line); padding: 14px 0 6px; }
 .cv .hd { display: flex; justify-content: space-between; gap: 8px; font-weight: 600; }
 .cv .hd span { white-space: nowrap; }
-.cv .hd small { font-weight: 400; color: var(--dim); font-size: 13px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.cv .fl { color: var(--warn); font-size: 12px; margin-top: 2px; min-height: 1em; }
+.cv .hd small { font-weight: 400; color: var(--dim); font-size: 14px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cv .fl { color: var(--acc); font-size: 13px; }
 .thumbs { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 4px; margin-top: 8px; }
 .thumbs img { width: 100%; aspect-ratio: 16 / 9; object-fit: cover; display: block; border-radius: 6px; background: #000; }
-.cv .duo button { min-height: 56px; font-size: 18px; }
-.cv button.yes.chosen { background: #3b2a12; border-color: #d29922; }
-.cv button.no.chosen { background: #1e3b22; border-color: #3fb950; }
-.cv button.chosen::after { content: " (saved)"; font-size: 12px; font-weight: 400; color: var(--dim); }
-#revMore { width: 100%; min-height: 50px; margin-top: 10px; }
-footer { color: var(--dim); font-size: 13px; text-align: center; padding: 6px 12px 18px; }
+.cv .duo button { min-height: 50px; font-size: 16px; border-radius: 14px; }
+.cv .chosen { background: var(--text); color: #111; }
+#diag { margin-top: 24px; font-size: 13px; color: var(--dim); -webkit-user-select: text; user-select: text; overflow-wrap: anywhere; }
+#diag summary { min-height: 44px; line-height: 44px; cursor: pointer; }
+
+/* something went wrong, said once */
+#msg { position: fixed; z-index: 9; left: 50%; top: calc(max(10px, env(safe-area-inset-top)) + 2px); width: max-content; max-width: min(92vw, 440px); padding: 12px 18px; border-radius: 23px;
+       background: var(--text); color: #151513; font-size: 15px; font-weight: 500; text-align: center; text-wrap: balance; opacity: 0; pointer-events: none;
+       transform: translate(-50%, -30px) scale(.9); transition: transform .5s var(--pop), opacity .2s; }
+#msg.on { opacity: 1; transform: translate(-50%, 0); }
+#tick { position: fixed; left: -99px; opacity: 0; pointer-events: none; }
+
+@media (max-height: 640px) { :root { --peek: 66px; } #strip { visibility: hidden; } }
+@media (max-width: 350px) { .key { width: 52px; height: 52px; } .key.small { width: 46px; } #pp { width: 72px; height: 72px; } }
+@media (orientation: landscape) and (max-height: 520px) {
+  #main { max-width: 900px; display: grid; grid-template-columns: 1.15fr 1fr; grid-template-rows: 48px 1fr auto auto; column-gap: 28px; }
+  header { grid-column: 1 / 3; } #stageWrap { grid-row: 2 / 5; } #keys { grid-column: 2; grid-row: 2; align-self: center; } #fix, #hint { grid-column: 2; }
+}
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation: none !important; transition-duration: .01s !important; }
+}
 </style>
 </head>
-<body>
+<body class="early">
 
-<section id="now" aria-live="polite">
-  <div id="channel">...</div>
-  <div id="title"></div>
-  <div id="sub"></div>
-  <div class="row">
-    <span class="pill"><span class="dot" id="playDot"></span><span id="playText">-</span></span>
-    <span class="pill"><span class="dot" id="adDot"></span><span id="adText">-</span></span>
-  </div>
-  <div id="skipLine" class="hide"></div>
-  <div id="showLine" class="hide"></div>
-  <div id="peekBox" class="hide"><img id="peek" alt="what the tv is showing"><span id="peekTag"></span></div>
-  <div id="msg" class="hide" role="status"></div>
-</section>
+<main id="main">
+  <header>
+    <div id="status" data-s="wait"><i></i><span id="statusText">Finding your TV</span></div>
+    <button class="round press" id="more" aria-label="Settings"><svg viewBox="0 0 24 24"><path d="M4 7h9M19 7h1M4 17h1M11 17h9"/><circle cx="16" cy="7" r="2.6"/><circle cx="8" cy="17" r="2.6"/></svg></button>
+  </header>
 
-<section>
-  <div class="grid">
-    <button data-act="back"><span class="ico">&#x21BA;</span>back 15</button>
-    <button data-act="playpause" class="big" id="pp"><span class="ico" id="ppIco">&#x23EF;</span><span id="ppText">play / pause</span></button>
-    <button data-act="forward"><span class="ico">&#x21BB;</span>fwd 15</button>
-    <button data-act="live"><span class="ico">&#x23ED;</span>live</button>
-    <button data-act="captions" id="cc"><span class="ico">CC</span><span id="ccText">captions</span></button>
-    <button data-act="reload" id="reload" data-confirm="tap again to reload"><span class="ico">&#x27F3;</span><span>reload stream</span></button>
-  </div>
-</section>
-
-<section>
-  <h2>adswap</h2>
-  <button class="switch" id="sw" role="switch" aria-checked="true"><span id="swText">covering ads</span><span class="knob"></span></button>
-  <button class="switch" id="sw2" role="switch" aria-checked="false"><span id="sw2Text">train mode</span><span class="knob"></span></button>
-  <button id="modeBtn"><span id="modeText">detector: auto</span></button>
-  <div id="train" class="hide">
-    <div id="explain"></div>
-    <canvas id="chart"></canvas>
-    <div class="legend"><span><i style="background:#4c9bff"></i>ad (smoothed)</span><span><i style="background:#8b98a8;height:5px;width:5px;border-radius:50%"></i>this frame alone</span><span><i style="background:rgba(210,153,34,.5);height:10px"></i>covered</span><span><i style="background:repeating-linear-gradient(90deg,#8b98a8 0 3px,transparent 3px 6px)"></i>cover / uncover lines</span></div>
-    <div class="mixbar"><div id="mixG" style="background:#3fb950"></div><div id="mixS" style="background:#8957e5"></div><div id="mixA" style="background:#d29922"></div></div>
-    <div id="mixText"></div>
-    <div id="dock" class="hide"><div class="inner">
-    <div class="ask">what's on the tv right now? <span id="thinks"></span></div>
-    <div class="duo">
-      <button id="tAd">AD on screen<small id="tAdSub"></small></button>
-      <button id="tShow">GAME on screen<small id="tShowSub"></small></button>
+  <div id="stageWrap"><div id="stage">
+    <div id="glow"></div>
+    <div id="screen">
+      <div id="light"></div>
+      <img id="peek" alt="">
+      <div id="words"><div id="channel"></div><div id="title" aria-live="polite"></div><div id="sub"></div><div id="skipLine" class="hide"></div></div>
+      <div id="halt">Paused</div>
+      <div id="sweep"></div>
+      <div id="cover" aria-hidden="true"><div><span>Ad break</span><span id="coverTime"></span></div></div>
+      <img id="under" alt="what's on under the cover">
+      <div id="jump" aria-hidden="true"></div>
     </div>
-    </div></div>
-    <button id="undo" class="hide" data-act="undo_label">undo last label</button>
-    <div id="stats"></div>
-    <details><summary>what am i looking at?</summary>
-      <p><b>this frame alone</b>: what the model thinks of just this one second: game, studio (desk, halftime show) or ad.</p>
-      <p><b>ad (smoothed)</b>: the frame guesses run through a filter that knows breaks last minutes and games don't flicker. one weird frame barely moves it.</p>
-      <p><b>the two dashed lines</b>: it covers when the smoothed line crosses the top one, and uncovers only below the bottom one. the gap stops it from flapping.</p>
-      <p><b>your taps</b>: each one is saved with what the model thought. the most useful are the "unsure" moments and the ones where it was wrong.</p>
-    </details>
+  </div></div>
+
+  <div id="keys">
+    <button class="key small press" id="cc" aria-label="Captions" aria-pressed="false"><span>CC</span></button>
+    <button class="key press" id="back" aria-label="Back 15 seconds"><svg viewBox="0 0 36 36"><path d="M18 6.5a12 12 0 1 1-11.3 8"/><path d="M21.7 2.3 17.5 6.5l4.2 4.2"/></svg><b>15</b></button>
+    <button class="key press" id="pp" data-is="pause" aria-label="Pause">
+      <svg class="pause" viewBox="0 0 38 38"><rect x="9" y="7" width="7.5" height="24" rx="2.4"/><rect x="21.5" y="7" width="7.5" height="24" rx="2.4"/></svg>
+      <svg class="play" viewBox="0 0 38 38"><path d="M12 8.6c0-1.9 2-3 3.6-2.1l15.2 10.4c1.5.9 1.5 3.2 0 4.1L15.6 31.500C14 32.5 12 31.3 12 29.400Z"/></svg></button>
+    <button class="key press" id="fwd" aria-label="Forward 15 seconds"><svg viewBox="0 0 36 36"><path d="M18 6.5a12 12 0 1 0 11.3 8"/><path d="M14.3 2.3 18.5 6.5l-4.2 4.2"/></svg><b>15</b></button>
+    <button class="key small press" id="live" aria-label="Jump to live"><span>LIVE</span></button>
   </div>
-  <button class="mark hide" id="notAd" data-act="not_ad">it's the GAME: uncover it</button>
-  <button class="mark hide" id="isAd" data-act="is_ad">it's an AD: cover it</button>
-  <div id="override" class="hide"><span id="ovText"></span><button data-act="cancel_override">cancel</button></div>
-</section>
 
-<section id="revSec" class="hide">
-  <h2>morning-after review</h2>
-  <button id="revOpen">check recent covers</button>
-  <div id="revInfo"></div>
-  <div id="revList"></div>
-  <button id="revMore" class="hide">older covers</button>
-</section>
+  <button id="fix" class="press" disabled><span id="fixText">Cover this ad</span></button>
+  <div id="hint"></div>
+</main>
 
-<section>
-  <h2>what's on</h2>
-  <div class="tools">
-    <input id="search" type="search" placeholder="search channels" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false">
-    <button id="refresh" aria-label="refresh the guide">&#x21BB;</button>
+<section class="sheet shown" id="chan" aria-label="Channels">
+  <div class="grab"><div class="bar"><h1>Channels</h1>
+    <button class="round press" id="find" aria-label="Search channels"><svg viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m20 20-4.8-4.8"/></svg></button></div></div>
+  <div id="stack">
+    <div id="strip"></div>
+    <div id="full" inert>
+      <div id="findBox"><svg viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m20 20-4.8-4.8"/></svg>
+        <input id="search" type="search" placeholder="Channel, team or show" aria-label="Search channels" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" enterkeyhint="search"></div>
+      <div class="body" id="list"></div>
+    </div>
   </div>
-  <div id="guideInfo"></div>
-  <div class="list" id="list"></div>
 </section>
 
-<footer><span id="box" class="hide"></span>volume and mute: use the tv's own remote. adswap mutes the ads by itself.
-  <br><button id="pw" class="hide" data-act="show_password" data-confirm="tap again: everyone in the room will see it"><span>show admin password on the tv</span></button></footer>
+<div id="scrim"></div>
+
+<section class="sheet" id="set" role="dialog" aria-modal="true" aria-label="Settings">
+  <div class="grab"><div class="bar"><h1>Skipper</h1><button class="done" data-close>Done</button></div></div>
+  <div class="body">
+    <div id="today"><strong id="todayMin">0 min</strong><span id="todayText">of ads covered today</span></div>
+    <div class="group">
+      <button class="item" id="sw" role="switch" aria-checked="true"><span>Cover ads</span><span class="knob"></span></button>
+    </div>
+    <p class="note">Covers and mutes ad breaks by itself. Volume stays on your TV's own remote.</p>
+    <div class="group">
+      <button class="item" id="reload"><span>Picture stuck?<small>Restarts the stream. Takes a few seconds.</small></span><em id="reloadText">Restart</em></button>
+      <button class="item" id="refresh"><span>Channel list<small id="guideInfo"></small></span><em>Update</em></button>
+    </div>
+    <div class="group">
+      <button class="item" id="teach"><span>Teach Skipper<small>Show it what it got wrong</small></span><svg viewBox="0 0 24 24"><path d="m9 5 7 7-7 7"/></svg></button>
+    </div>
+    <div id="card" class="hide">
+      <div class="group">
+        <div class="item"><span>This box</span><em id="box"></em></div>
+        <button class="item" id="pw"><span>Admin password<small>Everyone in the room will see it</small></span><em id="pwText">Show on TV</em></button>
+      </div>
+      <p class="note">Lost this page? Unplug Skipper and plug it back in. The TV shows a code for it.</p>
+    </div>
+  </div>
+</section>
+
+<section class="sheet" id="learn" role="dialog" aria-modal="true" aria-label="Teach Skipper">
+  <div class="grab"><div class="bar"><h1>Teach Skipper</h1><button class="done" data-close>Done</button></div></div>
+  <div class="body">
+    <div class="group"><button class="item" id="sw2" role="switch" aria-checked="false"><span>Training</span><span class="knob"></span></button></div>
+    <p class="note">Leaves a small window of the real picture on the TV during breaks, so you can check Skipper's calls and correct them here.</p>
+    <div id="train" class="hide">
+      <h2>What's on the TV right now?</h2>
+      <div class="duo"><button class="press" id="tAd">An ad<small id="tAdSub"></small></button><button class="press" id="tShow">The game<small id="tShowSub"></small></button></div>
+      <button id="undo" class="pill press hide" style="margin-top:0;width:100%">Undo last answer</button>
+      <div id="explain"></div>
+      <canvas id="chart"></canvas>
+      <div class="legend">Line: how sure Skipper is that it's an ad. Dots: each single frame. Shaded: covered. Dashes: where it covers and uncovers.</div>
+      <div class="mixbar"><div id="mixG" style="background:#4cc38a"></div><div id="mixS" style="background:#7d9bd6"></div><div id="mixA" style="background:#ff7a33"></div></div>
+      <div id="mixText"></div>
+      <div id="stats"></div>
+    </div>
+    <div id="modes" class="hide">
+      <h2>What are you watching?</h2>
+      <div id="seg"><button data-mode="auto">Work it out</button><button data-mode="sports">Sports</button><button data-mode="show">Survivor</button></div>
+    </div>
+    <div id="revSec" class="hide">
+      <h2>Recent covers</h2>
+      <div class="group"><button class="item" id="revOpen"><span id="revOpenText">Check recent covers</span></button></div>
+      <p class="note" id="revInfo"></p>
+      <div id="revList"></div>
+      <button id="revMore" class="pill press hide" style="width:100%">Show older</button>
+    </div>
+    <details id="diag"><summary>Technical details</summary><div id="diagText"></div></details>
+  </div>
+</section>
+
+<div id="msg" role="status"></div>
+<label id="tick" aria-hidden="true"><input type="checkbox" switch tabindex="-1"></label>
 
 <script>
 "use strict";
 const $ = id => document.getElementById(id);
-const POLL_MS = 800;   // the pi answers in ~2 ms; 2 s polling felt laggy
+const POLL_MS = 800;
+const calm = matchMedia("(prefers-reduced-motion: reduce)");
 
 // optional --token: open the page once with ?token=..., it is remembered on this phone
 let token = "";
@@ -227,6 +360,7 @@ try {
   if (t) { localStorage.setItem("adswap-token", t); history.replaceState(null, "", "/"); }
   token = localStorage.getItem("adswap-token") || "";
 } catch (e) {}
+const HEADERS = {"X-Adswap": "1", "X-Adswap-Token": token};
 
 // a skipper card's own name (skipper-ab12), filled in by the box, else empty. two boxes in one house: this says which one
 // you're holding. the router can give the box a new address any day, and a link saved to the home screen would die with
@@ -234,8 +368,8 @@ try {
 const BOX = "{{box}}";
 if (/^skipper-[0-9a-f]{4}$/.test(BOX)) {
   document.title = "TV remote " + BOX;
-  $("box").textContent = "this is " + BOX + ". lost this page? unplug skipper and plug it back in: the tv shows a code for it. ";
-  $("box").classList.remove("hide"); $("pw").classList.remove("hide");
+  $("box").textContent = BOX;
+  $("card").classList.remove("hide");
   if (/^[0-9.]+$/.test(location.hostname)) {
     const home = "http://" + BOX + ".local:" + location.port + "/", probe = new Image();
     probe.onload = () => location.replace(home + (token ? "?token=" + encodeURIComponent(token) : ""));
@@ -244,296 +378,650 @@ if (/^skipper-[0-9a-f]{4}$/.test(BOX)) {
 }
 
 async function api(path, body) {
-  const opt = {method: body ? "POST" : "GET", cache: "no-store",
-               headers: {"X-Adswap": "1", "X-Adswap-Token": token}};
+  const opt = {method: body ? "POST" : "GET", cache: "no-store", headers: Object.assign({}, HEADERS)};
   if (body) { opt.headers["Content-Type"] = "application/json"; opt.body = JSON.stringify(body); }
-  const ctl = new AbortController();
-  const timer = setTimeout(() => ctl.abort(), 15000);
+  const ctl = new AbortController(), timer = setTimeout(() => ctl.abort(), 15000);
   opt.signal = ctl.signal;
-  let r;
-  try { r = await fetch(path, opt); }
-  catch (e) { throw new Error("can't reach the box"); }
-  finally { clearTimeout(timer); }
-  let j = null;
-  try { j = await r.json(); } catch (e) {}
-  if (!j) throw new Error("the box answered " + r.status);
-  if (!j.ok) throw new Error(j.error || "failed");
-  return j;
+  try {
+    let r, j = null;
+    try { r = await fetch(path, opt); j = await r.json(); }
+    catch (e) { if (!r || ctl.signal.aborted) throw new Error("unreachable"); }
+    if (r.status === 401) throw new Error("locked");
+    if (!j) throw new Error("the box answered " + r.status);
+    if (!j.ok) throw new Error(j.error || "failed");
+    return j;
+  } finally { clearTimeout(timer); }
 }
+
+// ---------- small helpers ----------
+function el(tag, cls, text) {
+  const e = document.createElement(tag);
+  if (cls) e.className = cls;
+  if (text != null) e.textContent = text;   // textContent only: guide text comes from the web
+  return e;
+}
+const put = (id, text) => { const e = $(id); if (e.textContent !== text) e.textContent = text; };
+const clock = s => { s = Math.max(0, Math.round(s)); return Math.floor(s / 60) + ":" + String(s % 60).padStart(2, "0"); };
+const move = (e, frames, ms, easing) => { if (e.animate && !calm.matches) e.animate(frames, {duration: ms, easing: easing || "cubic-bezier(.34,1.45,.64,1)"}); };
+// new words slide up into place instead of blinking
+function swap(id, text) {
+  const e = $(id);
+  if (e.textContent === text) return;
+  const had = e.textContent;
+  e.textContent = text;
+  if (had) move(e, [{opacity: 0, transform: "translateY(10px)"}, {opacity: 1, transform: "none"}], 420, "cubic-bezier(.32,.72,0,1)");
+}
+// android vibrates; an iphone gives a small tap when a switch input changes
+function buzz() { try { if (navigator.vibrate) navigator.vibrate(10); else $("tick").click(); } catch (e) {} }
 
 let msgTimer = null;
-function say(text, err) {
-  const m = $("msg");
-  m.textContent = text; m.classList.toggle("err", !!err); m.classList.remove("hide");
+function say(text) {
+  put("msg", text); $("msg").classList.add("on");
   clearTimeout(msgTimer);
-  msgTimer = setTimeout(() => m.classList.add("hide"), err ? 8000 : 4000);
+  msgTimer = setTimeout(() => $("msg").classList.remove("on"), 4500);
+}
+// the box's errors are written for its log. this is what to tell a person
+function plain(err) {
+  if (/unreachable/.test(err)) return "Your TV box didn't answer. Try again in a moment.";
+  if (/locked/.test(err)) return "This remote needs its private link. Open the link you were given.";
+  if (/youtube tv tab|tv tab|chromium/.test(err)) return "YouTube TV isn't answering. Give it a few seconds.";
+  if (/captions/.test(err)) return "Captions aren't available right now.";
+  if (/^no video/.test(err)) return "Nothing is playing yet.";
+  if (/can't open (.+) from here/.test(err)) return "Couldn't open " + RegExp.$1 + ". Pick it on the TV instead.";
+  if (/unknown channel/.test(err)) return "That channel isn't in the list any more.";
+  if (/guide could not/.test(err)) return "Couldn't read the channels just now. Try again in a minute.";
+  if (/no password card/.test(err)) return "This box has no password to show.";
+  if (/nothing to undo/.test(err)) return "Nothing to undo.";
+  return "That didn't work. Try again.";
 }
 
-// one request per button at a time: the button is disabled until it is answered
-// show the expected result at once; the next poll (150 ms after the answer) confirms or corrects it
-function optimistic(action) {
-  if (!state) return;
-  const s = JSON.parse(JSON.stringify(state)), a = s.adswap;
-  if (action === "playpause" && s.tv) s.tv.paused = !s.tv.paused;
-  else if (action === "pause" && s.tv) s.tv.paused = true;
-  else if (action === "play" && s.tv) s.tv.paused = false;
-  else if (action === "adswap_on") a.enabled = true;
-  else if (action === "adswap_off") a.enabled = false;
-  else if (action === "train_on") a.train = true;
-  else if (action === "train_off") a.train = false;
-  else if (action === "is_ad") a.covered = true;
-  else if (action === "not_ad") a.covered = false;
-  else return;
-  s.note = null;
-  try { render(s); } catch (e) {}
+// ---------- springs: start from wherever the thing is and however fast it's going, so a finger can catch it ----------
+class Spring {
+  constructor(x, draw, stiff, damp) { this.x = this.to = x; this.v = 0; this.draw = draw; this.k = stiff; this.c = damp; this.raf = 0; }
+  set(x) { cancelAnimationFrame(this.raf); this.raf = 0; this.x = this.to = x; this.v = 0; this.draw(x); }
+  go(to, v) {
+    this.to = to;
+    if (v != null) this.v = v;
+    if (calm.matches || document.hidden) { this.set(to); return; }
+    if (this.raf) return;
+    let last = performance.now();
+    const step = now => {
+      let dt = Math.min(.05, Math.max(0, now - last) / 1000); last = now;
+      for (; dt > 0; dt -= .004) { const h = Math.min(dt, .004); this.v += (this.k * (this.to - this.x) - this.c * this.v) * h; this.x += this.v * h; }
+      if (Math.abs(this.to - this.x) < .0005 && Math.abs(this.v) < .005) { this.set(this.to); return; }
+      this.draw(this.x);
+      this.raf = requestAnimationFrame(step);
+    };
+    this.raf = requestAnimationFrame(step);
+  }
+}
+const rubber = x => x < 0 ? -.12 * (1 - 1 / (1 - x * 4)) : x > 1 ? 1 + .12 * (1 - 1 / (1 + (x - 1) * 4)) : x;
+
+// finger speed over the last ~80 ms, px per second
+class Speed {
+  constructor() { this.p = []; }
+  add(y) { const t = performance.now(); this.p.push([t, y]); while (this.p.length > 2 && t - this.p[0][0] > 80) this.p.shift(); }
+  get() { const a = this.p[0], b = this.p[this.p.length - 1]; return !a || b[0] - a[0] < 5 || performance.now() - b[0] > 90 ? 0 : (b[1] - a[1]) / (b[0] - a[0]) * 1000; }
 }
 
-async function act(action, btn, extra) {
-  if (btn && btn.disabled) return;
-  optimistic(action);
-  if (btn) btn.disabled = true;
-  try {
-    const j = await api("/api/action", Object.assign({action}, extra || {}));
-    if (j.msg) say(j.msg);
-  } catch (e) {
-    say(e.message, true);
-  } finally {
-    if (btn) btn.disabled = false;
+// ---------- state: what the box says, plus what you just asked for until the box has caught up ----------
+let state = null, lastOk = 0, askedAt = 0, fails = 0, locked = false, polling = false, pollTimer = null;
+const want = {};          // paused / covered / enabled / train / captions / detector / key -> {v, until}
+function now(k, real) {
+  const w = want[k];
+  if (!w) return real;
+  if (w.open) return w.v;                       // still on its way: an old answer can't cancel it
+  if (w.v === real || Date.now() > w.until) { delete want[k]; return real; }
+  return w.v;
+}
+
+// one request at a time and in order: three quick taps on "back" are 45 seconds. if the box doesn't answer, the taps
+// waiting behind that one are dropped: a pause that lands a minute late is worse than none
+let line = Promise.resolve(), round = 0;
+function act(action, extra, wants) {
+  const mine = Object.keys(wants || {}).map(k => [k, want[k] = {v: wants[k], open: true, from: state && state.tv ? state.tv.key : null}]), my = round;
+  if (mine.length && state) render();
+  const job = line.then(() => {
+    if (my !== round) throw new Error("unreachable");
+    return api("/api/action", Object.assign({action}, extra || {}));
+  });
+  line = job.catch(() => {});
+  return job.then(j => {
+    mine.forEach(([k, w]) => { w.open = false; w.until = Date.now() + (k === "key" ? 45000 : 9000); });
     poll(true);
-  }
+    return j;
+  }, e => {
+    if (e.message === "unreachable" && my === round) round++;
+    mine.forEach(([k, w]) => { if (want[k] === w) delete want[k]; });   // it didn't happen: show the truth again
+    say(plain(e.message));
+    if (state) render();
+    poll(true);
+    return null;
+  });
 }
 
-const buzz = () => { try { navigator.vibrate && navigator.vibrate(12); } catch (e) {} };
-document.addEventListener("click", e => { if (e.target.closest("button")) buzz(); }, true);
-
-// buttons with data-confirm need a second tap within 3 s (reload is disruptive)
-document.querySelectorAll("[data-act]").forEach(b => b.addEventListener("click", () => {
-  const conf = b.dataset.confirm;
-  if (conf && !b.dataset.armed) {
-    b.dataset.armed = "1";
-    const label = b.lastElementChild, old = label.textContent;
-    label.textContent = conf;
-    setTimeout(() => { delete b.dataset.armed; label.textContent = old; }, 3000);
-    return;
+async function poll(soon) {
+  clearTimeout(pollTimer);
+  if (soon) { pollTimer = setTimeout(poll, 150); return; }
+  if (polling || document.hidden) { pollTimer = setTimeout(poll, POLL_MS); return; }
+  polling = true; askedAt = Date.now();
+  try {
+    state = await api("/api/state");
+    lastOk = Date.now(); fails = 0; locked = false;
+    render();
+  } catch (e) {
+    fails++; locked = e.message === "locked";
+    health();
+  } finally {
+    polling = false; askedAt = 0;
+    pollTimer = setTimeout(poll, fails ? 2000 : POLL_MS);
   }
-  delete b.dataset.armed;
-  act(b.dataset.act, b);
-}));
-$("sw").addEventListener("click", () => {
-  const on = $("sw").getAttribute("aria-checked") === "true";
-  act(on ? "adswap_off" : "adswap_on", $("sw"));
-});
-// detector mode (live.py --show-head): auto -> show -> sports -> auto
-$("modeBtn").addEventListener("click", () => {
-  const m = (state && state.adswap.detector) || "auto";
-  act(m === "auto" ? "mode_show" : m === "show" ? "mode_sports" : "mode_auto", $("modeBtn"));
-});
-$("sw2").addEventListener("click", () => {
-  const on = $("sw2").getAttribute("aria-checked") === "true";
-  act(on ? "train_off" : "train_on", $("sw2"));
-});
-// train: "ad" / "show". agreeing with the detector saves a label; disagreeing also flips the tv (is_ad / not_ad)
-$("tAd").addEventListener("click", () => {
-  const cov = state && state.adswap.covered;
-  act(cov ? "confirm" : "is_ad", $("tAd"), cov ? {kind: "ad"} : null);
-});
-$("tShow").addEventListener("click", () => {
-  const cov = state && state.adswap.covered;
-  act(cov ? "not_ad" : "confirm", $("tShow"), cov ? null : {kind: "not_ad"});
-});
-$("refresh").addEventListener("click", () => act("refresh_guide", $("refresh")));
+}
+document.addEventListener("visibilitychange", () => { if (!document.hidden) poll(true); });
 
-// ---------- state ----------
-let state = null, guideAt = undefined, polling = false, pollTimer = null;
+// quiet about one lost answer, honest about a box that is gone
+let away = false;
+function health() {
+  const slow = !!askedAt && Date.now() - askedAt > 5000;
+  away = locked || (fails >= 2 && Date.now() - lastOk > 4000);
+  document.body.classList.toggle("away", away);
+  document.querySelectorAll("#keys button").forEach(b => b.disabled = away || !state || !state.tv);
+  if (away || !state) $("fix").disabled = true;
+  if (away || slow) {
+    $("status").dataset.s = away ? "bad" : "wait";
+    put("statusText", locked ? "Private link needed" : away ? "Can't reach your TV box" : "Waiting for your TV box");
+    if (away && !state) {
+      swap("title", locked ? "Open the link you were given" : "Looking for your TV box");
+      put("sub", locked ? "" : "Is it plugged in, and is this phone on the same Wi-Fi?");
+    } else if (away) put("hint", "Is it on, and is this phone on your Wi-Fi?");
+  }
+  return away || slow;
+}
+setInterval(() => { health(); tickTimes(); }, 1000);
 
-function fmtAge(s) {
-  if (s == null) return "never";
+// ---------- draw ----------
+const LIGHTS = [["#2c8f7d", "#1d5a68"], ["#3f78d6", "#28489a"], ["#d2553a", "#8a2f3a"], ["#c98a22", "#9a4a22"], ["#4a9c50", "#1f6a5a"], ["#2f93b0", "#2a5590"], ["#bf4468", "#7a3260"]];
+function light(name) {
+  let h = 0;
+  for (const c of name || "") h = (h * 31 + c.charCodeAt(0)) >>> 0;
+  const [a, b] = LIGHTS[name ? h % LIGHTS.length : 0], s = $("stage").style;
+  s.setProperty("--g1", a); s.setProperty("--g2", b);
+}
+const chanOf = key => guide && guide.channels.find(c => c.key === key);
+
+let covered = false, canCover = false, covSince = 0, heldUntil = 0, playing = false, curKey = null, noteSeen = null;
+function render() {
+  const s = state, a = s.adswap, tv = s.tv, g = s.guide;
+  const real = tv ? tv.key : null, w = want.key;
+  if (w && !w.open && w.v !== real) {
+    if (tv && tv.has_video && real !== w.from) delete want.key;       // it opened, but the guide has no id for it
+    else if (Date.now() > w.until && chanOf(w.v)) say(plain("can't open " + chanOf(w.v).name + " from here"));
+  }
+  const key = now("key", real), tuning = key !== real, target = tuning ? chanOf(key) : null;
+
+  // the tv's words
+  const paused = tv ? now("paused", !!tv.paused) : false;
+  let ch = "", title = "", sub = "";
+  if (target) { ch = target.name; title = target.now && target.now.title || target.name; sub = "Switching"; }
+  else if (!tv) { title = "YouTube TV isn't open"; sub = "It usually comes back by itself in a minute"; }
+  else {
+    ch = tv.channel || ""; title = tv.title || (tv.watch ? tv.channel || "Live TV" : "Pick something to watch"); sub = tv.sub || "";
+    if (tv.watch && !tv.has_video) sub = "Loading";
+  }
+  if (ch === title) ch = "";
+  swap("title", title); swap("channel", ch); put("sub", sub);
+  document.body.classList.remove("early");
+  $("title").classList.toggle("long", title.length > 34);
+  $("stage").classList.toggle("tuning", tuning);
+  put("skipLine", a.skipmap ? a.skipmap[0].toUpperCase() + a.skipmap.slice(1) : ""); $("skipLine").classList.toggle("hide", !a.skipmap || tuning);
+  light(ch || title);
+
+  // play controls
+  playing = !!tv && tv.has_video && !paused;
+  document.body.classList.toggle("still", !playing);
+  $("halt").classList.toggle("on", !!tv && tv.has_video && paused && !tuning);
+  if ($("pp").dataset.is !== (paused ? "play" : "pause")) { $("pp").dataset.is = paused ? "play" : "pause"; $("pp").setAttribute("aria-label", paused ? "Play" : "Pause"); }
+  const cap = tv ? now("captions", tv.captions) : null;
+  $("cc").setAttribute("aria-pressed", cap === "true" ? "true" : "false");
+
+  // skipper
+  const on = now("enabled", !!a.enabled), was = covered;
+  covered = !!tv && a.alive && on && !tuning && now("covered", !!a.covered);
+  canCover = !!tv && a.alive && on && !tuning;
+  if (covered && !was) covSince = breakStart(a) || Date.now();
+  if (!drag && covered !== was) coverAt.go(covered ? 1 : 0);
+  heldUntil = a.override && a.override.show === "tv" && !covered ? Date.now() + a.override.left_s * 1000 : 0;
+  const fix = !a.alive ? "Cover this ad" : !on ? "Turn on ad covering" : covered ? "Show the game" : "Cover this ad";
+  if ($("fixText").textContent !== fix) swap("fixText", fix);
+  $("fix").classList.toggle("hot", covered);
+  $("fix").disabled = away || !a.alive || (on && !canCover);
+
+  const st = !a.alive ? ["bad", "Skipper is starting"] : !on ? ["", "Ads aren't covered"] : a.mode === "fixing the stream" ? ["wait", "Fixing the stream"]
+    : covered ? ["ad", "Covering an ad"] : heldUntil ? ["", "Holding off"] : a.mode === "waiting for video" ? ["wait", "Waiting for the picture"] : ["good", "Watching for ads"];
+  if (!health()) { $("status").dataset.s = st[0]; put("statusText", st[1]); }
+
+  // settings
+  const i = a.insight || {}, min = i.covered_min_today || 0, n = i.breaks_today || 0;
+  put("todayMin", (min >= 10 ? Math.round(min) : min) + " min");
+  put("todayText", "of ads covered today" + (n ? ", in " + n + (n === 1 ? " break" : " breaks") : ""));
+  $("sw").setAttribute("aria-checked", String(on));
+  put("guideInfo", g.refreshing ? "Updating now. This can take a few minutes." : g.error && !g.count ? "Couldn't be read yet" : g.count ? g.count + " channels, updated " + ago(g.age_s) : "Not read yet");
+
+  // teach
+  const train = now("train", !!a.train);
+  $("sw2").setAttribute("aria-checked", String(train));
+  $("train").classList.toggle("hide", !(train && a.alive && on));
+  if (train && learn.up) drawTrain(a);
+  $("modes").classList.toggle("hide", !a.has_modes);
+  const mode = now("detector", a.detector || "auto");
+  document.querySelectorAll("#seg button").forEach(b => b.setAttribute("aria-pressed", String(b.dataset.mode === mode)));
+  $("revSec").classList.toggle("hide", !a.review);
+  if ($("diag").open) put("diagText", ["skipper: " + a.mode, a.health && "stream: " + a.health, a.detail, a.show, s.tv_error, g.error && "channels: " + g.error].filter(Boolean).join(" · "));
+
+  // a slow channel is opened after the tap was answered: this is how it says it couldn't
+  if (s.note !== noteSeen) { noteSeen = s.note; if (/can't/.test(s.note || "")) { delete want.key; say(plain(s.note)); } }
+
+  peekOk = !!a.peek;
+  if (!peekOk) { $("peek").classList.remove("on"); $("under").classList.remove("on"); }
+  $("under").classList.toggle("on", peekOk && covered && !!peekUrl);
+  if (g.fetched_at !== guideAt || (guide && g.count !== guide.channels.length)) loadGuide();
+  else if (guide && !guide.channels.length) drawGuide();
+  if (curKey !== key) { curKey = key; markCurrent(); }
+  tickTimes();
+}
+
+function ago(s) {
+  if (s == null) return "a while ago";
   if (s < 90) return "just now";
   if (s < 5400) return Math.round(s / 60) + " min ago";
   if (s < 172800) return Math.round(s / 3600) + " h ago";
   return Math.round(s / 86400) + " days ago";
 }
 
-function render(s) {
-  state = s;
-  const tv = s.tv;
-  if (!tv) {
-    $("channel").textContent = "tv not reachable";
-    $("title").textContent = s.tv_error || "";
-    $("sub").textContent = "";
-    $("playText").textContent = "no tv tab"; $("playDot").className = "dot bad";
-  } else {
-    $("channel").textContent = tv.channel || (tv.watch ? "unknown channel" : "not on a channel");
-    $("title").textContent = tv.title || "";
-    $("sub").textContent = tv.sub || "";
-    const st = !tv.has_video ? "no video" : tv.paused ? "paused" : "playing";
-    $("playText").textContent = st;
-    $("playDot").className = "dot " + (st === "playing" ? "good" : st === "paused" ? "warn" : "bad");
-    $("ppIco").textContent = tv.paused ? "▶" : "⏸";
-    $("ppText").textContent = tv.paused ? "play" : "pause";
-    $("ccText").textContent = tv.captions === "true" ? "captions on" : tv.captions === "false" ? "captions off" : "captions";
+// when the page opens in the middle of a break: how long it has been going, if the last 3 minutes show its start
+function breakStart(a) {
+  const h = a.insight && a.insight.hist || [];
+  let k = h.length;
+  if (!k || !h[k - 1][3]) return 0;
+  while (k && h[k - 1][3]) k--;
+  return k ? Date.now() - (h[h.length - 1][0] - h[k][0]) * 1000 : -1;    // -1: longer than we can see
+}
+
+function tickTimes() {
+  put("coverTime", covered && covSince > 0 ? clock((Date.now() - covSince) / 1000) : "");
+  if (!state || away) return;
+  const a = state.adswap, n = (a.insight || {}).breaks_today || 0, left = (heldUntil - Date.now()) / 1000;
+  put("hint", !a.alive ? "It comes back by itself in a minute" : !now("enabled", !!a.enabled) ? "" : left > 0 ? "Skipper won't cover anything for " + clock(left)
+    : covered ? "It goes away when the game is back" : n ? n + (n === 1 ? " ad break" : " ad breaks") + " covered today" : "Skipper covers ads by itself");
+}
+
+// ---------- the cover: tap the button, or pull it down and push it up with a finger ----------
+const coverAt = new Spring(0, x => {
+  $("cover").style.transform = "translateY(" + ((x - 1) * 84.5) + "%)";      // 84.5% of itself = the whole screen and a bit
+  $("cover").firstElementChild.style.opacity = String(Math.max(0, Math.min(1, x * 2.5 - .8)));    // no "ad break" until it really is one
+  $("words").style.transform = "translateY(" + (Math.max(0, x) * 14) + "%)";
+}, 210, 23);
+function setCover(on) {
+  if (!canCover || on === covered) { coverAt.go(covered ? 1 : 0); return; }
+  buzz();
+  act(on ? "is_ad" : "not_ad", null, {covered: on});
+}
+$("fix").addEventListener("click", () => {
+  if (state && !now("enabled", !!state.adswap.enabled)) { buzz(); act("adswap_on", null, {enabled: true}); }
+  else setCover(!covered);
+});
+let drag = null;
+$("screen").addEventListener("pointerdown", e => {
+  if (!canCover || !e.isPrimary || e.button) return;
+  drag = {y: e.clientY, from: coverAt.x, h: $("screen").clientHeight, speed: new Speed(), far: false};
+  drag.speed.add(e.clientY);
+  $("screen").setPointerCapture(e.pointerId);
+});
+$("screen").addEventListener("pointermove", e => {
+  if (!drag) return;
+  const d = e.clientY - drag.y;
+  if (!drag.far && Math.abs(d) < 6) return;
+  drag.far = true; drag.speed.add(e.clientY);
+  coverAt.set(rubber(drag.from + d / drag.h));
+});
+const drop = () => {
+  if (!drag) return;
+  const d = drag, v = d.speed.get() / d.h;
+  drag = null;
+  if (!d.far) { coverAt.go(covered ? 1 : 0); return; }
+  coverAt.v = v;
+  setCover(canCover ? coverAt.x + v * .18 > .5 : covered);
+};
+$("screen").addEventListener("pointerup", drop);
+$("screen").addEventListener("pointercancel", drop);
+
+// the first time on this phone the picture peeks in from the top once: that's how you find out it can be pulled
+let peeked = true;
+try { peeked = !!localStorage.getItem("skipper-peeked"); } catch (e) {}
+function peekIn() {
+  if (peeked || !canCover || covered || drag || calm.matches || sheets.some(s => s.up)) return;
+  peeked = true;
+  try { localStorage.setItem("skipper-peeked", "1"); } catch (e) {}
+  coverAt.go(.26);
+  setTimeout(() => { if (!drag) coverAt.go(covered ? 1 : 0); }, 420);
+}
+setTimeout(() => setInterval(peekIn, 1000), 1500);
+
+// the box's own cover picture, so the phone shows the same thing the tv does
+(async () => {
+  try {
+    const r = await fetch("/api/cover.jpg", {headers: HEADERS});
+    if (r.ok) $("cover").style.backgroundImage = "url(" + URL.createObjectURL(await r.blob()) + ")";
+  } catch (e) {}
+})();
+
+// ---------- play controls ----------
+$("pp").addEventListener("click", () => {
+  const paused = $("pp").dataset.is === "play";
+  buzz(); act(paused ? "play" : "pause", null, {paused: !paused});
+});
+let jumped = 0, jumpTimer = null;
+function jump(sec) {
+  buzz();
+  jumped = Math.sign(jumped) === Math.sign(sec) ? jumped + sec : sec;
+  put("jump", (jumped > 0 ? "+" : "−") + Math.abs(jumped) + " s"); $("jump").classList.add("on");
+  clearTimeout(jumpTimer);
+  jumpTimer = setTimeout(() => { $("jump").classList.remove("on"); jumped = 0; }, 1100);
+  move($(sec < 0 ? "back" : "fwd").firstElementChild, [{transform: "none"}, {transform: "rotate(" + (sec < 0 ? -50 : 50) + "deg)", offset: .35}, {transform: "none"}], 480, "ease-out");
+  act(sec < 0 ? "back" : "forward");
+}
+$("back").addEventListener("click", () => jump(-15));
+$("fwd").addEventListener("click", () => jump(15));
+$("live").addEventListener("click", () => {
+  buzz(); put("jump", "Live"); $("jump").classList.add("on");
+  clearTimeout(jumpTimer);
+  jumped = 0; jumpTimer = setTimeout(() => $("jump").classList.remove("on"), 1100);
+  act("live", null, {paused: false});
+});
+$("cc").addEventListener("click", () => { buzz(); act("captions", null, {captions: $("cc").getAttribute("aria-pressed") === "true" ? "false" : "true"}); });
+
+// ---------- sheets ----------
+const sheets = [];
+class Sheet {
+  constructor(id, peek) {
+    this.el = $(id); this.peek = peek; this.up = false; this.moved = false; this.d = null;
+    this.at = new Spring(0, x => this.draw(x), 260, 29);
+    sheets.push(this);
+    const e = this.el;
+    e.addEventListener("pointerdown", ev => {
+      if (!ev.isPrimary || ev.button || ev.target.closest("input") || (this.up && ev.target.closest("#stack, .body"))) return;
+      this.moved = false; this.start(ev.clientY, ev.pointerId);
+    });
+    e.addEventListener("pointermove", ev => { if (this.d && !this.d.touch) this.drag(ev.clientY); });
+    e.addEventListener("pointerup", () => { if (this.d && !this.d.touch) this.end(); });
+    e.addEventListener("pointercancel", () => { if (this.d && !this.d.touch) this.end(); });
+    e.addEventListener("click", ev => { if (this.moved) { ev.stopPropagation(); ev.preventDefault(); this.moved = false; } }, true);
+    // an open list that is already at its top: keep pulling and the sheet comes along
+    const body = e.querySelector(".body");
+    let y0 = 0, top = false;
+    body.addEventListener("touchstart", ev => { y0 = ev.touches[0].clientY; top = body.scrollTop <= 0; this.moved = false; }, {passive: true});
+    body.addEventListener("touchmove", ev => {
+      const y = ev.touches[0].clientY;
+      if (this.d) { ev.preventDefault(); this.drag(y); return; }
+      if (top && this.up && ev.cancelable && y - y0 > 4) { ev.preventDefault(); this.start(y); this.d.touch = true; } else top = false;
+    }, {passive: false});
+    const off = () => { if (this.d && this.d.touch) this.end(); };
+    body.addEventListener("touchend", off); body.addEventListener("touchcancel", off);
+    e.querySelectorAll("[data-close]").forEach(b => b.addEventListener("click", () => this.open(false)));
+    this.size();
   }
-  const a = s.adswap;
-  $("adText").textContent = a.mode;
-  $("adDot").className = "dot " + (!a.alive ? "bad" : a.mode === "watching" ? "good" : a.mode === "off" ? "" : "warn");
-  $("skipLine").textContent = a.skipmap || ""; $("skipLine").classList.toggle("hide", !a.skipmap);
-  $("showLine").textContent = a.show || ""; $("showLine").classList.toggle("hide", !a.show);
-  $("modeText").textContent = "detector: " + ({auto: "auto (survivor by title)", show: "survivor", sports: "sports"}[a.detector] || "auto");
-  $("sw").setAttribute("aria-checked", a.enabled ? "true" : "false");
-  $("swText").textContent = a.enabled ? "adswap on: covering ads" : "adswap off: nothing covered";
-  const marks = a.alive && a.enabled;
-  $("sw2").setAttribute("aria-checked", a.train ? "true" : "false");
-  $("sw2Text").textContent = a.train ? "train mode: peek + label" : "train mode";
-  $("train").classList.toggle("hide", !(a.train && marks));
-  $("notAd").classList.toggle("hide", !(marks && a.covered) || a.train);
-  $("isAd").classList.toggle("hide", !(marks && !a.covered) || a.train);
-  if (a.train) drawTrain(a);
-  $("tAd").classList.toggle("guess", !!a.covered); $("tShow").classList.toggle("guess", !a.covered);
-  const docked = !!(a.train && a.alive && a.enabled);
-  $("dock").classList.toggle("hide", !docked); document.body.classList.toggle("docked", docked);
-  $("thinks").textContent = "adswap thinks: " + (a.covered ? "AD (covered)" : "GAME (showing)");
-  $("tAdSub").textContent = a.covered ? "✓ agrees, just saves it" : "it missed it: covers now + saves";
-  $("tShowSub").textContent = a.covered ? "it's wrong: uncovers now + saves" : "✓ agrees, just saves it";
-  peekWanted = !!a.peek && (a.covered || a.train);
-  $("peekBox").classList.toggle("hide", !peekWanted);
-  $("peekTag").textContent = a.covered ? "covered on tv" : "live on tv";
-  $("peekTag").classList.toggle("cov", !!a.covered);
-  if (a.override) {
-    const m = Math.max(0, Math.round(a.override.left_s));
-    $("ovText").textContent = (a.override.show === "tv" ? "showing the tv" : "covering") + " for " +
-      (m >= 60 ? Math.floor(m / 60) + ":" + String(m % 60).padStart(2, "0") : m + " s") + " more";
-    $("override").classList.remove("hide");
-  } else {
-    $("override").classList.add("hide");
+  size() { this.h = this.el.offsetHeight; this.travel = Math.max(1, this.h - (this.peek ? this.peek() : 0)); this.draw(this.at.x); }
+  draw(x) { this.el.style.transform = "translateY(" + ((1 - x) * this.travel) + "px)"; if (this.onDraw) this.onDraw(x); backdrop(); }
+  start(y, id) { this.d = {y, from: this.at.x, speed: new Speed(), id, held: false}; this.d.speed.add(y); }
+  drag(y) {
+    const d = this.d, dy = y - d.y;
+    if (!d.held && Math.abs(dy) < 6) return;
+    if (!d.held) { d.held = this.moved = true; if (d.id != null) this.el.setPointerCapture(d.id); }
+    d.speed.add(y);
+    this.at.set(rubber(d.from - dy / this.travel));
   }
-  if (s.note) say(s.note, /can't/.test(s.note));
-  const g = s.guide;
-  $("guideInfo").textContent = g.count ? (g.refreshing ? "refreshing the guide... " : "") + g.count + " channels, guide from " +
-      fmtAge(g.age_s) + (g.error ? " (last refresh failed: " + g.error + ")" : "") : "";
-  noGuide = g.refreshing ? "Reading your channels from YouTube TV. The first time can take a few minutes." :
-    g.error ? "Couldn't read your channels yet. Skipper tries again by itself in a few minutes, or tap ↻. Until then, pick a channel on the TV. (" + g.error + ")" :
-    "No channels yet: tap ↻ to read the guide.";
-  if (guide && !guide.channels.length) drawGuide();
-  if (g.fetched_at !== guideAt || (guide && g.count !== guide.channels.length)) loadGuide();   // or a learned channel
-  $("revSec").classList.toggle("hide", !a.review);
+  end() {
+    const d = this.d, v = -d.speed.get() / this.travel;
+    this.d = null;
+    if (!d.held) return;
+    this.open(this.at.x + v * .16 > .5, v);
+    setTimeout(() => { this.moved = false; }, 0);
+  }
+  open(up, v) {
+    const change = up !== this.up;
+    this.up = up;
+    if (up) this.el.classList.add("shown");
+    this.at.go(up ? 1 : 0, v);
+    if (!change) return;
+    if (up) this.back = document.activeElement; else { if (this.el.contains(document.activeElement)) document.activeElement.blur(); }
+    const top = sheets.filter(s => s.up).pop();
+    $("main").inert = !!top;
+    sheets.forEach(s => { s.el.inert = !!top && s !== top; });
+    if (this.onOpen) this.onOpen(up);
+    if (!up && this.back && this.back.focus && !this.peek) this.back.focus({preventScroll: true});
+    if (state) render();
+  }
+}
+// everything behind an open sheet steps back a little
+function backdrop() {
+  const m = Math.max(0, ...sheets.map(s => s.at ? s.at.x : 0)), modal = Math.max(0, ...sheets.filter(s => !s.peek).map(s => s.at ? s.at.x : 0));
+  $("main").style.transform = "scale(" + (1 - .07 * m) + ")";
+  $("main").style.opacity = String(1 - .65 * Math.min(1, m));
+  $("scrim").style.opacity = String(.5 * Math.min(1, modal));
+  $("scrim").style.pointerEvents = modal > .5 ? "auto" : "none";
+}
+const chan = new Sheet("chan", () => parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--peek")) || 176);
+const settings = new Sheet("set"), learn = new Sheet("learn");
+chan.onDraw = x => {
+  $("strip").style.opacity = String(Math.max(0, 1 - x * 2.5)); $("full").style.opacity = String(Math.max(0, Math.min(1, x * 1.8 - .5)));
+  $("find").style.opacity = String(Math.max(0, 1 - x * 2)); $("find").style.pointerEvents = x > .5 ? "none" : "";
+};
+chan.onOpen = up => {
+  $("full").inert = !up; $("strip").inert = $("find").inert = up; $("strip").style.pointerEvents = up ? "none" : "";
+  if (!up) { if ($("search").value) { $("search").value = ""; drawGuide(); } $("list").scrollTop = 0; }
+};
+[settings, learn].forEach(s => { s.onDraw = x => { if (!s.up && x <= 0) s.el.classList.remove("shown"); }; });
+chan.draw(0);
+addEventListener("resize", () => sheets.forEach(s => s.size()));
+document.querySelector("#chan .grab").addEventListener("click", e => { if (!e.target.closest("button")) chan.open(!chan.up); });
+$("find").addEventListener("click", () => { buzz(); chan.open(true); $("search").focus({preventScroll: true}); });   // inside the tap, or ios keeps the keyboard down
+$("scrim").addEventListener("click", () => sheets.filter(s => s.up).pop()?.open(false));
+addEventListener("keydown", e => { if (e.key === "Escape") { const s = sheets.filter(s => s.up).pop(); if (s) s.open(false); } });
+
+$("more").addEventListener("click", () => { buzz(); settings.open(true); });
+$("teach").addEventListener("click", () => { buzz(); learn.open(true); });
+$("sw").addEventListener("click", () => { const on = $("sw").getAttribute("aria-checked") === "true"; buzz(); act(on ? "adswap_off" : "adswap_on", null, {enabled: !on}); });
+$("refresh").addEventListener("click", async () => { buzz(); if (await act("refresh_guide")) say("Updating your channels"); });
+// two taps for what you can't take back: the second one within 3 s
+function twice(id, label, go) {
+  const old = $(label).textContent;
+  let armed = 0;
+  const calmDown = () => { clearTimeout(armed); armed = 0; swap(label, old); };
+  $(id).addEventListener("click", () => {
+    buzz();
+    if (armed) { calmDown(); go(); return; }
+    swap(label, "Tap again"); armed = setTimeout(calmDown, 3000);
+  });
+}
+twice("reload", "reloadText", async () => { if (await act("reload")) { settings.open(false); say("Restarting the stream"); } });
+twice("pw", "pwText", async () => { if (await act("show_password")) { settings.open(false); say("Look at your TV"); } });
+
+// ---------- channels ----------
+let guide = null, guideAt, loadingGuide = false, guideShape = "";
+async function loadGuide() {
+  if (loadingGuide) return;
+  loadingGuide = true;
+  try { guide = await api("/api/guide"); guideAt = guide.fetched_at; guideShape = ""; drawGuide(); }
+  catch (e) {}                                            // the next state poll asks again
+  finally { loadingGuide = false; }
+}
+const bars = () => { const e = el("span", "eq"); e.setAttribute("aria-label", "on the TV now"); for (let i = 0; i < 3; i++) e.appendChild(el("u")); return e; };
+function tune(c) {
+  if (!state || away) return;
+  buzz(); chan.open(false);
+  if (state.tv && state.tv.key === c.key) return;
+  act("tune", {channel: c.key}, {key: c.key, paused: false});
+  if (!c.url) say("Opening " + c.name + ". This one takes about 20 seconds.");
+}
+function card(c) {
+  const b = el("button", "card press"); b.dataset.key = c.key;
+  b.appendChild(el("strong", "", c.now && c.now.title || c.name));
+  const s = el("small"); s.appendChild(bars()); s.appendChild(el("span", "", c.name)); b.appendChild(s);
+  b.addEventListener("click", () => tune(c));
+  return b;
+}
+function row(c) {
+  const b = el("button", "ch"); b.dataset.key = c.key;
+  const s = el("span"), can = c.url || c.join;
+  s.appendChild(el("strong", "", c.name));
+  s.appendChild(el("small", "", !can ? "Only from the TV itself" : c.now && c.now.title || "Live"));
+  b.appendChild(s); b.appendChild(bars());
+  if (c.next && c.next.time && can) b.title = "Next, " + c.next.time + ": " + c.next.title;
+  b.disabled = !can;
+  b.addEventListener("click", () => tune(c));
+  return b;
+}
+function noChannels(where) {
+  const g = state && state.guide, busy = !g || g.refreshing || (!g.error && g.fetched_at == null);
+  if (where === "strip") return el("p", "", busy ? "Reading your channels from YouTube TV" : "Your channels aren't here yet. Skipper keeps trying.");
+  const box = el("div");
+  if (busy) {
+    box.appendChild(el("p", "note", "Reading your channels from YouTube TV. The first time can take a few minutes."));
+    for (let i = 0; i < 7; i++) box.appendChild(el("div", "ghost"));
+    return box;
+  }
+  box.className = "empty";
+  box.appendChild(el("strong", "", "No channels yet"));
+  box.appendChild(el("span", "", "Skipper tries again by itself every few minutes. Until then, pick a channel on the TV."));
+  const again = el("button", "pill press", "Try now");
+  again.addEventListener("click", () => { buzz(); act("refresh_guide"); });
+  box.appendChild(el("br")); box.appendChild(again);
+  return box;
+}
+function drawGuide() {
+  const q = $("search").value.trim().toLowerCase(), list = $("list"), strip = $("strip");
+  if (!guide || !guide.channels.length) {
+    const g = state && state.guide || {}, shape = "none" + !!g.refreshing + !!g.error;
+    if (shape === guideShape) return;                    // don't rebuild what is under someone's finger
+    guideShape = shape;
+    list.replaceChildren(noChannels()); strip.replaceChildren(noChannels("strip"));
+    return;
+  }
+  const by = new Map(guide.channels.map(c => [c.key, c])), sec = guide.sections;
+  const pick = keys => keys.map(k => by.get(k)).filter(Boolean);
+  const out = [], add = (title, cs, make) => { if (cs.length) { out.push(el("h2", "", title)); cs.forEach(c => out.push(make(c))); } };
+  if (q) {
+    const hit = pick(sec.all).filter(c => (c.name + " " + (c.now ? c.now.title + " " + c.now.sub : "") + " " + (c.next ? c.next.title : "")).toLowerCase().includes(q));
+    if (hit.length) hit.forEach(c => out.push(row(c)));
+    else { const e = el("div", "empty"); e.appendChild(el("strong", "", "Nothing found")); e.appendChild(el("span", "", "Try a team, a show or a channel name.")); out.push(e); }
+  } else {
+    add("Live games", pick(sec.sports), row); add("Favorites", pick(sec.favorites.filter(k => !sec.sports.includes(k))), row); add("All channels", pick(sec.all), row);
+  }
+  list.replaceChildren(...out);
+  const seen = new Set(), quick = pick(sec.sports.concat(sec.favorites)).filter(c => (c.url || c.join) && !seen.has(c.key) && seen.add(c.key)).slice(0, 12);
+  strip.replaceChildren(...(quick.length ? quick : pick(sec.all).filter(c => c.url).slice(0, 12)).map(card));
   markCurrent();
 }
+function markCurrent() { document.querySelectorAll("[data-key]").forEach(b => b.classList.toggle("on", !!curKey && b.dataset.key === curKey)); }
+let searchTimer = null;
+$("search").addEventListener("input", () => { clearTimeout(searchTimer); searchTimer = setTimeout(() => { drawGuide(); $("list").scrollTop = 0; }, 100); });
+$("search").addEventListener("keydown", e => { if (e.key === "Enter") e.target.blur(); });
+$("search").addEventListener("blur", () => scrollTo(0, 0));           // ios can leave the page pushed up
+if (window.visualViewport) visualViewport.addEventListener("resize", () => {   // the last results stay reachable above the keyboard
+  const keys = Math.max(0, innerHeight - visualViewport.height);
+  $("list").style.paddingBottom = keys > 80 ? keys + 24 + "px" : "";
+});
 
-// ---------- train mode: plain words, chart, this frame's mix, today's numbers ----------
-const pct = x => Math.round(x * 100);
-let wasUnsure = false;
-function drawTrain(a) {
-  const p = typeof a.p_ad === "number" ? a.p_ad : null, f = a.p_frame ? a.p_frame[2] : null;
-  const en = a.enter != null ? a.enter : 0.6, lv = a.leave != null ? a.leave : 0.3;
-  let main, hint = "";
-  if (!a.alive || p == null) main = "adswap isn't running, so there's nothing to learn from right now.";
-  else if (a.covered) main = "covering: " + pct(p) + "% sure it's an ad. it uncovers once that drops under " + pct(lv) + "%.";
-  else main = (a.enabled ? "watching: " : "adswap is off, but still guessing: ") + pct(p) + "% ad. it covers at " + pct(en) + "%.";
-  if (p != null && f != null) {
-    if (f > 0.7 && p < lv) hint = "this frame looks like an ad, but one frame isn't enough. it waits for a few in a row.";
-    else if (f < 0.3 && p > en) hint = "this frame looks like the show, but breaks run minutes, so it holds on.";
-  }
-  const unsure = p != null && a.alive && ((p > lv && p < en) || (f != null && Math.abs(f - p) > 0.5));
-  if (unsure) hint = (hint ? hint + " " : "") + "unsure right now: a tap here teaches it the most.";
-  if (unsure && !wasUnsure) buzz();
-  wasUnsure = unsure;
-  $("explain").textContent = main;
-  if (hint) { const h = el("span", "hint", hint); $("explain").appendChild(h); }
-  $("explain").classList.toggle("unsure", unsure);
-  const pf = a.p_frame || [0, 0, 0];
-  $("mixG").style.width = pct(pf[0]) + "%"; $("mixS").style.width = pct(pf[1]) + "%"; $("mixA").style.width = pct(pf[2]) + "%";
-  $("mixText").textContent = a.p_frame ? "this frame: game " + pct(pf[0]) + " · studio " + pct(pf[1]) + " · ad " + pct(pf[2]) : "this frame: -";
-  const i = a.insight || {};
-  const n = (k, w) => k + " " + w + (k === 1 ? "" : "s");
-  $("stats").textContent = "today: " + n(i.breaks_today || 0, "break") + " covered (" + (i.covered_min_today || 0) + " min)" +
-    (i.checked_today ? " · you checked " + i.checked_today + ", it was right on " + i.right_today : "") +
-    " · " + n(a.labels, "label") + " saved";
-  $("undo").classList.toggle("hide", !i.can_undo);
-  drawChart(i.hist || [], i.recent_marks || [], en, lv);
-}
-
-function drawChart(hist, marks, en, lv) {
-  const c = $("chart"), dpr = window.devicePixelRatio || 1;
-  const W = c.clientWidth, H = c.clientHeight;
-  if (!W) return;
-  c.width = W * dpr; c.height = H * dpr;
-  const g = c.getContext("2d");
-  g.scale(dpr, dpr);
-  g.clearRect(0, 0, W, H);
-  const now = hist.length ? hist[hist.length - 1][0] : Date.now() / 1000, span = 180;
-  const X = t => W * (1 - (now - t) / span), Y = v => 6 + (H - 12) * (1 - v);
-  g.fillStyle = "rgba(210,153,34,.22)";                       // covered spans
-  for (let k = 0; k < hist.length; k++) if (hist[k][3]) {
-    const x0 = X(hist[k][0]), x1 = k + 1 < hist.length ? X(hist[k + 1][0]) : W;
-    g.fillRect(x0, 0, Math.max(1, x1 - x0), H);
-  }
-  g.setLineDash([4, 4]); g.strokeStyle = "rgba(139,152,168,.6)"; g.lineWidth = 1;
-  [en, lv].forEach(v => { g.beginPath(); g.moveTo(0, Y(v)); g.lineTo(W, Y(v)); g.stroke(); });
-  g.setLineDash([]);
-  g.fillStyle = "rgba(139,152,168,.7)";                       // this frame alone
-  hist.forEach(h => { if (h[2] != null) { g.beginPath(); g.arc(X(h[0]), Y(h[2]), 1.6, 0, 7); g.fill(); } });
-  g.strokeStyle = "#4c9bff"; g.lineWidth = 2.2; g.beginPath();  // smoothed
-  let on = false;
-  hist.forEach(h => { if (h[1] == null) { on = false; return; } const x = X(h[0]), y = Y(h[1]); on ? g.lineTo(x, y) : g.moveTo(x, y); on = true; });
-  g.stroke();
-  marks.forEach(m => {                                         // your taps
-    g.fillStyle = m[1] === "ad" ? "#d29922" : "#3fb950";
-    const x = X(m[0]); g.beginPath(); g.moveTo(x - 5, 0); g.lineTo(x + 5, 0); g.lineTo(x, 8); g.fill();
-  });
-  g.fillStyle = "rgba(139,152,168,.8)"; g.font = "11px system-ui";
-  g.fillText("3 min ago", 4, H - 4); g.fillText("now", W - 26, H - 4);
-}
-
-// ---------- peek (train mode / while covered): the frame live.py saw, ~1 per second ----------
-let peekWanted = false, peekUrl = null;
+// ---------- the real picture, when the box runs with --peek: about one frame a second ----------
+let peekOk = false, peekUrl = null;
 async function peekLoop() {
-  if (peekWanted && !document.hidden) {
+  if (peekOk && !document.hidden) {
     try {
-      const r = await fetch("/api/peek.jpg", {cache: "no-store", headers: {"X-Adswap": "1", "X-Adswap-Token": token}});
+      const r = await fetch("/api/peek.jpg", {cache: "no-store", headers: HEADERS});
       if (r.ok) {
-        const u = URL.createObjectURL(await r.blob());
-        $("peek").src = u; $("peek").classList.add("on");
-        if (peekUrl) URL.revokeObjectURL(peekUrl);
+        const u = URL.createObjectURL(await r.blob()), img = $("peek");
+        img.src = $("under").src = u; img.classList.add("on");
+        if (peekUrl) { const old = peekUrl; setTimeout(() => URL.revokeObjectURL(old), 1000); }
         peekUrl = u;
-      } else $("peek").classList.remove("on");
+      }
     } catch (e) {}
   }
   setTimeout(peekLoop, 1000);
 }
 peekLoop();
 
-async function poll(soon) {
-  clearTimeout(pollTimer);
-  if (soon) { pollTimer = setTimeout(() => poll(), 150); return; }
-  if (polling || document.hidden) { pollTimer = setTimeout(() => poll(), POLL_MS); return; }
-  polling = true;
-  try {
-    render(await api("/api/state"));
-  } catch (e) {
-    say(e.message, true);
-    $("adText").textContent = "?"; $("playText").textContent = "?";
-  } finally {
-    polling = false;
-    pollTimer = setTimeout(() => poll(), POLL_MS);
+// ---------- teach ----------
+$("sw2").addEventListener("click", () => { const on = $("sw2").getAttribute("aria-checked") === "true"; buzz(); act(on ? "train_off" : "train_on", null, {train: !on}); });
+document.querySelectorAll("#seg button").forEach(b => b.addEventListener("click", () => { buzz(); act("mode_" + b.dataset.mode, null, {detector: b.dataset.mode}); }));
+// agreeing saves an example; disagreeing also changes the tv
+const answer = ad => async () => { buzz(); if (await (covered === ad ? act("confirm", {kind: ad ? "ad" : "not_ad"}) : act(ad ? "is_ad" : "not_ad", null, {covered: ad}))) say("Got it, thanks"); };
+$("tAd").addEventListener("click", answer(true));
+$("tShow").addEventListener("click", answer(false));
+$("undo").addEventListener("click", async () => { buzz(); if (await act("undo_label")) say("Undone"); });
+
+const pct = x => Math.round(x * 100);
+function drawTrain(a) {
+  $("tAd").classList.toggle("guess", covered); $("tShow").classList.toggle("guess", !covered);
+  put("tAdSub", covered ? "Skipper agrees" : "Covers it now"); put("tShowSub", covered ? "Uncovers it now" : "Skipper agrees");
+  const p = typeof a.p_ad === "number" ? a.p_ad : null, f = a.p_frame ? a.p_frame[2] : null;
+  const en = a.enter != null ? a.enter : .6, lv = a.leave != null ? a.leave : .3;
+  let hint = "";
+  if (p != null && f != null) {
+    if (f > .7 && p < lv) hint = "This frame looks like an ad, but one frame isn't enough. It waits for a few in a row.";
+    else if (f < .3 && p > en) hint = "This frame looks like the game, but breaks last minutes, so it holds on.";
   }
+  if (p != null && ((p > lv && p < en) || (f != null && Math.abs(f - p) > .5))) hint += (hint ? " " : "") + "It's unsure right now, so your answer helps most.";
+  $("explain").textContent = p == null ? "Skipper isn't looking at the picture right now." : pct(p) + "% sure this is an ad. " +
+    (covered ? "It uncovers under " + pct(lv) + "%." : "It covers at " + pct(en) + "%.");
+  if (hint) $("explain").appendChild(el("span", "hint", hint));
+  const pf = a.p_frame || [0, 0, 0];
+  ["mixG", "mixS", "mixA"].forEach((id, k) => { $(id).style.width = pct(pf[k]) + "%"; });
+  put("mixText", a.p_frame ? "This frame: " + pct(pf[0]) + "% game, " + pct(pf[1]) + "% studio, " + pct(pf[2]) + "% ad" : "");
+  const i = a.insight || {};
+  put("stats", (i.checked_today ? "You checked " + i.checked_today + " today and Skipper was right on " + i.right_today + ". " : "") + a.labels + (a.labels === 1 ? " answer" : " answers") + " saved in all.");
+  $("undo").classList.toggle("hide", !i.can_undo);
+  drawChart(i.hist || [], i.recent_marks || [], en, lv);
 }
-document.addEventListener("visibilitychange", () => { if (!document.hidden) poll(); });
+function drawChart(hist, marks, en, lv) {
+  const c = $("chart"), dpr = window.devicePixelRatio || 1, W = c.clientWidth, H = c.clientHeight;
+  if (!W) return;
+  c.width = W * dpr; c.height = H * dpr;
+  const g = c.getContext("2d");
+  g.scale(dpr, dpr);
+  const end = hist.length ? hist[hist.length - 1][0] : Date.now() / 1000, span = 180;
+  const X = t => W * (1 - (end - t) / span), Y = v => 6 + (H - 12) * (1 - v);
+  g.fillStyle = "rgba(255,122,51,.2)";                        // covered spans
+  for (let k = 0; k < hist.length; k++) if (hist[k][3]) {
+    const x0 = X(hist[k][0]), x1 = k + 1 < hist.length ? X(hist[k + 1][0]) : W;
+    g.fillRect(x0, 0, Math.max(1, x1 - x0), H);
+  }
+  g.setLineDash([4, 4]); g.strokeStyle = "rgba(255,255,255,.3)"; g.lineWidth = 1;
+  [en, lv].forEach(v => { g.beginPath(); g.moveTo(0, Y(v)); g.lineTo(W, Y(v)); g.stroke(); });
+  g.setLineDash([]);
+  g.fillStyle = "rgba(255,255,255,.45)";                      // this frame alone
+  hist.forEach(h => { if (h[2] != null) { g.beginPath(); g.arc(X(h[0]), Y(h[2]), 1.6, 0, 7); g.fill(); } });
+  g.strokeStyle = "#ff7a33"; g.lineWidth = 2.2; g.lineJoin = "round"; g.beginPath();   // smoothed
+  let on = false;
+  hist.forEach(h => { if (h[1] == null) { on = false; return; } const x = X(h[0]), y = Y(h[1]); on ? g.lineTo(x, y) : g.moveTo(x, y); on = true; });
+  g.stroke();
+  marks.forEach(m => {                                         // your answers
+    g.fillStyle = m[1] === "ad" ? "#ff7a33" : "#4cc38a";
+    const x = X(m[0]); g.beginPath(); g.moveTo(x - 5, 0); g.lineTo(x + 5, 0); g.lineTo(x, 8); g.fill();
+  });
+  g.fillStyle = "rgba(255,255,255,.5)"; g.font = "11px system-ui";
+  g.fillText("3 min ago", 8, H - 7); g.fillText("now", W - 30, H - 7);
+}
 
 // ---------- morning-after review (remote --rec-dir): recent covers, a few frames each, one tap = a label ----------
 const REV_PAGE = 10;
 let revOpen = false, revOffset = 0, revUrls = [], revQueue = [], revBusy = 0, revObs = null, revGen = 0;
-const DAYS = ["sun", "mon", "tue", "wed", "thu", "fri", "sat"];
-const two = n => String(n).padStart(2, "0");
-function hms(ts) { const d = new Date(ts * 1000); return two(d.getHours()) + ":" + two(d.getMinutes()) + ":" + two(d.getSeconds()); }
-function mmss(s) { s = Math.round(s); return Math.floor(s / 60) + ":" + two(s % 60); }
 
 // thumbnails need the X-Adswap headers, so <img src> can't fetch them: fetch -> blob -> object url, 2 at a time
 function revPump() {
   while (revBusy < 2 && revQueue.length) {
     const img = revQueue.shift(), gen = revGen;
     revBusy++;
-    fetch("/api/review/thumb.jpg?s=" + encodeURIComponent(img.dataset.s) + "&f=" + encodeURIComponent(img.dataset.f),
-          {headers: {"X-Adswap": "1", "X-Adswap-Token": token}})
+    fetch("/api/review/thumb.jpg?s=" + encodeURIComponent(img.dataset.s) + "&f=" + encodeURIComponent(img.dataset.f), {headers: HEADERS})
       .then(r => r.ok ? r.blob() : null)
       .then(b => { if (b && revOpen && gen === revGen) { const u = URL.createObjectURL(b); revUrls.push(u); img.src = u; } })
       .catch(() => {})
@@ -541,7 +1029,6 @@ function revPump() {
   }
 }
 function revWant(img) { revQueue.push(img); revPump(); }
-
 function revClear() {
   revGen++;
   revUrls.forEach(u => URL.revokeObjectURL(u));
@@ -549,18 +1036,15 @@ function revClear() {
   if (revObs) revObs.disconnect();
   $("revList").textContent = "";
 }
-
 function revCard(c) {
-  const box = el("div", "cv");
-  const hd = el("div", "hd");
-  const d = new Date(c.start * 1000);
-  hd.appendChild(el("span", "", DAYS[d.getDay()] + " " + hms(c.start)));
-  hd.appendChild(el("small", "", mmss(c.length) + " long" + (c.channel ? " · " + c.channel : c.watch_id ? " · " + c.watch_id : "")));
+  const box = el("div", "cv"), hd = el("div", "hd"), d = new Date(c.start * 1000);
+  hd.appendChild(el("span", "", d.toLocaleString([], {weekday: "short", hour: "numeric", minute: "2-digit"})));
+  hd.appendChild(el("small", "", clock(c.length) + " long" + (c.channel ? ", " + c.channel : "")));
   box.appendChild(hd);
-  const fl = (c.flags || []).filter(f => f.indexOf("mark:") !== 0).map(f => f === "not-shown" ? "adswap was off" : f);
-  box.appendChild(el("div", "fl", fl.join(" · ")));
+  const fl = (c.flags || []).filter(f => f.indexOf("mark:") !== 0).map(f => f === "not-shown" ? "covering was off" : f);
+  if (fl.length) box.appendChild(el("div", "fl", fl.join(", ")));
   const th = el("div", "thumbs");
-  if (!c.thumbs || !c.thumbs.length) th.appendChild(el("div", "empty", "no frames saved"));
+  if (!c.thumbs || !c.thumbs.length) box.appendChild(el("div", "note", "No pictures saved"));
   (c.thumbs || []).forEach(f => {
     const img = el("img");
     img.alt = ""; img.dataset.s = c.session; img.dataset.f = String(f);
@@ -568,19 +1052,12 @@ function revCard(c) {
     if (revObs) revObs.observe(img); else revWant(img);
   });
   box.appendChild(th);
-  const duo = el("div", "duo");
-  const yes = el("button", "yes", "ad ✓"), no = el("button", "no", "not an ad ✗");
+  const duo = el("div", "duo"), yes = el("button", "press", "It was an ad"), no = el("button", "press", "It wasn't");
   const mark = v => { yes.classList.toggle("chosen", v === "ad"); no.classList.toggle("chosen", v === "not_ad"); };
   mark(c.verdict);
   const tap = kind => async () => {
-    if (yes.disabled) return;
-    yes.disabled = no.disabled = true;
-    try {
-      const j = await api("/api/action", {action: "review", cover: c.id, kind});
-      c.verdict = kind; mark(kind);
-      if (j.msg) say(j.msg);
-    } catch (e) { say(e.message, true); }
-    finally { yes.disabled = no.disabled = false; }
+    buzz(); mark(kind);
+    if (await act("review", {cover: c.id, kind})) c.verdict = kind; else mark(c.verdict);
   };
   yes.addEventListener("click", tap("ad"));
   no.addEventListener("click", tap("not_ad"));
@@ -588,115 +1065,35 @@ function revCard(c) {
   box.appendChild(duo);
   return box;
 }
-
 async function revLoad(more) {
   if (!more) { revClear(); revOffset = 0; }
   const gen = revGen;
   $("revMore").classList.add("hide");
-  $("revInfo").textContent = "loading...";
+  put("revInfo", "Loading");
   try {
     const j = await api("/api/review?offset=" + revOffset + "&limit=" + REV_PAGE);
     if (!revOpen || gen !== revGen) return;
     j.covers.forEach(c => $("revList").appendChild(revCard(c)));
     revOffset += j.covers.length;
-    const n = $("revList").querySelectorAll(".cv").length;
-    $("revInfo").textContent = n ? n + " covers, newest first. was it an ad? one tap each (tap the other one to change it)."
-                                 : "no covers recorded yet";
+    put("revInfo", revOffset ? "Newest first. One tap each, and you can change your mind." : "Nothing recorded yet.");
     $("revMore").classList.toggle("hide", !j.more);
-  } catch (e) {
-    $("revInfo").textContent = e.message;
-  }
+  } catch (e) { put("revInfo", plain(e.message)); }
 }
-
 $("revOpen").addEventListener("click", () => {
   revOpen = !revOpen;
-  $("revOpen").textContent = revOpen ? "hide the review" : "check recent covers";
+  put("revOpenText", revOpen ? "Hide recent covers" : "Check recent covers");
   if (revOpen) {
     revObs = "IntersectionObserver" in window ? new IntersectionObserver(es => es.forEach(e => {
       if (e.isIntersecting) { revObs.unobserve(e.target); revWant(e.target); }
     }), {rootMargin: "200px"}) : null;
     revLoad(false);
-  } else {
-    revClear(); $("revInfo").textContent = ""; $("revMore").classList.add("hide");
-  }
+  } else { revClear(); put("revInfo", ""); $("revMore").classList.add("hide"); }
 });
 $("revMore").addEventListener("click", () => revLoad(true));
 
-// ---------- guide ----------
-let guide = null, loadingGuide = false, noGuide = "No channels yet: tap ↻ to read the guide.";
-
-async function loadGuide() {
-  if (loadingGuide) return;
-  loadingGuide = true;
-  try {
-    guide = await api("/api/guide");
-    guideAt = guide.fetched_at;
-    drawGuide();
-  } catch (e) {
-    say("guide: " + e.message, true);
-  } finally {
-    loadingGuide = false;
-  }
-}
-
-function el(tag, cls, text) {
-  const e = document.createElement(tag);
-  if (cls) e.className = cls;
-  if (text != null) e.textContent = text;   // textContent only: guide text comes from the web
-  return e;
-}
-
-function row(c) {
-  const b = el("button", "ch");
-  b.dataset.key = c.key;
-  const n = el("div", "n");
-  n.appendChild(el("span", "", c.name));
-  if (!c.url) n.appendChild(el("small", "", c.join ? "slow to open" : "can't open"));
-  else if (c.extra) n.appendChild(el("small", "", "not in guide"));
-  b.appendChild(n);
-  b.appendChild(el("div", "t", c.now ? (c.now.title || "-") : "-"));
-  const next = c.next ? "next " + (c.next.time ? c.next.time + " " : "") + (c.next.title || "") : (c.now && c.now.sub) || "";
-  b.appendChild(el("div", "x", next));
-  b.addEventListener("click", () => act("tune", b, {channel: c.key}));
-  return b;
-}
-
-function drawGuide() {
-  const list = $("list");
-  list.textContent = "";
-  if (!guide || !guide.channels.length) { list.appendChild(el("div", "empty", noGuide)); return; }
-  const by = {};
-  guide.channels.forEach(c => by[c.key] = c);
-  const q = $("search").value.trim().toLowerCase();
-  const add = (title, keys) => {
-    const cs = keys.map(k => by[k]).filter(Boolean);
-    if (!cs.length) return;
-    list.appendChild(el("h3", "", title));
-    cs.forEach(c => list.appendChild(row(c)));
-  };
-  if (q) {
-    const hit = guide.sections.all.filter(k => {
-      const c = by[k];
-      return (c.name + " " + (c.now ? c.now.title : "") + " " + (c.next ? c.next.title : "")).toLowerCase().includes(q);
-    });
-    if (!hit.length) list.appendChild(el("div", "empty", "nothing matches"));
-    add("matches", hit);
-  } else {
-    add("live sports", guide.sections.sports);
-    add("favourites", guide.sections.favorites);
-    add("all channels", guide.sections.all);
-  }
-  markCurrent();
-}
-
-function markCurrent() {
-  const k = state && state.tv ? state.tv.key : null;
-  document.querySelectorAll(".ch").forEach(b => b.classList.toggle("on", !!k && b.dataset.key === k));
-}
-
-let searchTimer = null;
-$("search").addEventListener("input", () => { clearTimeout(searchTimer); searchTimer = setTimeout(drawGuide, 150); });
-
+light("");
+drawGuide();
+health();
 poll();
 </script>
 </body>
