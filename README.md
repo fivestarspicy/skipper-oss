@@ -1,10 +1,20 @@
 # Skipper
 
-Skipper is a Raspberry Pi box that watches live sports, detects commercial breaks, and hides them: the picture is covered with a calm still image and the sound is muted until the game comes back. The original goal was to keep gambling and junk-food ads away from kids watching games.
+**Skipper covers the commercials when you watch live sports.** An ad comes on, a lake goes up and the sound goes off. The game comes back, and so does your TV.
 
-Detection runs entirely on the Pi, once per second: a small image model (MobileNetV3-Small, ONNX) turns each frame into features, a tiny classifier labels it GAME / STUDIO / AD, and a duration-aware filter smooths those labels over time so a single odd frame doesn't flip the screen.
+<p align="center">
+  <img src="docs/assets/skipper.webp" alt="A TV in a living room showing a football game. A betting ad cuts in, a picture of a mountain lake slides up over it, then the game comes back." width="800">
+</p>
 
-> **Status: working prototype, not a finished product.** The detector is well tested offline, and the player route has been used for live games every weekend since November 2026 on the maintainer's Pi 5.
+It runs on a Raspberry Pi 5 plugged into your TV, and it plays YouTube TV. I built it to keep gambling and junk-food ads away from kids watching football. What's on your TV never leaves the Pi.
+
+**[Set it up](#install)** · [skipper.ad](https://skipper.ad) · [Get help](https://github.com/fivestarspicy/skipper-oss/issues)
+
+## How it works
+
+Once a second, a small image model (MobileNetV3-Small, ONNX) looks at the picture. A tiny classifier calls it GAME, STUDIO or AD, and a duration-aware filter smooths those calls over time, so one odd frame doesn't flip the screen. All of it runs on the Pi.
+
+It's a working prototype, not a finished product. The detector is well tested on recordings, and the maintainer's Pi 5 has used it for live games every weekend since November 2026.
 
 ## How well it works
 
