@@ -696,6 +696,7 @@ class Remote:
         self.guide = Guide(self.dir / "guide.json", self._scrape, clock=clock,
                            extra_path=self.dir / "channels_extra.json")
         self._now, self._now_at, self._now_err = None, None, None
+        self.assets = Path(__file__).resolve().parents[1] / "assets"
         self.note = None   # (text, until): a short message for every page ("switching to ...")
 
     # ----- devtools plumbing -----
@@ -786,7 +787,8 @@ class Remote:
                            "override": ({"show": o["show"], "left_s": round(o["until"] - self.clock())} if o else None),
                            "health": s.get("health"), "detail": s.get("detail"), "p_ad": s.get("p_ad"),
                            "skipmap": skipmap_line(s.get("skipmap")) if s.get("alive") else None,
-                           "detector": c["mode"], "show": show_line(s.get("show")) if s.get("alive") else None},
+                           "detector": c["mode"], "show": show_line(s.get("show")) if s.get("alive") else None,
+                           "has_modes": isinstance(s.get("show"), dict)},   # live.py --show-head: the choice does something
                 "guide": {"fetched_at": self.guide.fetched_at, "age_s": self.guide.age_s(),
                           "refreshing": self.guide.refreshing, "error": self.guide.error,
                           "count": len(self.guide.listed())}}
@@ -804,6 +806,17 @@ class Remote:
             return Path(self.peek).read_bytes() if self.peek_ok() else None
         except OSError:
             return None
+
+    def cover_jpeg(self, max_bytes=8_000_000):
+        """the picture live.py puts over the ads (the page's little tv shows the same one), or None."""
+        for name in ("nature.jpg", "default-cover.jpg"):
+            p = self.assets / name
+            try:
+                if p.stat().st_size <= max_bytes:
+                    return p.read_bytes()
+            except OSError:
+                pass
+        return None
 
     def _marks(self):
         """marks.jsonl as dicts, with undone ones dropped (an undo line names the ts it cancels)."""
@@ -1150,14 +1163,26 @@ def host_ok(host):
 
 
 def png_icon(size=180):
-    """the home-screen icon (no files to ship): a white play triangle on dark blue. tiny png from zlib."""
-    rows = []
+    """the home-screen icon (no files to ship): skipper's mark, a tv half covered in orange. tiny png from zlib."""
+    ink, paper, orange = (21, 21, 21), (243, 241, 234), (255, 122, 51)
+
+    def box(u, v, x0, y0, x1, y1, r):      # inside a rounded rectangle, in 32nds like the site's favicon
+        dx, dy = max(x0 + r - u, u - x1 + r, 0), max(y0 + r - v, v - y1 + r, 0)
+        return x0 <= u <= x1 and y0 <= v <= y1 and dx * dx + dy * dy <= r * r
+
+    def colour(u, v):
+        if box(u, v, 16.6, 11.1, 23.4, 18.9, .6):
+            return orange
+        if box(u, v, 5.9, 7.9, 26.1, 22.1, 3) and not box(u, v, 8.1, 10.1, 23.9, 19.9, 1.2):
+            return paper
+        return paper if box(u, v, 11, 24.4, 21, 26.6, 1.1) else ink
+
+    rows, k = [], 32 / size
     for y in range(size):
         row = bytearray(b"\x00")
         for x in range(size):
-            u, v = x / size, y / size
-            inside = 0.36 <= u <= 0.72 and abs(v - 0.5) <= (0.72 - u) * 0.75 + 1e-9
-            row += bytes((255, 255, 255) if inside else (22, 34, 58))
+            near = [colour((x + i) * k, (y + j) * k) for i in (.25, .75) for j in (.25, .75)]    # 2x2: smooth edges
+            row += bytes(sum(c[n] for c in near) // 4 for n in range(3))
         rows.append(bytes(row))
 
     def chunk(kind, data):
@@ -1167,7 +1192,7 @@ def png_icon(size=180):
 
 
 MANIFEST = {"name": "tv remote", "short_name": "remote", "start_url": "/", "display": "standalone",
-            "background_color": "#0d1117", "theme_color": "#0d1117",
+            "background_color": "#0c0c0b", "theme_color": "#0c0c0b",
             "icons": [{"src": "/icon.png", "sizes": "180x180", "type": "image/png"}]}
 PAGE = Path(__file__).with_name("remote.html")
 
@@ -1237,6 +1262,12 @@ def make_handler(remote, token=None, page=None):
                     self._send(404, {"ok": False, "error": "no peek (live.py --peek) or it is stale"})
                 else:
                     self._send(200, jpg, "image/jpeg")
+            elif path == "/api/cover.jpg":
+                jpg = remote.cover_jpeg()
+                if jpg is None:
+                    self._send(404, {"ok": False, "error": "no cover picture"})
+                else:
+                    self._send(200, jpg, "image/jpeg", cache="private, max-age=300")
             elif path == "/api/guide":
                 self._send(200, {"ok": True, **remote.guide_view()})
             elif path == "/api/review":
