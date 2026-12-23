@@ -1,5 +1,11 @@
 {
   "HighEfficiencyModeEnabled": false,
   "PromotionsEnabled": false,
-  "BookmarkBarEnabled": false
+  "BookmarkBarEnabled": false,
+  "PasswordManagerEnabled": false,
+  "AutofillAddressEnabled": false,
+  "AutofillCreditCardEnabled": false,
+  "TranslateEnabled": false,
+  "BrowserSignin": 0,
+  "DefaultNotificationsSetting": 2
 }
