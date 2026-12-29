@@ -491,6 +491,14 @@ class Actions(Base):
             for word in ("library", "record", "dvr", "setting", "account", "buy", "purchase"):
                 self.assertNotIn(word, prefix.lower())
 
+    def test_the_password_is_asked_for_but_never_sent(self):
+        with mock.patch.object(remote, "CARD_DIR", self.d / "nope"), self.assertRaises(remote.ActionError):
+            self.r.act("show_password")
+        self.assertFalse((self.d / "show-password").exists())
+        with mock.patch.object(remote, "CARD_DIR", self.d):
+            self.assertEqual(self.r.act("show_password"), "look at your tv")
+        self.assertEqual((self.d / "show-password").read_bytes(), b"")
+
     def test_user_paused_written_before_the_pause(self):
         self.r.act("pause")
         first = next(c for c in self.tv.calls if c[0] == ("click", "Pause"))
@@ -749,6 +757,28 @@ class Checks(unittest.TestCase):
         self.assertNotIn("innerHTML", html)                         # guide text only ever goes in as text
         self.assertIn("X-Adswap", html)
 
+    def test_page_can_ask_for_every_action_a_person_needs(self):
+        html = remote.PAGE.read_text()
+        for a in ("play", "pause", "back", "forward", "live", "captions", "reload", "adswap_on", "adswap_off", "not_ad",
+                  "is_ad", "tune", "refresh_guide", "train_on", "train_off", "confirm", "undo_label", "review", "show_password"):
+            self.assertIn(a, remote.Remote.ACTIONS)
+            self.assertIn(f'"{a}"', html)
+        for m in ("auto", "sports", "show"):
+            self.assertIn("mode_" + m, remote.Remote.ACTIONS)
+            self.assertIn(f'data-mode="{m}"', html)
+
+    def test_page_words_are_for_people(self):
+        body = remote.PAGE.read_text().split("<body")[1].split("<script>")[0]
+        words = re.sub(r"<[^>]*>", " ", body).lower()
+        for w in ("adswap", "detector", "survivor by title", "exception"):
+            self.assertNotIn(w, words)
+
+    def test_only_a_skipper_cards_own_name_goes_in_the_page(self):
+        page = remote.PAGE.read_bytes()
+        self.assertIn(b'const BOX = "skipper-ab12"', remote.named(page, "skipper-ab12"))
+        for other in ("raspberrypi", 'skipper-ab12"</script>', "skipper-kitchen"):    # not unique, or not ours
+            self.assertIn(b'const BOX = "";', remote.named(page, other))
+
 
 class Http(Base):
     def setUp(self):
@@ -804,6 +834,15 @@ class Http(Base):
         Path(self.r.peek).write_bytes(b"\xff\xd8jpg")
         self.assertEqual(self.req("GET", "/api/peek.jpg"), (200, b"\xff\xd8jpg"))
         self.assertEqual(self.req("GET", "/api/peek.jpg", headers={"X-Adswap": None})[0], 403)
+
+    def test_cover_picture_is_the_tvs_own(self):
+        self.r.assets = self.d
+        self.assertEqual(self.req("GET", "/api/cover.jpg")[0], 404)
+        (self.d / "default-cover.jpg").write_bytes(b"\xff\xd8lake")
+        self.assertEqual(self.req("GET", "/api/cover.jpg"), (200, b"\xff\xd8lake"))
+        (self.d / "nature.jpg").write_bytes(b"\xff\xd8dog")            # their own picture wins
+        self.assertEqual(self.req("GET", "/api/cover.jpg"), (200, b"\xff\xd8dog"))
+        self.assertEqual(self.req("GET", "/api/cover.jpg", headers={"X-Adswap": None})[0], 403)
 
     def test_state_and_guide(self):
         st, s = self.req("GET", "/api/state")

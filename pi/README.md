@@ -3,7 +3,7 @@
 what runs on the box: `adswap/live.py` reads frames from the capture card, scores them with mobilenet_v3_small (onnxruntime) and the numpy detector (`adswap/detector.py`, a port of `methods/best.py` in the private adswap-data repo; opt-in variants: `FusedDetector`, `CtxDetector`), runs the result through `adswap/state.py`, and calls `cec.to_pi()` / `cec.to_tv()` when the state changes. runtime dependencies: numpy, opencv, onnxruntime. no torch, no sklearn, no gpu.
 
 ## 1. model files
-the trained files are in `model/` (`install.sh` puts them in `~/adswap-box/model/`): `model.npz` (default detector), `model_ctx.npz` (`--ctx` variant) and `mobilenet_v3_small.onnx` (feature extractor, used by both). `install.sh` builds the onnx once with `tools/export_onnx.py` (see the top-level README).
+the trained files are in `model/` (`install.sh` puts them in `~/adswap-box/model/`): `model.npz` (default detector), `model_ctx.npz` (`--ctx` variant), `model_fast.npz` (`--ctx`, what the box runs) and `mobilenet_v3_small.onnx` (feature extractor, used by all). `install.sh` builds the onnx once with `tools/export_onnx.py` (see the top-level README).
 
 ## 2. install on the pi 5 (debian 13 trixie, python 3.13, aarch64)
 debian's python is "externally managed", so use a venv. onnxruntime and opencv publish aarch64 wheels (manylinux, cp313), so no compiling:
@@ -68,16 +68,16 @@ enable on the pi (dry-run first, then live; add `--player` as usual):
 ```
 the start line logs `ctx detector on`. `--ctx` cannot be combined with `--clip-model`. the centroid starts empty at every program start and needs ~5 s of confident game frames before it does anything; it is never reset while running. to go back, drop `--ctx` and point `--detector` at `model.npz`. systemd units: add `--ctx` and the new `--detector` to the `ExecStart` line yourself; the shipped units still run the plain detector.
 
-### opt-in: fast detector (same mobilenet)
-`model_fast.npz` is the ctx detector plus two steps: a new camera shot counts for more than another second of the same shot, and a small tree model reads the result. it needs no second encoder and adds a fraction of a millisecond per second on a desktop cpu. **it has not run on a pi or a live tv yet.**
+### fast detector (what the box runs)
+`model_fast.npz` is the ctx detector plus two steps: a new camera shot counts for more than another second of the same shot, and a small tree model reads the result. it needs no second encoder and adds a fraction of a millisecond per second on a desktop cpu. it is what `adswap-live.service` uses, and it has run on one pi 5 at 1 check a second.
 
 on 43 recorded games, each scored by a model that never saw it: the typical break is covered 1 s after it starts (`model_ctx.npz`: 3 s; average 3.2 s vs 4.7 s), the game is back 4 s after the break instead of 8 s, and the cover goes up over play by mistake 1.7 times per hour of play instead of 2.1. about 1 break in 10 is still more than 10 s late.
 
-to try it, change these flags on the `adswap-live` `ExecStart` line, then `systemctl --user daemon-reload && skipper restart`. keep `--ctx`; the file itself says which detector it is:
+its flags (keep `--ctx`; the file itself says which detector it is):
 ```
 --ctx --detector model/model_fast.npz --enter 0.6 --leave 0.18 --exit-delay 0
 ```
-to go back: `--detector model/model_ctx.npz --enter 0.6 --leave 0.3 --exit-delay 3`.
+to go back to the older one, put `--detector model/model_ctx.npz --enter 0.6 --leave 0.3 --exit-delay 3` on the `adswap-live` `ExecStart` line, then `systemctl --user daemon-reload && skipper restart`.
 
 ### pi as player (no capture card, no cec)
 the pi plays youtube tv itself in chromium; live.py reads the `<video>` element over chromium's devtools port (localhost:9222) and hides breaks with a full-screen overlay (`adswap/cover.py`, wayland layer-shell) plus muting the tab. the video keeps playing under the overlay, so the detector keeps seeing it. extra installs:

@@ -604,7 +604,9 @@ def browser_frames(browser: Browser, fps: float, width=640, watchdog=None, on_id
                 last_wd = t
                 for e in watchdog.step():
                     log.info("watchdog: %s", e)
+            t_grab = time.perf_counter()
             img = browser.frame(width)
+            browser.grab_ms = 1000 * (time.perf_counter() - t_grab)   # for nerd mode (adswap/nerd.py)
         except Exception as e:  # chromium restarting, tab navigating, connection dropped, ...
             msg = f"{type(e).__name__}: {e}"
             delay = backoff.fail()

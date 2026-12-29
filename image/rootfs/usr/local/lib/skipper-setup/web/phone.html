@@ -111,7 +111,7 @@ function render() {
   stopShots();
   const app = $("#app");
   if (p === "wifi" && !picked) { dots(1); app.innerHTML = `
-    <div class="eyebrow">Step 1 of 2</div>
+    <div class="eyebrow">${st.again ? "Back online" : "Step 1 of 2"}</div>
     <h1>Which Wi-Fi is yours?</h1>
     <p class="lead">Skipper will use it to stream. Pick it from the list.</p>
     <div id="err"></div>
@@ -151,7 +151,7 @@ function render() {
     <button class="btn acc" id="start">Open YouTube TV on the TV</button>`;
     $("#start").onclick = async () => { $("#start").disabled = true; await post("/api/signin"); poll(true); }; return; }
   if (p === "signin") { dots(2); app.innerHTML = `
-    <div class="eyebrow">Step 2 of 2</div>
+    <div class="eyebrow">${st.again ? "YouTube TV is signed out" : "Step 2 of 2"}</div>
     <h1>Sign in on your TV.</h1>
     <p class="lead">Tap the picture to click on the TV. Type below to type on it.</p>
     ${helper()}
@@ -165,9 +165,10 @@ function render() {
     <div class="card">
       <div class="row"><span>Phone remote</span><a href="${esc(st.remote)}">${esc(st.remote)}</a></div>
       <div class="row"><span>Box name</span><span class="mono">${esc(st.hostname)}</span></div>
-      <div class="row"><span>Admin password</span><span class="mono">${esc(st.password)}</span></div>
+      ${st.password ? `<div class="row"><span>Admin password</span><span class="mono">${esc(st.password)}</span></div>` : ""}
     </div>
-    <p class="note">Open the phone remote now and add it to your home screen: it changes channels and turns Skipper on and off. Keep the admin password somewhere safe. You only need it to fix things over SSH (${esc(st.ssh)}).</p>
+    <p class="note">Open the phone remote now and add it to your home screen: it changes channels and turns Skipper on and off. <b>Lose it later, or got a new phone?</b> Unplug Skipper and plug it back in: the TV shows a code for the remote.</p>
+    ${st.password ? `<p class="note">Keep the admin password somewhere safe. You only need it to fix things over SSH (${esc(st.ssh)}).</p>` : ""}
     <details><summary>Still need to tap something on the TV?</summary>${helper()}</details>`;
     wire(); return; }
   if (p === "locked") { dots(0); app.innerHTML = `<h1>Scan the code on your TV.</h1><p>To keep your neighbors out, this page only opens from the QR code on the TV screen. Point your phone's camera at it.</p>`; return; }

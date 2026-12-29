@@ -11,6 +11,8 @@ on:
 
 permissions:
   contents: write
+  id-token: write        # sign the build record (actions/attest-build-provenance)
+  attestations: write
 
 env:
   TAG: ${{ github.event.release.tag_name || github.ref_name }}
@@ -23,10 +25,10 @@ jobs:
   release:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262   # v4
         with:
           fetch-depth: 0
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065   # v5
         with:
           python-version: "3.11"
       - name: tests
@@ -35,6 +37,15 @@ jobs:
           cd pi && python -m pytest -q tests
       - name: build
         run: tools/build_release.sh "$TAG" dist
+      # a signed, public record that these files were built here from this commit. anyone can check it:
+      # gh attestation verify skipper.tar.gz --repo fivestarspicy/skipper-oss. if signing is down, the release still ships
+      - name: build record
+        continue-on-error: true
+        uses: actions/attest-build-provenance@977bb373ede98d70efdf65b84cb5f73e068dcc2a   # v3
+        with:
+          subject-path: |
+            dist/skipper.tar.gz
+            dist/SHA256SUMS
       - name: publish
         env:
           GH_TOKEN: ${{ github.token }}
@@ -61,11 +72,11 @@ jobs:
           if gh release view "$TAG" -R "$GITHUB_REPOSITORY" --json assets -q '.assets[].name' | grep -qx skipper-rpi.img.xz; then
             echo "skipper-rpi.img.xz is already on $TAG"; echo "skip=1" >> "$GITHUB_OUTPUT"
           fi
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262   # v4
         if: steps.have.outputs.skip != '1'
         with:
           ref: ${{ env.TAG }}
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065   # v5
         if: steps.have.outputs.skip != '1'
         with:
           python-version: "3.11"
@@ -92,6 +103,12 @@ jobs:
           work="$PWD/.work"
           if [ -d /mnt ] && [ "$(df --output=avail /mnt | tail -1)" -gt "$(df --output=avail . | tail -1)" ]; then work=/mnt/skipper-work; fi
           sudo WORK="$work" image/build.sh "dist/skipper-$TAG.tar.gz" out
+      - name: build record
+        if: steps.have.outputs.skip != '1'
+        continue-on-error: true
+        uses: actions/attest-build-provenance@977bb373ede98d70efdf65b84cb5f73e068dcc2a   # v3
+        with:
+          subject-path: out/skipper-rpi.img.xz
       - name: attach to the release
         if: steps.have.outputs.skip != '1'
         env:

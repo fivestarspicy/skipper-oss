@@ -461,10 +461,14 @@ def run(frames, extract, pipeline, actuator, dry_run, stale=None, on_tick=None, 
                 if stale_on:
                     stale_on = False
                     log.info("capture is live again: detector resumed")
+            t0 = time.perf_counter()
             feat = extract(frame)
+            t1 = time.perf_counter()
             if getattr(extract, "timings", None):
                 log.info("t=%8.2f ms mobilenet=%.0f clip=%.0f", t, *extract.timings)
-            for k in pipeline.add(t, feat):
+            ticks = pipeline.add(t, feat)
+            pipeline.step_ms = (1000 * (t1 - t0), 1000 * (time.perf_counter() - t1))   # nerd mode (adswap/nerd.py)
+            for k in ticks:
                 if t_last is not None and k.state == BREAK:
                     hid += k.t - t_last
                 t_first = k.t if t_first is None else t_first
@@ -757,7 +761,10 @@ def main(argv=None):
             browser.fade_in_s = a.fade_in_s
             log.info("sound fades back in over %g s when the cover comes down", a.fade_in_s)
         if getattr(a, "os_mute", False):
-            player.sink_mute(False)  # a killed run may have left the output muted
+            try:
+                player.sink_mute(False)  # a killed run may have left the output muted
+            except Exception as e:   # no sound output yet (tv off, pipewire still starting): not a reason to not start
+                log.warning("could not unmute the pi's output at start: %s", e)
         extra = {"os_mute": True} if getattr(a, "os_mute", False) else {}
         if getattr(a, "fancy_cover", False):   # opt-in: fades, an image folder, train-mode peek (cover.py --fx)
             extra["cover_args"] = ["--fx"] + (["--peek", a.peek] if getattr(a, "peek", None) else []) + \
