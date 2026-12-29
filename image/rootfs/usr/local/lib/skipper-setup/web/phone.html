@@ -279,7 +279,7 @@ function drawPage() {
     <p class="lead">Google says: ${esc(page.heading || "couldn't sign you in")}. It does this when a browser looks new to it. Your account is fine. Tap <b>Try again</b> on the picture. If it keeps happening, wait an hour, or sign in with a USB keyboard on the Pi.</p>`;
   else if (k === "passkey") ask.innerHTML = `<h1>Skip the passkey</h1><p class="lead">It can't be used on the TV. On the picture, tap <b>Try another way</b>, then choose your password.</p>`;
   else if (k === "almost") { ask.innerHTML = `<h1>Almost there</h1>
-    <p class="lead">Does the TV ask something, like where you are or who's watching? Tap the answer on the picture. When YouTube TV is up, this page moves on by itself.</p>
+    <p class="lead">Does the TV ask something, like where you are or who's watching? Tap the answer on the picture. If you can't see it there, open “Something else on the TV?” below. When YouTube TV is up, this page moves on by itself.</p>
     <button class="btn quiet" id="up" style="margin:0 0 18px">I can see YouTube TV</button>`;
     $("#up").onclick = async () => { $("#up").disabled = true; await post("/api/finish"); poll(true); }; }
   else ask.innerHTML = `<h1>${esc(page.heading || "One more thing on the TV")}</h1><p class="lead">Tap what you want on the picture of your TV, just like a touch screen.</p>`;
@@ -302,7 +302,8 @@ const tvPicture = () => `<div class="screen" id="screen"><img id="shot" alt="Wha
   <div class="wait" id="wait"><span class="spin"></span><span>Waiting for your TV's picture</span><small id="waitMore"></small></div></div><p class="cap">Your TV, live. You can tap it too.</p>`;
 const byHand = () => `<div class="typer"><div class="field"><input id="txt" type="password" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" aria-label="Type on the TV" placeholder="Type on the TV" enterkeyhint="send"><button type="button" id="txtEye">Show</button></div><button class="send" id="send">Send</button></div>
   <p id="said" class="err" role="status"></p>
-  <div class="keys"><button data-k="Tab">Tab</button><button data-k="Backspace">⌫</button><button data-k="Enter">Enter</button><button data-s="-500" aria-label="Scroll up">▲</button><button data-s="500" aria-label="Scroll down">▼</button></div>`;
+  <div class="keys"><button data-k="Tab">Tab</button><button data-k="Backspace">⌫</button><button data-k="Enter">Enter</button><button data-s="-500" aria-label="Scroll up">▲</button><button data-s="500" aria-label="Scroll down">▼</button></div>
+  <p class="note">Is there a small box on the TV, for example asking for your location, that you can't see or tap here? It needs a USB mouse. Plug one into the Pi and click it there.</p>`;
 
 // where on the tv a tap is, as fractions of the picture. the picture is letterboxed (object-fit: contain) whenever the
 // tv's page isn't exactly 16:9, so the black bars don't count. null = on a bar, or no picture yet.
