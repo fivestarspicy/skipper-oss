@@ -69,7 +69,7 @@ frames are captured at full size and scaled in python (chromium's own rescale ma
 
 ## optional: nerd mode
 
-a live debug page, served by the phone remote at `http://<pi>:8080/nerd`: what the detector thinks of each frame and what it believes after the filter, when and why the cover moved, milliseconds per frame, and the pi's cpu, memory, heat and power. off by default. turn it on with `skipper nerd on` or in the remote's settings, and off the same way. it only reads, it uses the remote's own checks (home network, `--token`), and it keeps 15 minutes in memory. it never shows what's on tv, so the file from "Save data" can go in a bug report. code: `adswap/nerd.py`.
+a live debug page, served by the phone remote at `http://<pi>:8080/nerd`: what the detector thinks of each frame and what it believes after the filter, when and why the cover moved, milliseconds per frame, and the pi's cpu, memory, heat and power. off by default. turn it on with `skipper nerd on` or in the remote's settings, and off the same way. it only reads, it uses the remote's own checks (home network, `--token`), and it keeps 15 minutes in memory. it never shows what's on tv, so the "Export JSON" file can go in a bug report. code: `adswap/nerd.py`.
 
 ## optional: phone remote
 
