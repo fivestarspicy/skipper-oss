@@ -10,6 +10,25 @@ def test_chromium_never_asks_the_desktop_for_a_camera(monkeypatch):
     assert sum(a.startswith("--disable-features") for a in seen[0]) == 1   # chromium only keeps the last one
 
 
+def test_chromium_is_pointed_at_the_copy_protection_module(tmp_path):
+    import json
+
+    from adswap import player
+    cdm, prof = tmp_path / "opt", tmp_path / "prof"
+    assert not player.find_widevine(str(prof), str(cdm)) and not prof.exists()     # not installed: nothing written
+    cdm.mkdir()
+    (cdm / "manifest.json").write_text("{}")
+    hint = prof / "WidevineCdm" / "latest-component-updated-widevine-cdm"
+    assert player.find_widevine(str(prof), str(cdm)) and json.loads(hint.read_text()) == {"Path": str(cdm)}
+    newer = tmp_path / "newer"
+    newer.mkdir()
+    (newer / "manifest.json").write_text("{}")
+    hint.write_text(json.dumps({"Path": str(newer)}))
+    assert player.find_widevine(str(prof), str(cdm)) and json.loads(hint.read_text()) == {"Path": str(newer)}
+    hint.write_text(json.dumps({"Path": str(tmp_path / "gone")}))
+    assert player.find_widevine(str(prof), str(cdm)) and json.loads(hint.read_text()) == {"Path": str(cdm)}
+
+
 def test_quiet_profile_keeps_the_rest_of_the_settings(tmp_path):
     import json
     from adswap import player

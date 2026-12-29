@@ -273,6 +273,9 @@ def _merge(into, new):
     return into
 
 
+WIDEVINE = "/opt/WidevineCdm"
+
+
 def quiet_profile(profile):
     """write QUIET_PREFS into the profile's settings, keeping everything else in there (the youtube tv login is in
     other files). only before chromium starts: it writes its own copy over the file while it runs. never raises."""
@@ -300,10 +303,38 @@ def quiet_profile(profile):
         return False
 
 
+def find_widevine(profile, cdm=WIDEVINE):
+    """without this nothing plays until chromium's second start ("This video format is not supported"). raspberry pi
+    os keeps the copy protection module youtube tv needs in /opt/WidevineCdm, but its chromium 156 doesn't look there:
+    it downloads its own, and can only load that at its next start. it reads where to look from a pointer in its
+    profile, so write one for the first start. only before chromium starts. a pointer that still leads somewhere is left
+    alone. never raises. True if chromium has one to follow."""
+    if not os.path.isfile(os.path.join(cdm, "manifest.json")):
+        log.warning("no copy protection module in %s: youtube tv may not play (sudo apt install libwidevinecdm0)", cdm)
+        return False
+    path = os.path.join(os.path.expanduser(profile), "WidevineCdm", "latest-component-updated-widevine-cdm")
+    try:
+        try:
+            with open(path, encoding="utf-8") as f:
+                if os.path.isfile(os.path.join(json.load(f)["Path"], "manifest.json")):
+                    return True
+        except (OSError, ValueError, KeyError, TypeError):
+            pass
+        os.makedirs(os.path.dirname(path), mode=0o700, exist_ok=True)
+        with open(path + ".skipper", "w", encoding="utf-8") as f:
+            json.dump({"Path": cdm}, f)
+        os.replace(path + ".skipper", path)
+        return True
+    except OSError as e:
+        log.warning("could not point chromium at %s: %s", cdm, e)
+        return False
+
+
 def start_chromium(url=URL, profile="~/.config/adswap-chromium", port=PORT):
     """chromium full screen on the tv, with the devtools port (localhost only). the profile keeps the
     youtube tv login: sign in once by hand in this profile."""
     quiet_profile(profile)
+    find_widevine(profile)
     args = ["chromium", "--ozone-platform=wayland", "--password-store=basic", "--no-first-run", "--start-fullscreen", "--hide-crash-restore-bubble",
             # google's sign-in page looks for cameras, and chromium asks the desktop, which puts "Allow app to Use the
             # Camera?" on the tv: no phone tap can reach that window. without this it looks for them itself, silently.
