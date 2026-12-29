@@ -73,51 +73,23 @@
     });
 
     // ---------- the demo ----------
-    var screen = document.querySelector('.screen');
-    if (screen) {
-      var onScreen = false, seenDemo = false;
+    var demo = document.querySelector('#demo .tv');
+    if (demo) {
       if ('IntersectionObserver' in window) {
+        var seenDemo = false;
         new IntersectionObserver(function (es) {
-          onScreen = es[0].isIntersecting;
-          if (onScreen && !seenDemo) { seenDemo = true; track('demo_viewed'); }
-        }, { threshold: 0.5 }).observe(screen);
+          if (es[0].isIntersecting && !seenDemo) { seenDemo = true; track('demo_viewed'); }
+        }, { threshold: 0.5 }).observe(demo);
       }
-
-      // one event per drag of the before/after line, sent when it ends
-      var pos = function () { return Math.round(parseFloat(screen.style.getPropertyValue('--x')) || 0); };
-      var drags = 0, from = null, keyTimer = null;
-      function dragEnd(method) {
-        if (from === null) return;
-        drags += 1;
-        track('demo_slider_dragged', { method: method, drag_number: drags, from: from, to: pos() });
-        from = null;
-      }
-      // the line can only be grabbed during a break, when demo.js adds .split
-      screen.addEventListener('pointerdown', function () { if (screen.classList.contains('split')) from = pos(); });
-      screen.addEventListener('pointerup', function () { dragEnd('pointer'); });
-      screen.addEventListener('pointercancel', function () { dragEnd('pointer'); });
-      var handle = screen.querySelector('.handle');
-      if (handle) handle.addEventListener('keydown', function (e) {
-        if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
-        if (from === null) from = pos();
-        clearTimeout(keyTimer); keyTimer = setTimeout(function () { dragEnd('keyboard'); }, 800);
+      // "Show me an ad": which made-up ad they got (demo.js has put it up by the time this runs)
+      var adViews = 0, showAd = document.getElementById('show-ad');
+      if (showAd) showAd.addEventListener('click', function () {
+        setTimeout(function () {
+          var on = document.querySelector('.takeover .ad.on');
+          adViews += 1;
+          track('demo_ad_viewed', { ad: on ? (on.className.match(/ad-([a-z]+)/) || [])[1] : 'unknown', view_number: adViews });
+        }, 0);
       });
-
-      // which fake ads people sit through: an ad gets .on when it cuts in (capped, the loop runs forever)
-      var adViews = 0;
-      var ads = screen.querySelector('.ads');
-      if (ads && 'MutationObserver' in window) {
-        new MutationObserver(function (muts) {
-          muts.forEach(function (m) {
-            var el = m.target;
-            if (m.attributeName !== 'class' || !el.classList.contains('on') || /(^|\s)on(\s|$)/.test(m.oldValue || '')) return;
-            if (!onScreen || document.hidden || adViews >= 12) return;
-            adViews += 1;
-            var kind = (el.className.match(/ad-([a-z]+)/) || [])[1] || 'unknown';
-            track('demo_ad_viewed', { ad: kind, view_number: adViews });
-          });
-        }).observe(ads, { subtree: true, attributes: true, attributeFilter: ['class'], attributeOldValue: true });
-      }
     }
 
     // ---------- how far down people read: one event per section, the first time its top is well on screen ----------

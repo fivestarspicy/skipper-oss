@@ -38,44 +38,31 @@
   <p>Skipper spots commercial breaks in live sports on YouTube TV and covers them with a calm picture (and no sound) until the game comes back on. Watch football without the mental junk food.</p>
   <div class="btns">
     <a class="btn primary" href="#install">Set it up</a>
-    <a class="btn" href="#demo">Watch the demo (no ads)</a>
+    <a class="btn" href="#demo">Watch the demo (one ad)</a>
   </div>
 </header>
 
-<!-- the demo: a scripted loop, see demo.js -->
-<section id="demo" class="demo" aria-label="Demo: an ad break on the broadcast, covered on your TV">
+<!-- the demo: a quiet TV, and one ad if you ask for it. See demo.js -->
+<section id="demo" class="demo" aria-label="Demo">
   <div class="tv" data-nosnippet>
-    <div class="screen" data-split="55">
-      <div class="layer broadcast" aria-hidden="true">
-        <div class="game"><canvas class="field" width="320" height="180"></canvas>
-          <div class="welcome">WELCOME BACK</div>
-        </div>
-        <div class="ads"></div>
-      </div>
-      <div class="layer yours" aria-hidden="true">
-        <div class="cover">
-          <img src="/img/cover.jpg" alt="">
-          <div class="shade"></div>
-          <div class="cover-card">
-            <div class="cc-top mono"><i></i>Ad break<span class="brk-clock">0:00</span></div>
-            <b>Nothing in it needs you.</b>
-            <span>Sound's off. This lifts when the game is back.</span>
-            <div class="cc-foot mono"><span>ads skipped tonight</span><span class="count">22</span></div>
-          </div>
-        </div>
-      </div>
-      <div class="lbl left">ON THE BROADCAST</div>
-      <div class="chip"><i></i><span class="chip-text">Skipper · watching</span></div>
-      <div class="handle" role="slider" tabindex="0" aria-label="Compare the broadcast with your TV" aria-valuemin="0" aria-valuemax="100" aria-valuenow="55"><span></span></div>
-    </div>
+    <div class="screen"><canvas class="field" width="320" height="180" role="img" aria-label="A 16-bit football game on a TV"></canvas></div>
   </div>
-  <ol class="timeline" aria-label="What the TV above is showing">
-    <li data-step="game"><i class="bar"><i></i></i><b>Game on</b><span>Football. Nobody is selling anything.</span></li>
-    <li data-step="ad"><i class="bar"><i></i></i><b>Ad starts</b><span>Skipper spots it within a few seconds.</span></li>
-    <li data-step="covered"><i class="bar"><i></i></i><b>Covered</b><span>A calm picture goes up. The sound goes off.</span></li>
-    <li data-step="back"><i class="bar"><i></i></i><b>Game's back</b><span>The cover fades away and the sound comes back.</span></li>
-  </ol>
-  <p class="cap mono">When a commercial starts, Skipper covers the ad. Drag the line on the picture above to compare what you'd see with and without Skipper.</p>
+  <div class="try">
+    <button type="button" class="btn primary" id="show-ad">Show me an ad</button>
+    <p class="cap mono">It takes over your whole screen for about 3 seconds. Then Skipper does its thing.</p>
+  </div>
+  <dialog class="takeover" aria-label="A made-up ad, covered by Skipper" data-nosnippet>
+    <div class="screen full">
+      <div class="ads"></div>
+      <div class="cover"><img src="/img/cover.jpg" alt="A mountain lake"><div class="shade"></div>
+        <div class="quiet">
+          <p aria-live="polite"></p>
+          <button type="button" class="btn">Back to the game</button>
+          <span class="mono">ad break <span class="brk-clock">0:00</span></span>
+        </div>
+      </div>
+    </div>
+  </dialog>
 </section>
 
 <section id="how">
