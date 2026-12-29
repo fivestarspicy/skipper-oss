@@ -69,7 +69,7 @@
   if ('IntersectionObserver' in window) new IntersectionObserver((es) => { visible = es[0].isIntersecting; }).observe(field);
 
   // ---------- one ad ----------
-  const COVER_MS = 3000;                        // about what it takes on a real TV
+  const COVER_MS = 3000;                        // long enough to be annoyed
   const AFTER = ['Again? Really?', "There's always another one", 'And the next one'];
   let shown = 0, timers = [], clock = null;
   const at = (ms, fn) => timers.push(setTimeout(fn, ms));

@@ -44,11 +44,12 @@ It's a working prototype, not a finished product. The detector is well tested on
 
 ## How well it works
 
-Measured offline on 44 recorded broadcasts (NFL, college football, NBA, WNBA, MLB, NHL across ABC/ESPN, FOX, CBS, NBC, TNT, TBS and others), each scored by a model that never saw that game:
+In tests on 44 recorded games (NFL, college football, NBA, WNBA, MLB and NHL), using versions of the detector that hadn't seen the game being scored:
 
-- about **95% of ad time hidden**, with about **3% of game time hidden by mistake** (mostly the first few seconds after a break ends). That counts every second. Leave out the 5 seconds either side of each switch and it's about 97% and under 2%;
+- it hid about **93% of ad time** and covered about **2% of the game** by mistake, counting every second;
+- the typical break was covered **1 second** after it started;
 - basketball is the weakest sport, and NBA TV is the hardest network (it fills breaks with highlights of other games);
-- first real-time run on a Pi 5 (3.2 h game replay): 95.5% of ad seconds covered, 2.1% of game covered, the same as the offline replay of the same frames.
+- an older model, in its first real-time run on a Pi 5 (3.2 h game replay): 95.5% of ad seconds covered, 2.1% of game covered, the same as the offline replay of the same frames.
 
 **Fixed:** in player mode, YouTube TV gives each new ad an unmuted video element, which used to leak 1-3 s of ad sound. The systemd unit now also mutes the Pi's audio output while covered (`--os-mute`). It also heals a stream that died overnight, pins the TV output to 1080p, and caps a cover at 9 minutes: see [pi/systemd/README.md](pi/systemd/README.md).
 
