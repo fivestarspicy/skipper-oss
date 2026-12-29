@@ -1,28 +1,57 @@
 # Skipper
 
-**Skipper covers the commercials when you watch live sports.** An ad comes on, a lake goes up and the sound goes off. The game comes back, and so does your TV.
-
 <p align="center">
-  <img src="docs/assets/skipper.webp" alt="A TV in a living room showing a football game. A betting ad cuts in, a picture of a mountain lake slides up over it, then the game comes back." width="800">
+  <img src="docs/assets/living-room.webp" alt="A real TV in a living room. A football game is on, a commercial starts, and about 2.5 seconds later a crackling fire covers it." width="640">
 </p>
 
-It runs on a Raspberry Pi 5 plugged into your TV, and it plays YouTube TV. I built it to keep gambling and junk-food ads away from kids watching football. What's on your TV never leaves the Pi.
+**Skipper is a Raspberry Pi that covers the commercials when you watch live sports.** The picture gets covered, the sound goes off, and both come back with the game.
 
-**[Set it up](#install)** · [skipper.ad](https://skipper.ad) · [Get help](https://github.com/fivestarspicy/skipper-oss/issues)
+<sub>That's my living room. The fire and the fantasy scores are extras I'm still working on. Yours comes with a mountain lake, or use your own picture.</sub>
+
+## Get it
+
+You need a Raspberry Pi 5, a TV and a YouTube TV subscription, plus a computer with a microSD card reader or a USB keyboard and mouse for the Pi, depending on which way you go.
+
+- **No terminal:** put the [SD card image](https://github.com/fivestarspicy/skipper-oss/releases/latest/download/skipper-rpi.img.xz) on a spare microSD card with [Raspberry Pi Imager](https://www.raspberrypi.com/software/) ("Use custom", at the bottom of the OS list; no need to unzip it). Put the card in the Pi and follow the TV.
+- **On the Raspberry Pi OS you already have:**
+
+  ```
+  curl -fsSL https://raw.githubusercontent.com/fivestarspicy/skipper-oss/main/get.sh | bash
+  ```
+
+It's free and open source. The details are under [Install](#install), and if you get stuck, [open an issue](https://github.com/fivestarspicy/skipper-oss/issues). There's more at [skipper.ad](https://skipper.ad).
+
+## What you get
+
+- **It works by itself.** Pick a game and watch. It covers every kind of ad, gambling ones included.
+- **A phone remote.** Cover an ad it missed, get the game back early, or change the channel. It's a web page on your own Wi-Fi, so there's no app. It's already on with the SD card. On your own Pi, turn it on with `systemctl --user enable --now adswap-remote`, then open `http://<your pi's name>.local:8080` on your phone.
+- **Nerd mode.** A live page of what the detector thinks of each frame, when and why the cover moved, and how hot the Pi is getting. Turn it on with `skipper nerd on`.
+- **Privacy.** What's on your TV never leaves the Pi.
+
+<p align="center">
+  <img src="site/img/remote.webp" alt="The phone remote: one tap covers an ad, and the channel list slides up." width="240">
+</p>
 
 ## How it works
 
+<p align="center">
+  <img src="docs/assets/skipper.webp" alt="A drawn TV showing a 16-bit football game. A betting ad cuts in, a picture of a mountain lake slides up over it, then the game comes back." width="640">
+</p>
+
 Once a second, a small image model (MobileNetV3-Small, ONNX) looks at the picture. A tiny classifier calls it GAME, STUDIO or AD, and a duration-aware filter smooths those calls over time, so one odd frame doesn't flip the screen. All of it runs on the Pi.
 
-It's a working prototype, not a finished product. The detector is well tested on recordings, and the maintainer's Pi 5 has used it for live games every weekend since November 2026.
+It's a working prototype, not a finished product. The detector is well tested on recordings, and the maintainer's Pi 5 has used it for live games since November 2026.
 
 ## How well it works
 
-Measured offline on 49 recorded broadcasts (NFL, college football, NBA, WNBA, MLB, NHL across ABC/ESPN, FOX, CBS, NBC, TNT, TBS and others), with games held out from training:
+In tests on recordings of 44 live games (NFL, college football, NBA, WNBA, MLB and NHL), using versions of the detector that hadn't seen the game being scored:
 
-- about **97–98% of ad seconds hidden**, with about **1–2% of game seconds wrongly hidden** (mostly the first few seconds after a break ends);
+- it hid about **92% of ad time** and covered about **1.5% of the game** by mistake, counting every second;
+- the typical break was covered **1 second** after it started;
 - basketball is the weakest sport, and NBA TV is the hardest network (it fills breaks with highlights of other games);
-- first real-time run on a Pi 5 (3.2 h game replay): 95.5% of ad seconds covered, 2.1% of game covered, the same as the offline replay of the same frames.
+- an older model, in its first real-time run on a Pi 5 (3.2 h game replay): 95.5% of ad seconds covered, 2.1% of game covered, the same as the offline replay of the same frames.
+
+Built and tested on live games. Studio shows, like pregame and highlights, will get more wrong covers.
 
 **Fixed:** in player mode, YouTube TV gives each new ad an unmuted video element, which used to leak 1-3 s of ad sound. The systemd unit now also mutes the Pi's audio output while covered (`--os-mute`). It also heals a stream that died overnight, pins the TV output to 1080p, and caps a cover at 9 minutes: see [pi/systemd/README.md](pi/systemd/README.md).
 
@@ -73,7 +102,7 @@ curl -fsSL https://raw.githubusercontent.com/fivestarspicy/skipper-oss/main/get.
 
 ### On an SD card of its own
 
-Flash `skipper-rpi.img.xz` from the [latest release](https://github.com/fivestarspicy/skipper-oss/releases/latest) to a microSD card with Raspberry Pi Imager (Use custom, skip customisation), plug the Pi into the TV, and follow the screen: a QR code puts it on your Wi-Fi, a second one makes your phone the TV's keyboard for the YouTube TV sign-in. Details: [docs/sd-image.md](docs/sd-image.md).
+Flash `skipper-rpi.img.xz` from the [latest release](https://github.com/fivestarspicy/skipper-oss/releases/latest) to a microSD card with Raspberry Pi Imager ("Use custom", at the bottom of the OS list; if it offers customisation, skip it), plug the Pi into the TV, and follow the screen: a QR code puts it on your Wi-Fi, a second one makes your phone the TV's keyboard for the YouTube TV sign-in. Details: [docs/sd-image.md](docs/sd-image.md).
 
 Flashing erases that card and nothing else. If your Pi starts from an SSD, you can leave it plugged in: a Pi 5 tries the card first unless you changed its boot order. Take the card out to go back.
 
@@ -98,10 +127,10 @@ The cover shows one small line in the corner: "14 ads skipped tonight · 312 in 
 
 The trained detector ships in `pi/model/` (trained on 49 games' worth of per-second labels; no video or frames are included):
 
-- `model.npz` (15 KB): the default detector, a GAME/STUDIO/AD head plus a duration-aware filter.
+- `model.npz` (15 KB): the original detector, a GAME/STUDIO/AD head plus a duration-aware filter.
 - `model_ctx.npz` (73 KB): the "game-centroid" variant, slightly better at equal game hidden and the one used in the real-time test. Run it with `--ctx --detector model/model_ctx.npz`.
 - `model_fast.npz` (about 120 KB): the one the installed box runs. The game-centroid detector plus two small steps, so it covers breaks sooner and gives the game back sooner. See [pi/README.md](pi/README.md#fast-detector-what-the-box-runs).
-- `mobilenet_v3_small.onnx` (3.7 MB): the ImageNet MobileNetV3-Small feature extractor (torchvision weights, BSD-3) with the normalization built in. Both detectors need it. `tools/export_onnx.py` makes it from torchvision's published weights and checks that the ONNX and torch outputs agree, if you'd rather build your own. The one here is the file GitHub's workflow built for the v0.2.0 SD card image.
+- `mobilenet_v3_small.onnx` (3.7 MB): the ImageNet MobileNetV3-Small feature extractor (torchvision weights, BSD-3) with the normalization built in. All of them need it. `tools/export_onnx.py` makes it from torchvision's published weights and checks that the ONNX and torch outputs agree, if you'd rather build your own. The one here is the file GitHub's workflow built for the v0.2.0 SD card image.
 
 `install.sh` copies them to `~/adswap-box/model/`. `pi/adswap/detector.py` documents what's inside the `.npz` files.
 
@@ -127,7 +156,7 @@ cd pi && ../.venv/bin/python -m pytest -q tests
 
 ## Legal and terms of service
 
-This project only mutes and covers a stream you are already watching. It does not record, copy, skip ahead or decrypt anything. Automating a streaming service's web player may still go against that service's terms of service, so check before you use it, and get legal advice before selling anything built on it. Provided as-is, without warranty (see LICENSE).
+This project only mutes and covers a stream you are already watching. It never decrypts anything, and by default it does not record, copy or skip ahead. Two options change that, and both are off unless you turn them on: `--record` saves the frames the detector looked at, and `--skip-maps` jumps past breaks in a DVR recording. Automating a streaming service's web player may still go against that service's terms of service, so check before you use it, and get legal advice before selling anything built on it. Provided as-is, without warranty (see LICENSE).
 
 ## Names
 

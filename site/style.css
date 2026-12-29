@@ -43,14 +43,12 @@ h2{font:800 clamp(30px,5vw,42px)/1.1 var(--display);letter-spacing:-.025em;margi
 #demo .tv{position:relative;margin-bottom:52px;padding:10px 10px 14px;border-radius:12px;background:linear-gradient(#1d1d1d,#0b0b0b);box-shadow:0 0 0 1px #000,inset 0 1px 0 rgba(255,255,255,.09),0 34px 50px -34px rgba(0,0,0,.55)}
 #demo .tv::before{content:"";position:absolute;right:16px;bottom:5px;width:4px;height:4px;border-radius:50%;background:#e8590c;box-shadow:0 0 6px rgba(232,89,12,.8)}
 #demo .tv::after{content:"";position:absolute;left:50%;bottom:-30px;width:26%;height:30px;transform:translateX(-50%);background:linear-gradient(#262626,#0e0e0e);clip-path:polygon(38% 0,62% 0,64% 72%,100% 80%,100% 100%,0 100%,0 80%,36% 72%);filter:drop-shadow(0 6px 6px rgba(0,0,0,.25))}
-.screen{position:relative;aspect-ratio:16/9;border-radius:6px;overflow:hidden;background:#000;user-select:none;-webkit-user-select:none;touch-action:pan-y;--x:55%;container-type:inline-size}
+.screen{position:relative;aspect-ratio:16/9;border-radius:6px;overflow:hidden;background:#000;container-type:inline-size;--x:50%}
 .layer{position:absolute;inset:0}
 .layer.yours{clip-path:inset(0 0 0 var(--x))}
 .game,.ad{position:absolute;inset:0}
 .field{position:absolute;inset:0;width:100%;height:100%;image-rendering:pixelated;background:url(/img/play-1.png) center/100% 100%}
 .px{image-rendering:pixelated}
-.welcome{position:absolute;left:3%;bottom:16%;background:#fff;color:#111;font:800 max(9px,1.9cqw) var(--display);letter-spacing:.04em;padding:.4em .8em;border-left:5px solid #9b1c2e;opacity:0;transform:translateX(-10px);transition:.4s}
-.screen.welcome-on .welcome{opacity:1;transform:none}
 
 .ad{opacity:0;transition:opacity .08s;padding:6% 6% 5%;display:flex;flex-direction:column;justify-content:center;color:#fff;overflow:hidden;font-size:1.75cqw}
 .ad.on{opacity:1}
@@ -98,41 +96,22 @@ h2{font:800 clamp(30px,5vw,42px)/1.1 var(--display);letter-spacing:-.025em;margi
 .cc-foot .count{color:#fff;font-weight:600}
 
 .lbl{position:absolute;top:3%;font:600 clamp(8px,1vw,10.5px) var(--mono);letter-spacing:.08em;background:rgba(0,0,0,.6);color:#fff;padding:4px 7px;border-radius:3px;z-index:3;pointer-events:none}
-.lbl.left{left:2%}.lbl.right{right:2%;top:auto;bottom:auto;top:12%}
-.chip{position:absolute;top:3%;right:2%;z-index:3;background:rgba(18,24,22,.45);-webkit-backdrop-filter:blur(12px);backdrop-filter:blur(12px);border:1px solid rgba(255,255,255,.16);color:#fff;font:600 clamp(8px,1.05vw,11px) var(--mono);padding:4px 9px;border-radius:999px;display:flex;gap:6px;align-items:center;pointer-events:none}
-.chip i{width:7px;height:7px;border-radius:50%;background:#7fd1a0;transition:background .2s}
-.chip.thinking i{background:#f2b705;animation:blink .6s infinite}
-.chip.hidden i{background:var(--acc)}
-@keyframes blink{50%{opacity:.25}}
-
-.handle{position:absolute;top:0;bottom:0;left:var(--x);width:44px;margin-left:-22px;z-index:4;cursor:ew-resize;outline:none}
-.handle::before{content:"";position:absolute;left:21px;top:0;bottom:0;width:2px;background:#fff;box-shadow:0 0 8px rgba(0,0,0,.5)}
-.handle span{position:absolute;top:50%;left:50%;width:36px;height:36px;margin:-18px;border-radius:50%;background:#fff;box-shadow:0 2px 10px rgba(0,0,0,.4);display:block}
-.handle span::before,.handle span::after{content:"";position:absolute;top:50%;margin-top:-5px;border:5px solid transparent}
-.handle span::before{left:6px;border-right:6px solid #222}
-.handle span::after{right:6px;border-left:6px solid #222}
-.handle:focus-visible span{outline:3px solid var(--acc);outline-offset:2px}
-
-/* the split only exists during a break: in a game, the broadcast and your TV are the same picture */
-.screen .handle,.screen>.lbl{opacity:0;pointer-events:none;transition:opacity .35s}
-.screen.split .handle,.screen.split>.lbl{opacity:1;pointer-events:auto}
-.screen>.lbl{pointer-events:none!important}
-.screen.split .handle span{animation:nudge 1.2s ease-in-out 1s 2}
-@keyframes nudge{50%{transform:scale(1.15)}}
-.screen:not(.split){cursor:default}
-
 .cap{font-size:12.5px;color:var(--mute);text-align:center;margin:14px auto 0;max-width:720px}
-.timeline{list-style:none;display:grid;grid-template-columns:repeat(4,1fr);gap:10px;margin:8px 0 0}
-.timeline li{font-size:13.5px;line-height:1.45;color:var(--mute);transition:color .3s}
-.timeline .bar{display:block;height:4px;border-radius:2px;background:var(--line);overflow:hidden;margin-bottom:10px}
-.timeline .bar i{display:block;height:100%;width:0;background:var(--ink)}
-.timeline li.done .bar i{width:100%}
-.timeline li.active .bar i{animation:fillbar var(--dur,5s) linear forwards}
-.timeline li.active{color:var(--ink)}
-.timeline b{display:block;font-weight:600;color:inherit;margin-bottom:1px}
-.timeline li.active b{color:var(--acc)}
-@keyframes fillbar{to{width:100%}}
-@media (prefers-reduced-motion:reduce){.timeline li.active .bar i{animation:none;width:100%}}
+.try{text-align:center}.try .btn{cursor:pointer;font-family:inherit}
+
+/* the ad you asked for: the whole window, then the lake, then quiet */
+.takeover{width:100%;height:100%;max-width:none;max-height:none;border:0;padding:0;background:#000}
+.takeover::backdrop{background:#000}
+.screen.full{width:100%;height:100%;aspect-ratio:auto;border-radius:0}
+.full .ad{font-size:max(15px,2.1cqw)}
+.quiet{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:flex-end;gap:20px;padding:24px 24px 13vh;text-align:center;color:#fff;opacity:0;visibility:hidden;transition:opacity 1.2s}
+.full.settled .quiet{opacity:1;visibility:visible}
+.quiet p{text-wrap:balance;font:700 clamp(22px,3.4vw,38px)/1.2 var(--display);letter-spacing:-.02em;text-shadow:0 2px 18px rgba(0,0,0,.55)}
+.quiet .btn{font-family:inherit;color:#fff;border-color:rgba(255,255,255,.7);background:rgba(10,20,24,.45);cursor:pointer}
+.quiet .btn:focus{outline:none}.quiet .btn:focus-visible{outline:2px solid #fff;outline-offset:3px}
+.quiet>span{position:absolute;left:24px;bottom:22px;font-size:13px;opacity:.85}
+@media (prefers-reduced-motion:reduce){.full .cover,.quiet{transition:none}.full .ad .lines span{animation:none}}
+
 
 /* ---------- sections ---------- */
 /* eight frames, one a second. An ad frame arrives and the lake drops over it. */
@@ -180,7 +159,7 @@ h2{font:800 clamp(30px,5vw,42px)/1.1 var(--display);letter-spacing:-.025em;margi
 .safe a{color:inherit}
 .need{margin:26px 0 34px}
 .need h3{font-size:12px;font-weight:600;letter-spacing:.08em;text-transform:uppercase;color:var(--mute);margin:0 0 12px}
-.need ul{list-style:none;display:grid;grid-template-columns:repeat(5,1fr);gap:18px}
+.need ul{list-style:none;display:grid;grid-template-columns:repeat(3,1fr);gap:22px 26px}
 .need li{border-top:2px solid var(--ink);padding-top:10px}
 .need b{display:block;font:700 15px Inter;margin-bottom:3px}
 .need span{display:block;color:var(--body);font-size:14px;line-height:1.5}
@@ -215,6 +194,20 @@ html:not(.js) .waitlist{display:none}
 .prompt-head span{font-size:12px;color:var(--mute)}
 .copy{background:var(--ink);color:var(--bg);font:600 13px Inter;padding:7px 12px;border-radius:6px;border:0;cursor:pointer;min-width:112px}
 .prompt pre{padding:14px 16px;font-size:12.5px;line-height:1.6;color:#333;white-space:pre-wrap;overflow-wrap:anywhere}
+
+/* ---------- the phone remote ---------- */
+.remote{display:grid;grid-template-columns:1.1fr 1fr;gap:48px;align-items:center}
+.remote .lead{margin-bottom:22px}
+.does{list-style:none}
+.does li{padding:11px 0;border-top:1px solid var(--line);color:var(--body);font-size:16px}
+.does b{color:var(--ink)}
+.phones{position:relative;aspect-ratio:1/1.36}
+.phone{position:absolute;right:0;bottom:0;width:64%;padding:7px;border-radius:36px;background:#111;box-shadow:0 0 0 1px #000,0 30px 50px -26px rgba(0,0,0,.6)}
+.phone img{display:block;width:100%;height:auto;border-radius:29px}
+.phone.back{right:auto;left:0;top:0;bottom:auto;width:56%}
+.cmdline{overflow-wrap:anywhere}
+.modes{margin-top:18px}.modes+.aside{margin-top:24px}
+@media (max-width:760px){.remote{grid-template-columns:1fr;gap:36px}.phones{width:100%;max-width:360px;margin:0 auto}}
 
 .price{display:grid;grid-template-columns:1fr 1fr;gap:18px}
 .pc{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:28px}
@@ -261,7 +254,6 @@ footer .fine-print{flex-basis:100%;font-size:12px}
   .tabs{grid-template-columns:1fr;gap:8px}.tabs button{padding:11px 14px}
   .links a:not(:last-child){display:none}
   .steps{grid-template-columns:1fr 1fr}
-  .timeline span{display:none}.timeline li{font-size:12.5px}
   .cmd .code{padding-right:22px;padding-bottom:58px;white-space:pre-wrap;word-break:break-all}
   .cmd .copy{top:auto;bottom:12px;transform:none}
   .three,.stats,.price,.wip{grid-template-columns:1fr}

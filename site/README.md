@@ -7,9 +7,10 @@ The Skipper launch page. Plain HTML, CSS and a little JS, no build step.
 - `gambling-ads.html`: the page at skipper.ad/gambling-ads, for parents searching for a way to block gambling ads. Add new pages to `sitemap.xml`
 - `style.css`: all the styles
 - `analytics.js`: PostHog, for this page only (see Analytics below)
-- `demo.js`: the hero demo (a scripted ad break with a draggable before/after line) and the copy buttons (install command, agent prompt)
+- `demo.js`: the demo (a TV with the game on, and a "Show me an ad" button that fills the window with a made-up ad, then covers it), the copy buttons, the install tabs and the waitlist form
 - `game.js`: the 16-bit football game that plays in the demo, drawn on a canvas
 - `img/play-*.png`: stills from that game
+- `img/remote.webp`, `remote-covered.webp`, `remote-channels.webp`: the real phone remote (`pi/adswap/remote.html`) with made-up channels. Record them again when the remote changes
 - `img/cover.jpg`: the cover picture, Moraine Lake by Stephan, public domain (https://commons.wikimedia.org/wiki/File:Moraine_Lake_17092005.jpg), the same photo as the Pi's default cover
 - `img/og.png`: the link preview image
 - `fonts/`: Inter and JetBrains Mono, subset to Latin, both under the SIL Open Font License (texts included)
@@ -48,8 +49,7 @@ Each signup gets a throwaway visitor id and no person profile, so it isn't linke
 | event | when | properties |
 | --- | --- | --- |
 | `demo_viewed` | the demo is half on screen, once per visit | |
-| `demo_slider_dragged` | a drag (or arrow-key nudge) of the before/after line ends | `method`, `drag_number`, `from`, `to` |
-| `demo_ad_viewed` | a fake ad cuts in while the demo is on screen (max 12 per visit) | `ad` (palace, predicto, lineup), `view_number` |
+| `demo_ad_viewed` | "Show me an ad" is pressed | `ad` (palace, predicto, lineup), `view_number` |
 | `install_command_copied` | the one-line install command is copied | `method` (button, select) |
 | `prompt_copied` | the coding-agent prompt is copied | `method` (button, select) |
 | `copy_failed` | a Copy button couldn't reach the clipboard | `target` |

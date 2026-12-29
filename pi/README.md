@@ -71,7 +71,7 @@ the start line logs `ctx detector on`. `--ctx` cannot be combined with `--clip-m
 ### fast detector (what the box runs)
 `model_fast.npz` is the ctx detector plus two steps: a new camera shot counts for more than another second of the same shot, and a small tree model reads the result. it needs no second encoder and adds a fraction of a millisecond per second on a desktop cpu. it is what `adswap-live.service` uses, and it has run on one pi 5 at 1 check a second.
 
-on 43 recorded games, each scored by a model that never saw it: the typical break is covered 1 s after it starts (`model_ctx.npz`: 3 s; average 3.2 s vs 4.7 s), the game is typically back 1 s after the break instead of 8 s (average 4.3 s vs 10.4 s), and the cover goes up over play by mistake 1.8 times per hour of play instead of 2.1. `--leave 0.4` gives the game back sooner than the model file's own 0.18; the cost is a peek at an ad, typically 4 s, in about 1 break in 3. about 1 break in 10 is still more than 10 s late.
+on 43 recorded games, each scored by a model that never saw it: the typical break is covered 1 s after it starts (`model_ctx.npz`: 3 s; average 3.2 s vs 4.7 s), and the cover goes up over play by mistake 1.8 times per hour of play instead of 2.1. `--leave 0.4` gives the game back sooner than the model file's own 0.18; the cost is a peek at an ad, typically 4 s, in about 1 break in 3. about 1 break in 10 is still more than 10 s late.
 
 its flags (keep `--ctx`; the file itself says which detector it is):
 ```
