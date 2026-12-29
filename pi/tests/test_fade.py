@@ -94,7 +94,7 @@ class BrowserMute(unittest.TestCase):
         b = player.Browser()
         b.fade_in_s = fade
         b.evals = []
-        b.eval = b.evals.append
+        b.eval = lambda js: None if "__adswapHold" in js else b.evals.append(js)   # the hold: test_player.py
         return b
 
     def test_off_by_default_is_the_old_script(self):
