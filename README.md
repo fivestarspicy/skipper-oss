@@ -1,7 +1,7 @@
 # Skipper
 
 <p align="center">
-  <img src="docs/assets/living-room.webp" alt="A real TV in a living room. A football game is on, a commercial starts, and about 2.5 seconds later a crackling fire covers it." width="800">
+  <img src="docs/assets/living-room.webp" alt="A real TV in a living room. A football game is on, a commercial starts, and about 2.5 seconds later a crackling fire covers it." width="640">
 </p>
 
 **Skipper is a Raspberry Pi that covers the commercials when you watch live sports.** The picture gets covered, the sound goes off, and both come back with the game.
