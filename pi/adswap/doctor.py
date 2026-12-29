@@ -177,11 +177,18 @@ def check_reboot(sd=sysd, autostart=AUTOSTART, root="/", by_hand=None):
     return Result("after a reboot", PASS, "auto-login as " + me + (", units start with the desktop" if target else ", started from labwc autostart"))
 
 
-def check_updates(sd=sysd):
+def check_updates(sd=sysd, box=BOX, state_dir=STATE_DIR):
+    from adswap import update
     if Path.home().joinpath(".config/skipper/no-auto-update").exists():
         return Result("automatic updates", WARN, "paused (~/.config/skipper/no-auto-update)", "rm ~/.config/skipper/no-auto-update to resume")
     if sd("is-enabled", "adswap-update.timer")[1] != "enabled":
         return Result("automatic updates", WARN, "off", "systemctl --user enable --now adswap-update.timer")
+    if (Path(box) / ".updates/in-progress.json").exists():
+        return Result("automatic updates", WARN, "the last update was cut off partway", "it is finished tonight, or now with: skipper update")
+    held = update.skipping(box, state_dir)
+    if held:
+        return Result("automatic updates", PASS if held.get("by") == "you" else WARN,
+                      "nightly. " + update.why_skipping(held, update.installed_version(box)), "nothing to do. " + update.GET_IT_ANYWAY)
     return Result("automatic updates", PASS, "nightly, rolls back by itself if a new version doesn't start")
 
 

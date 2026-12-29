@@ -44,6 +44,11 @@ every night at 4 am plus a random 0-60 min (a box that was off catches up at boo
 7. if the power goes out partway, `~/adswap-box/.updates/in-progress.json` is still there. the next run (that night, or
    `skipper update`) puts the snapshot back first, then tries the update again.
 
+8. if someone goes back by hand (`--rollback`), the version they left is skipped from then on, like one that failed, and
+   the next newer release is installed as usual. a power cut partway through going back is finished by the next run.
+   `skipper update` and `skipper doctor` say which version is skipped and why. (`~/adswap-box/.updates/skip.json`; going
+   back to v0.3.0 or older brings that version's own updater back, which forgets the skip if github can't be reached one night.)
+
 the result: `~/.local/state/adswap/update.json` and `journalctl --user -u adswap-update`. the health ping reports
 the version, so your uptime kuma shows which boxes are on what.
 
@@ -55,7 +60,7 @@ a checkout that's ahead of the last tag only updates when a newer release comes 
 ```
 ~/adswap-box/.venv/bin/python -m adswap.update --check      # installed vs latest
 ~/adswap-box/.venv/bin/python -m adswap.update              # update now
-~/adswap-box/.venv/bin/python -m adswap.update --rollback   # back to the version before the last update
+~/adswap-box/.venv/bin/python -m adswap.update --rollback   # back to the version before, and skip the one you left
 ~/adswap-box/.venv/bin/python -m adswap.update --force      # reinstall latest (or retry one that was rolled back)
 touch ~/.config/skipper/no-auto-update                      # stop automatic updates (rm it to start again)
 ```
