@@ -217,8 +217,8 @@ class CtxDetector(Detector):
     @classmethod
     def load(cls, path: str, expect_features: str = FEATURES) -> "CtxDetector":
         z = np.load(path, allow_pickle=False)
-        if "fast_feat" in z.files and cls is CtxDetector:
-            return FastDetector.load(path, expect_features)   # model_fast.npz: same inputs, so --ctx takes it too
+        if "fast_feat" in z.files and cls is CtxDetector:   # model_fast.npz / model_memory.npz: same inputs, so --ctx takes them too
+            return (MemoryDetector if "mem_x_mu" in z.files else FastDetector).load(path, expect_features)
         if "ctx_P" not in z.files:
             raise ValueError("not a ctx model (no ctx_P): make one with tools/export_ctx.py, or drop --ctx")
         feats = str(z["features"])
@@ -375,5 +375,64 @@ class FastDetector(CtxDetector):
 
     def _step(self, feat) -> Result:
         p_ad = self.score(self.features_now(feat))
+        self.on = p_ad >= self.enter if not self.on else p_ad > self.leave
+        return Result(self._frame_probs, p_ad, self.on)
+
+
+class MemoryDetector(FastDetector):
+    """FastDetector plus a second opinion that remembers: three small recurrent networks (GRUs, 64 numbers of state each) read the same
+    mobilenet vector and the same stage 2 inputs, one second at a time. p_ad is the average of the trees and the networks, in log-odds.
+    the two make different mistakes, so fewer graphics, interviews and studio desks get covered. no extra encoder, numpy only.
+    weights come from adswap-data research/wrongcovers/wc06_train.py (model_memory.npz)."""
+    GRU = ("x_mu", "x_sd", "z_mu", "z_sd", "p_weight", "p_bias", "g_weight_ih_l0", "g_weight_hh_l0", "g_bias_ih_l0", "g_bias_hh_l0",
+           "o_weight", "o_bias")
+
+    def __init__(self, *args, gru, **kw):
+        self.gru = {k: np.asarray(gru[k], np.float32) for k in self.GRU}   # each (networks, ...), torch's layout
+        _require_finite(**self.gru)
+        n, h = self.gru["g_weight_hh_l0"].shape[0], self.gru["g_weight_hh_l0"].shape[2]
+        pr, nz = self.gru["p_weight"].shape[1], len(self.NAMES)
+        want = {"x_mu": (n, 576), "x_sd": (n, 576), "z_mu": (n, nz), "z_sd": (n, nz), "p_weight": (n, pr, 576), "p_bias": (n, pr),
+                "g_weight_ih_l0": (n, 3 * h, pr + nz), "g_weight_hh_l0": (n, 3 * h, h), "g_bias_ih_l0": (n, 3 * h), "g_bias_hh_l0": (n, 3 * h),
+                "o_weight": (n, 3, h + pr + nz), "o_bias": (n, 3)}
+        bad = {k: self.gru[k].shape for k, w in want.items() if self.gru[k].shape != w}
+        if bad:
+            raise ValueError(f"recurrent arrays do not match each other: {bad}")
+        self.n_h = (n, h)
+        super().__init__(*args, **kw)
+
+    @classmethod
+    def load(cls, path: str, expect_features: str = FEATURES) -> "MemoryDetector":
+        z = np.load(path, allow_pickle=False)
+        if any("mem_" + k not in z.files for k in cls.GRU):
+            raise ValueError("not a memory model (no mem_ arrays)")
+        f = FastDetector.load(path, expect_features)   # checks everything the two share
+        return cls(f.W, f.b, f.h, f.A, f.mu, f.P, f.trees, f.beta, f.enter, f.leave, f.d_max, gru={k: z["mem_" + k] for k in cls.GRU})
+
+    def reset(self):
+        super().reset()
+        self.mem = np.zeros(self.n_h, np.float32)
+
+    def remember(self, feat, x) -> float:
+        """one second through the recurrent networks -> their average P(ad)."""
+        g, h = self.gru, self.n_h[1]
+        m = lambda w, v: np.einsum("nij,nj->ni", w, v)   # noqa: E731
+        a = np.tanh(m(g["p_weight"], (np.asarray(feat, np.float32) - g["x_mu"]) / g["x_sd"]) + g["p_bias"])
+        a = np.concatenate([a, (x - g["z_mu"]) / g["z_sd"]], 1)
+        i = m(g["g_weight_ih_l0"], a) + g["g_bias_ih_l0"]
+        s = m(g["g_weight_hh_l0"], self.mem) + g["g_bias_hh_l0"]
+        reset, keep = (1 / (1 + np.exp(-(i[:, c * h:(c + 1) * h] + s[:, c * h:(c + 1) * h]))) for c in (0, 1))
+        self.mem = (1 - keep) * np.tanh(i[:, 2 * h:] + reset * s[:, 2 * h:]) + keep * self.mem
+        out = m(g["o_weight"], np.concatenate([self.mem, a], 1)) + g["o_bias"]
+        out = np.exp(out - out.max(1, keepdims=True))
+        return float((out[:, AD] / out.sum(1)).mean())
+
+    def score_now(self, feat) -> float:
+        x = self.features_now(feat)
+        z = [float(np.log(p / (1 - p))) for p in (min(max(p, 1e-4), 1 - 1e-4) for p in (self.score(x), self.remember(feat, x)))]
+        return 1 / (1 + float(np.exp(-sum(z) / 2)))
+
+    def _step(self, feat) -> Result:
+        p_ad = self.score_now(feat)
         self.on = p_ad >= self.enter if not self.on else p_ad > self.leave
         return Result(self._frame_probs, p_ad, self.on)

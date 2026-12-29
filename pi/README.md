@@ -3,7 +3,7 @@
 what runs on the box: `adswap/live.py` reads frames from the capture card, scores them with mobilenet_v3_small (onnxruntime) and the numpy detector (`adswap/detector.py`, a port of `methods/best.py` in the private adswap-data repo; opt-in variants: `FusedDetector`, `CtxDetector`), runs the result through `adswap/state.py`, and calls `cec.to_pi()` / `cec.to_tv()` when the state changes. runtime dependencies: numpy, opencv, onnxruntime. no torch, no sklearn, no gpu.
 
 ## 1. model files
-the trained files are in `model/` (`install.sh` puts them in `~/adswap-box/model/`): `model.npz` (default detector), `model_ctx.npz` (`--ctx` variant), `model_fast.npz` (`--ctx`, what the box runs) and `mobilenet_v3_small.onnx` (feature extractor, used by all). `install.sh` builds the onnx once with `tools/export_onnx.py` (see the top-level README).
+the trained files are in `model/` (`install.sh` puts them in `~/adswap-box/model/`): `model.npz` (default detector), `model_ctx.npz` (`--ctx` variant), `model_fast.npz` (`--ctx`, what the box runs), `model_memory.npz` (`--ctx`, opt-in) and `mobilenet_v3_small.onnx` (feature extractor, used by all). `install.sh` builds the onnx once with `tools/export_onnx.py` (see the top-level README).
 
 ## 2. install on the pi 5 (debian 13 trixie, python 3.13, aarch64)
 debian's python is "externally managed", so use a venv. onnxruntime and opencv publish aarch64 wheels (manylinux, cp313), so no compiling:
@@ -78,6 +78,13 @@ its flags (keep `--ctx`; the file itself says which detector it is):
 --ctx --detector model/model_fast.npz --enter 0.6 --leave 0.4 --exit-delay 0
 ```
 to go back to the older one, put `--detector model/model_ctx.npz --enter 0.6 --leave 0.3 --exit-delay 3` on the `adswap-live` `ExecStart` line, then `systemctl --user daemon-reload && skipper restart`.
+
+### opt-in: detector with memory (same mobilenet)
+`model_memory.npz` is the fast detector plus three small recurrent networks that read the same numbers and remember the last stretch of the broadcast. the two opinions are averaged. it covers fewer things that are neither play nor ads: graphics, interviews, studio desks. no second encoder. **it has not run on a pi or a live tv yet.**
+
+on 43 recorded games, each scored by a model that never saw it, at the same `--enter 0.6 --leave 0.4`: wrong covers over play 1.6 -> 1.0 per hour, over studio pictures 19 -> 10 per hour of them, ad time hidden 94.5 -> 94.8%, average delay into a break of 20 s or more 3.0 -> 3.1 s. long studio stretches (5 minutes or more) barely improve: 9.9 -> 9.1% of them is covered. the tests are game broadcasts, not studio shows.
+
+to try it, change only the file on the `adswap-live` `ExecStart` line: `--detector model/model_memory.npz`.
 
 ### pi as player (no capture card, no cec)
 the pi plays youtube tv itself in chromium; live.py reads the `<video>` element over chromium's devtools port (localhost:9222) and hides breaks with a full-screen overlay (`adswap/cover.py`, wayland layer-shell) plus muting the tab. the video keeps playing under the overlay, so the detector keeps seeing it. extra installs:
