@@ -213,6 +213,19 @@ html:not(.js) .waitlist{display:none}
 .copy{background:var(--ink);color:var(--bg);font:600 13px Inter;padding:7px 12px;border-radius:6px;border:0;cursor:pointer;min-width:112px}
 .prompt pre{padding:14px 16px;font-size:12.5px;line-height:1.6;color:#333;white-space:pre-wrap;overflow-wrap:anywhere}
 
+/* ---------- the phone remote ---------- */
+.remote{display:grid;grid-template-columns:1.1fr 1fr;gap:48px;align-items:center}
+.remote .lead{margin-bottom:22px}
+.does{list-style:none}
+.does li{padding:11px 0;border-top:1px solid var(--line);color:var(--body);font-size:16px}
+.does b{color:var(--ink)}
+.phones{position:relative;aspect-ratio:1/1.36}
+.phone{position:absolute;right:0;bottom:0;width:64%;padding:7px;border-radius:36px;background:#111;box-shadow:0 0 0 1px #000,0 30px 50px -26px rgba(0,0,0,.6)}
+.phone img{display:block;width:100%;height:auto;border-radius:29px}
+.phone.back{right:auto;left:0;top:0;bottom:auto;width:56%}
+.modes{margin-top:18px}.modes+.aside{margin-top:24px}
+@media (max-width:760px){.remote{grid-template-columns:1fr;gap:36px}.phones{width:100%;max-width:360px;margin:0 auto}}
+
 .price{display:grid;grid-template-columns:1fr 1fr;gap:18px}
 .pc{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:28px}
 .pc.hl{border:2px solid var(--ink)}
