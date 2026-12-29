@@ -38,7 +38,7 @@ still shows the first one.)
 | --- | --- |
 | lost the remote's link, or a new phone | after every start, a card in the corner shows the remote's qr code and address (`skipper-xxxx.local:8080`) for two minutes |
 | new router, new wi-fi password, moved house | after 3 minutes without a network, the wi-fi step from setup comes back. the saved wi-fi is still tried every 5 minutes, so a router that was only slow fixes itself |
-| lost the admin password | at the bottom of the remote, tap "show admin password on the tv" twice: it's on the tv for a minute, never on the phone (the remote isn't encrypted) |
+| lost the admin password | in the remote, tap **Skipper**, then tap **Show on TV** next to "Admin password", twice: it's on the tv for a minute, never on the phone (the remote isn't encrypted) |
 | youtube tv is signed out | no restart needed: after a minute the card shows the sign-in code, and your phone is the tv's keyboard again |
 
 two boxes in one house: each has its own name (`skipper-xxxx`), on its card and at the bottom of its remote. a saved link
@@ -58,8 +58,10 @@ the official raspberry pi os (64-bit, with desktop) at build time, plus:
   (`/etc/cloud/cloud-init.disabled`): on raspberry pi os it would make a passwordless-sudo user `pi` again and reset
   the hostname on every boot. that's also why imager's os customisation (which is cloud-init) has no effect here.
 - skipper, installed by its own `./install.sh --player --systemd` from the release tarball (so `~/adswap-box/VERSION`
-  is the release tag and the updater knows what it has), the
+  tells the updater what it has), the
   `--harden` settings (persistent capped journal, hardware watchdog, units start without a login), nightly updates on.
+  an image that was built and tested before its release was tagged, like the one for v0.3.0, shows a build name in
+  `skipper version` (`v0.2.0-66-gf040942`) until its first nightly update.
 - `/usr/local/lib/skipper-setup/`: the first-boot script and the setup server. `/etc/skipper-image` says which skipper
   and which raspberry pi os the image was built from.
 - wi-fi country set to US (youtube tv is us-only). ssh on, with the box's own password. screen blanking off.
@@ -102,7 +104,7 @@ nothing secret is the same on two boxes, or known to whoever built the image:
 
 ## for the maintainer: building it
 
-every release builds the image: `.github/workflows/release.yml`'s `image` job runs after the tarball is published, on
+every release builds the image, unless the release already has one: `.github/workflows/release.yml`'s `image` job runs after the tarball is published, on
 a native arm64 runner (free for public repos), and attaches `skipper-rpi.img.xz` and `skipper-rpi.img.xz.sha256` to
 the release (about 30 to 45 minutes after the tag). the site's download button points at
 `releases/latest/download/skipper-rpi.img.xz`. if the image build fails, the release and the box updates are not

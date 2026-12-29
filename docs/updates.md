@@ -55,10 +55,13 @@ a checkout that's ahead of the last tag only updates when a newer release comes 
 ```
 ~/adswap-box/.venv/bin/python -m adswap.update --check      # installed vs latest
 ~/adswap-box/.venv/bin/python -m adswap.update              # update now
-~/adswap-box/.venv/bin/python -m adswap.update --rollback   # back to the version before the last update
+~/adswap-box/.venv/bin/python -m adswap.update --rollback   # back to the version before the last update (*)
 ~/adswap-box/.venv/bin/python -m adswap.update --force      # reinstall latest (or retry one that was rolled back)
 touch ~/.config/skipper/no-auto-update                      # stop automatic updates (rm it to start again)
 ```
+
+(*) the next nightly run installs the newest release again, so also `touch ~/.config/skipper/no-auto-update`, and remove that
+file when a newer release is out.
 
 ## boxes installed before auto-update existed
 
