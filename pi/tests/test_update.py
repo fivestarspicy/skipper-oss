@@ -5,11 +5,13 @@ import json
 import os
 import shutil
 import subprocess
+import sys
 import tarfile
 import tempfile
 import unittest
 import urllib.request
 from pathlib import Path
+from unittest import mock
 
 from adswap import update
 
@@ -258,6 +260,123 @@ class UpdateFlowTests(unittest.TestCase):
     def test_rolls_back_when_install_fails(self):
         self.assertEqual(self.go(FakeSystem(self.box, install_ok=False)), "rolled_back")
         self.assertEqual((self.box / "adswap/live.py").read_text(), "old live\n")
+
+
+class PowerCut(BaseException):
+    """the process is gone: nothing after this point runs, not even `except Exception`."""
+
+
+class CutSystem(FakeSystem):
+    """a power cut at one point of the update."""
+
+    def __init__(self, box, at):
+        super().__init__(box)
+        self.at = at
+
+    def __call__(self, cmd, **kw):
+        if cmd[0] == "bash" and self.at != "before install":
+            src = Path(kw["cwd"])
+            (self.box / "adswap/extra.py").write_text("only in the new version\n")
+            (self.box / "adswap/live.py").write_text("new li")        # half a file
+            if self.at == "copying files":
+                raise PowerCut
+            shutil.copy(src / "VERSION", self.box / "VERSION")         # install.sh does this before pip
+            if self.at == "installing packages":
+                raise PowerCut
+        if (cmd[0] == "bash" and self.at == "before install") or \
+                (cmd[0].endswith("python") and self.at == "checking imports") or \
+                (cmd[:3] == ["systemctl", "--user", "restart"] and self.at == "restarting"):
+            raise PowerCut
+        return super().__call__(cmd, **kw)
+
+
+class PowerCutTests(UpdateFlowTests):
+    POINTS = ("before install", "copying files", "installing packages", "checking imports", "restarting")
+
+    def cut(self, at):
+        self.tearDown()
+        self.setUp()
+        (self.units / "adswap-live.service").write_text("old unit\n")
+        with self.assertRaises(PowerCut):
+            self.go(CutSystem(self.box, at))
+        self.assertTrue((self.box / ".updates/in-progress.json").is_file())
+
+    def assert_old(self):
+        self.assertEqual(update.installed_version(self.box), "v1.0.0")
+        self.assertEqual((self.box / "adswap/live.py").read_text(), "old live\n")
+        self.assertFalse((self.box / "adswap/extra.py").exists())
+        self.assertFalse((self.box / ".updates/in-progress.json").exists())
+
+    def test_next_run_finishes_the_update(self):
+        for at in self.POINTS:
+            with self.subTest(at):
+                self.cut(at)
+                s = FakeSystem(self.box)
+                self.assertEqual(self.go(s), "updated")
+                self.assertTrue(any(c[0] == "bash" for c in s.calls))    # really installed again, not "up to date"
+                self.assertEqual((self.box / "adswap/live.py").read_text(), "new live\n")
+                self.assertFalse((self.box / ".updates/in-progress.json").exists())
+                self.assertEqual(self.go(FakeSystem(self.box)), "up_to_date")
+
+    def test_offline_after_the_cut_goes_back_to_the_old_version(self):
+        def offline(*a, **kw):
+            raise OSError("no network")
+        for at in self.POINTS:
+            with self.subTest(at):
+                self.cut(at)
+                with self.assertRaises(OSError):
+                    self.go(FakeSystem(self.box), get=offline)
+                self.assert_old()
+                self.assertEqual(self.result()["result"], "interrupted")
+
+    def test_cut_again_while_putting_the_old_version_back(self):
+        self.cut("installing packages")
+        with mock.patch.object(update, "restore", side_effect=PowerCut), self.assertRaises(PowerCut):
+            self.go(FakeSystem(self.box))
+        self.assertTrue((self.box / ".updates/in-progress.json").is_file())
+        self.assertEqual(self.go(FakeSystem(self.box)), "updated")
+
+    def test_old_packages_not_back_yet_keeps_the_note(self):
+        class NoPip(FakeSystem):
+            def __call__(self, cmd, **kw):
+                if cmd[0].endswith("pip"):
+                    return subprocess.CompletedProcess(cmd, 1, "", "no network")
+                return super().__call__(cmd, **kw)
+        self.cut("installing packages")
+        update.recover(self.box, self.units, self.state, run=NoPip(self.box), sleep=lambda s: None, settle_s=0)
+        self.assertEqual(update.installed_version(self.box), "v1.0.0")
+        self.assertTrue((self.box / ".updates/in-progress.json").is_file())
+        update.recover(self.box, self.units, self.state, run=FakeSystem(self.box), sleep=lambda s: None, settle_s=0)
+        self.assert_old()
+
+    def test_lost_snapshot_installs_again(self):
+        self.cut("installing packages")
+        (self.box / ".updates/rollback-v1.0.0.tar.gz").write_bytes(b"")
+        self.assertEqual(self.go(FakeSystem(self.box)), "updated")
+        self.assertEqual((self.box / "adswap/live.py").read_text(), "new live\n")
+        self.assertFalse((self.box / ".updates/in-progress.json").exists())
+
+    def test_manual_rollback_after_a_cut(self):
+        for at in self.POINTS:
+            with self.subTest(at):
+                self.cut(at)
+                self.assertEqual(update.manual_rollback(self.box, self.units, self.state, run=FakeSystem(self.box),
+                                                         sleep=lambda s: None, settle_s=0), 0)
+                self.assert_old()
+
+    def test_the_kept_updater_recovers_when_the_installed_one_is_ruined(self):
+        self.cut("copying files")
+        (self.box / "adswap/update.py").write_text("")
+        env = dict(os.environ, HOME=str(self.box.parent / "home"), PATH="/nonexistent")   # no systemctl here
+        pip = self.box / ".venv/bin/pip"
+        pip.parent.mkdir(parents=True)
+        pip.write_text("#!/bin/sh\nexit 0\n")
+        pip.chmod(0o755)
+        code = ("import sys, runpy, time; time.sleep = lambda s: None; sys.argv = ['update.py', '--recover']; "
+                f"runpy.run_path({str(self.box / '.updates/update.py')!r}, run_name='__main__')")
+        r = subprocess.run([sys.executable, "-c", code], env=env, capture_output=True, text=True, timeout=60)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assert_old()
 
 
 class RedirectTests(unittest.TestCase):
