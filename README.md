@@ -40,7 +40,7 @@ It's free and open source. The details are under [Install](#install), and if you
 
 Once a second, a small image model (MobileNetV3-Small, ONNX) looks at the picture. A tiny classifier calls it GAME, STUDIO or AD, and a duration-aware filter smooths those calls over time, so one odd frame doesn't flip the screen. All of it runs on the Pi.
 
-It's a working prototype, not a finished product. The detector is well tested on recordings, and the maintainer's Pi 5 has used it for live games every weekend since November 2026.
+It's a working prototype, not a finished product. The detector is well tested on recordings, and the maintainer's Pi 5 has used it for live games since November 2026.
 
 ## How well it works
 
@@ -127,10 +127,10 @@ The cover shows one small line in the corner: "14 ads skipped tonight · 312 in 
 
 The trained detector ships in `pi/model/` (trained on 49 games' worth of per-second labels; no video or frames are included):
 
-- `model.npz` (15 KB): the default detector, a GAME/STUDIO/AD head plus a duration-aware filter.
+- `model.npz` (15 KB): the original detector, a GAME/STUDIO/AD head plus a duration-aware filter.
 - `model_ctx.npz` (73 KB): the "game-centroid" variant, slightly better at equal game hidden and the one used in the real-time test. Run it with `--ctx --detector model/model_ctx.npz`.
 - `model_fast.npz` (about 120 KB): the one the installed box runs. The game-centroid detector plus two small steps, so it covers breaks sooner and gives the game back sooner. See [pi/README.md](pi/README.md#fast-detector-what-the-box-runs).
-- `mobilenet_v3_small.onnx` (3.7 MB): the ImageNet MobileNetV3-Small feature extractor (torchvision weights, BSD-3) with the normalization built in. Both detectors need it. `tools/export_onnx.py` makes it from torchvision's published weights and checks that the ONNX and torch outputs agree, if you'd rather build your own. The one here is the file GitHub's workflow built for the v0.2.0 SD card image.
+- `mobilenet_v3_small.onnx` (3.7 MB): the ImageNet MobileNetV3-Small feature extractor (torchvision weights, BSD-3) with the normalization built in. All of them need it. `tools/export_onnx.py` makes it from torchvision's published weights and checks that the ONNX and torch outputs agree, if you'd rather build your own. The one here is the file GitHub's workflow built for the v0.2.0 SD card image.
 
 `install.sh` copies them to `~/adswap-box/model/`. `pi/adswap/detector.py` documents what's inside the `.npz` files.
 
