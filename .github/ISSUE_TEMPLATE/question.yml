@@ -1,0 +1,15 @@
+name: Ask a question
+description: Will it work with my setup, how do I do something, or an idea
+labels: [question]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        **Everyone can read this page.** Leave out passwords, email addresses and account details, and the remote's link or QR code.
+  - type: textarea
+    id: question
+    attributes:
+      label: What would you like to know?
+      description: If it's about your setup, say which Pi, TV and streaming service you have.
+    validations:
+      required: true
