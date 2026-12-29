@@ -23,7 +23,6 @@ In tests on 44 recorded games, it hid about **92% of ad time** and covered about
 These are all recordings of live games, with no studio shows among them. Expect more wrong covers on studio shows like pregame and highlights.
 
 - Most breaks are covered about a second after they start. About 1 in 10 takes more than 10 seconds.
-- The game is usually back about a second after the break ends.
 - In about 1 break in 3, the cover comes off early and you see a few seconds of an ad, typically 4. That's the price of getting the game back quickly.
 - Basketball is the weakest sport.
 - NBA TV is the hardest channel, because it fills breaks with highlights of other games.

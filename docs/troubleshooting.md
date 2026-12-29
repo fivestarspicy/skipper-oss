@@ -35,7 +35,7 @@ YouTube TV can change its website at any time, and that can stop Skipper from se
 1. Check that **Cover ads** is on in the remote, or run `skipper on`.
 2. Restart the Pi.
 3. Run `skipper update`, in case there's already a fix.
-4. If it started right after an update, run `skipper update --rollback`.
+4. If it started right after an update, run `skipper update --rollback && touch ~/.config/skipper/no-auto-update`. That goes back and stays there. When a newer version is out, run `rm ~/.config/skipper/no-auto-update` to get updates again.
 5. Still nothing? [Open an issue](https://github.com/fivestarspicy/skipper-oss/issues) and say when it last worked. If YouTube TV changed, you won't be the only one.
 
 ## The phone remote
