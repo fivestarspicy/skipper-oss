@@ -82,4 +82,6 @@ Every night it looks for a new release. It installs one only if the SHA-256 matc
 
 ## Found a problem?
 
-[Open an issue](https://github.com/fivestarspicy/skipper-oss/issues). If the details would help someone attack other people's boxes, leave them out and say you have more, and we'll find a private way to talk.
+If it could help someone attack other people's boxes, [report it privately](https://github.com/fivestarspicy/skipper-oss/security/advisories/new). Only you and the maintainer can see that report. Say which version you have (`skipper version`), what you did and what happened. Please don't put the details in a public issue.
+
+For anything else, [open an issue](https://github.com/fivestarspicy/skipper-oss/issues).

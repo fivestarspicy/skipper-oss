@@ -42,6 +42,6 @@ On your own Raspberry Pi OS, open a terminal. On the SD card image, connect with
 
 ## Updates
 
-Skipper looks for a new version every night, some time between 4 and 5 am. If the new version doesn't start, it goes back to the one you had. To decide for yourself, run `touch ~/.config/skipper/no-auto-update`, and use `skipper update` when you want one. The details are in [updates](updates.md).
+Skipper looks for a new version every night, some time between 4 and 5 am. If the new version doesn't start, it goes back to the one you had. To go back yourself, run `skipper update --rollback`. To decide when to update, run `touch ~/.config/skipper/no-auto-update`, and use `skipper update` when you want one. The details are in [updates](updates.md).
 
-On the SD card image, nightly updates cover Skipper but not the setup screens or Raspberry Pi OS itself.
+On the SD card image, updates change Skipper but not the first-time setup screens or Raspberry Pi OS itself. For new setup screens, flash the newest image.

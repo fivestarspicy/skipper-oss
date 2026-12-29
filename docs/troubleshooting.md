@@ -27,6 +27,16 @@ If you can get to a terminal, run `skipper`. It checks everything and prints a `
 | Dropped frames, or a blurry picture | Check the power supply and cooling first. `skipper nerd on` shows heat and power problems |
 | No sound at all | `skipper restart` turns the sound back on. Then check the TV's own volume and input |
 
+## It suddenly stopped covering ads
+
+YouTube TV can change its website at any time, and that can stop Skipper from seeing the picture. **Skipper doesn't warn you when that happens.** If it misses every break for a whole game:
+
+1. Check that **Cover ads** is on in the remote, or run `skipper on`.
+2. Restart the Pi.
+3. Run `skipper update`, in case there's already a fix.
+4. If it started right after an update, run `skipper update --rollback`.
+5. Still nothing? [Open an issue](https://github.com/fivestarspicy/skipper-oss/issues) and say when it last worked. If YouTube TV changed, you won't be the only one.
+
 ## The phone remote
 
 | you see | try |
@@ -41,4 +51,4 @@ More on the SD card image's own screens: [Stuck?](sd-image.md#for-the-person-set
 
 ## Ask for help
 
-[Open an issue](https://github.com/fivestarspicy/skipper-oss/issues) and say which Pi you have, how you installed Skipper, and what the TV showed. If you can, add what `skipper doctor` prints. Read it before you post it, and leave out anything you'd rather not share.
+[Open an issue](https://github.com/fivestarspicy/skipper-oss/issues) and say which Pi you have, how you installed Skipper, and what the TV showed. If you can, add what `skipper doctor` prints. Please don't post the log files, because they contain the YouTube TV addresses of what you watched. If you found a security hole, [report it privately](../SECURITY.md#found-a-problem) instead.
