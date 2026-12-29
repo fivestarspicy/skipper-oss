@@ -3,64 +3,86 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<meta name="theme-color" content="#F3F1EA">
+<meta name="theme-color" content="#0c0c0b">
+<meta name="color-scheme" content="dark">
 <title>Set up Skipper</title>
-<link rel="stylesheet" href="/setup.css">
 <style>
-  body{min-height:100vh;padding:max(20px,env(safe-area-inset-top)) 20px 40px}
-  .w{max-width:460px;margin:0 auto}
-  header{display:flex;justify-content:space-between;align-items:center;margin-bottom:26px}
-  .dots{display:flex;gap:6px}.dots i{width:22px;height:4px;border-radius:2px;background:var(--line)}.dots i.on{background:var(--acc)}
+  /* the phone remote's look (pi/adswap/remote.html): setting up and using it are one thing */
+  :root{--bg:#0c0c0b;--sheet:#1b1b19;--fill:rgba(255,255,255,.09);--fill2:rgba(255,255,255,.16);--line:rgba(255,255,255,.09);
+    --text:#f6f4ee;--dim:#a3a199;--acc:#ff7a33;--good:#4cc38a;--bad:#ff8a7e;--pop:cubic-bezier(.34,1.45,.64,1)}
+  *{box-sizing:border-box;margin:0;padding:0;-webkit-tap-highlight-color:transparent}
+  body{min-height:100vh;background:var(--bg);color:var(--text);font:17px/1.4 -apple-system,BlinkMacSystemFont,"SF Pro Text",Inter,"Segoe UI",Roboto,system-ui,sans-serif;
+    -webkit-font-smoothing:antialiased;-webkit-text-size-adjust:100%;padding:max(16px,env(safe-area-inset-top)) 20px calc(32px + env(safe-area-inset-bottom))}
+  .w{max-width:480px;margin:0 auto}
+  button{font:inherit;color:inherit;background:none;border:0;cursor:pointer;touch-action:manipulation}
+  :focus-visible{outline:3px solid var(--acc);outline-offset:2px}
+  /* where you are */
+  #steps{display:flex;gap:6px;list-style:none}
+  #steps li{flex:1;font-size:13px;font-weight:500;color:var(--dim);text-align:center;opacity:.7}
+  #steps li::before{content:"";display:block;height:4px;border-radius:2px;background:var(--fill2);margin-bottom:7px}
+  #steps li.did{opacity:1}#steps li.did::before{background:var(--good)}
+  #steps li.on{color:var(--text);opacity:1;font-weight:600}#steps li.on::before{background:var(--acc)}
+  #app{padding-top:26px}
+  h1{font-size:30px;line-height:1.12;letter-spacing:-.022em;font-weight:700;margin:0 0 8px;text-wrap:balance}
+  p{color:var(--dim)} p b,li b{color:var(--text);font-weight:600}
   .lead{margin-bottom:18px}
-  .list{background:var(--card);border:1px solid var(--line);border-radius:14px;overflow:hidden}
-  .net{display:flex;align-items:center;gap:12px;width:100%;padding:15px 16px;background:none;border:0;border-top:1px solid var(--line);font:500 16px Inter,system-ui,sans-serif;color:var(--ink);text-align:left;cursor:pointer}
-  .net:first-child{border-top:0}
-  .net:active{background:#efece3}
+  .note{font-size:15px;margin-top:14px}
+  .good{color:var(--good);font-weight:600;margin-bottom:6px}
+  .list{background:var(--fill);border-radius:18px;overflow:hidden}
+  .net{display:flex;align-items:center;gap:12px;width:100%;min-height:56px;padding:9px 16px;text-align:left}
+  .net+.net{box-shadow:inset 0 1px 0 var(--line)}
+  .net:active{background:var(--fill)}
   .net .name{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
   .net .lock{width:14px;opacity:.55}
-  .bars{display:flex;align-items:flex-end;gap:2px;height:14px}.bars i{width:3px;background:var(--line);border-radius:1px}.bars i.f{background:var(--ink)}
-  .net.other{color:var(--mute)}
-  .net[disabled]{opacity:.45}
-  label{display:block;font:600 13px Inter,system-ui,sans-serif;color:var(--mute);margin:16px 0 6px}
-  .field{display:flex;border:1.5px solid var(--line);border-radius:10px;background:#fff;overflow:hidden}
-  .field:focus-within{border-color:var(--ink)}
-  input{flex:1;min-width:0;border:0;outline:0;padding:14px;font:500 17px Inter,system-ui,sans-serif;background:transparent;color:var(--ink)}
-  .field button{border:0;background:none;padding:0 14px;font:600 14px Inter,system-ui,sans-serif;color:var(--mute);cursor:pointer}
-  .btn{display:block;width:100%;margin-top:18px;padding:15px;border-radius:10px;border:0;background:var(--ink);color:var(--bg);font:600 16px Inter,system-ui,sans-serif;cursor:pointer}
-  .btn.ghost{background:none;color:var(--ink);border:1.5px solid var(--line)}
-  .btn.acc{background:var(--acc);color:#fff}
-  .btn[disabled]{opacity:.5}
-  .back{background:none;border:0;font:500 15px Inter,system-ui,sans-serif;color:var(--mute);margin-bottom:6px;cursor:pointer;padding:6px 0}
-  .card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:18px}
-  #said{font-size:14px;color:#b3261e;margin:8px 0 0} #said:empty{display:none}
-  .note{font-size:14px;color:var(--mute);margin-top:14px}
-  .center{text-align:center;padding:34px 0}
-  .center .spin{width:36px;height:36px;border-width:4px;margin-bottom:18px}
-  .screen{position:relative;border-radius:10px;overflow:hidden;background:#111;aspect-ratio:16/9;touch-action:manipulation;cursor:crosshair}
+  .bars{display:flex;align-items:flex-end;gap:2px;height:14px}.bars i{width:3px;background:var(--fill2);border-radius:1px}.bars i.f{background:var(--text)}
+  .net.other{color:var(--dim)}.net[disabled]{opacity:.45}
+  label{display:block;font-size:15px;font-weight:600;margin:16px 0 7px}
+  .field{display:flex;background:var(--fill);border-radius:14px;overflow:hidden;box-shadow:inset 0 0 0 2px transparent;transition:box-shadow .2s}
+  .field:focus-within{box-shadow:inset 0 0 0 2px var(--acc)}
+  .field input{flex:1;min-width:0;border:0;outline:0;padding:15px 16px;font:inherit;font-size:18px;background:transparent;color:var(--text)}
+  .field button{padding:0 16px;font-size:15px;font-weight:600;color:var(--dim)}
+  .btn{display:block;width:100%;min-height:58px;margin-top:16px;padding:14px;border-radius:19px;background:var(--acc);color:#1d0d03;font-size:18px;font-weight:600;
+    text-align:center;text-decoration:none;transition:transform .45s var(--pop),opacity .2s}
+  .btn:active{transform:scale(.97)}
+  .btn.quiet{background:var(--fill);color:var(--text)}
+  .btn[disabled]{opacity:.55}
+  .back{color:var(--dim);font-weight:500;min-height:44px;margin:-14px 0 2px}
+  .todo{list-style:none;counter-reset:s;display:grid;gap:14px;margin:18px 0 4px}
+  .todo li{counter-increment:s;display:grid;grid-template-columns:30px 1fr;gap:12px;color:var(--dim)}
+  .todo li::before{content:counter(s);width:30px;height:30px;border-radius:50%;background:var(--fill2);color:var(--text);display:grid;place-items:center;font-size:15px;font-weight:600}
+  .err{background:rgba(255,107,94,.14);color:var(--bad);border-radius:14px;padding:12px 16px;font-weight:500;margin:14px 0}
+  .err:empty{display:none}
+  .spin{width:22px;height:22px;border:3px solid var(--fill2);border-top-color:var(--acc);border-radius:50%;animation:spin .9s linear infinite;display:inline-block;vertical-align:middle}
+  @keyframes spin{to{transform:rotate(360deg)}}
+  .center{text-align:center;padding:40px 0}.center .spin{width:36px;height:36px;border-width:4px;margin-bottom:18px}
+  /* the tv */
+  .screen{position:relative;border-radius:18px;overflow:hidden;background:#151513;aspect-ratio:16/9;touch-action:manipulation;box-shadow:inset 0 0 0 1px rgba(255,255,255,.08);margin-bottom:6px}
   .screen img{width:100%;height:100%;display:block;object-fit:contain}
-  .screen .hint{position:absolute;left:8px;bottom:8px;background:rgba(0,0,0,.6);color:#fff;font:500 12px Inter,system-ui,sans-serif;padding:4px 8px;border-radius:6px;pointer-events:none}
+  .screen img:not([src]){visibility:hidden}
+  .wait{position:absolute;inset:0;display:grid;place-content:center;justify-items:center;gap:12px;text-align:center;padding:16px;background:#151513;color:var(--text);font-size:16px;transition:opacity .4s}
+  .wait small{color:var(--dim);font-size:14px}
+  .wait.off{opacity:0;pointer-events:none}
+  .cap{font-size:13px;color:var(--dim);text-align:center;margin-bottom:16px}
+  .tapme .screen{box-shadow:0 0 0 3px var(--acc)}.tapme .cap{color:var(--acc);font-weight:600}
   .ping{position:absolute;width:26px;height:26px;margin:-13px 0 0 -13px;border-radius:50%;border:3px solid var(--acc);pointer-events:none;animation:ping .5s ease-out forwards}
   @keyframes ping{from{transform:scale(.4);opacity:1}to{transform:scale(1.4);opacity:0}}
-  .keys{display:grid;grid-template-columns:repeat(5,1fr);gap:6px;margin-top:8px}
-  .keys button{padding:12px 0;border-radius:8px;border:1.5px solid var(--line);background:#fff;font:600 14px Inter,system-ui,sans-serif;color:var(--ink);cursor:pointer}
-  .keys button:active{background:#efece3}
-  .typer{display:flex;gap:8px;margin-top:12px}
-  .typer .field{flex:1}
-  .typer .send{border:0;border-radius:10px;background:var(--ink);color:var(--bg);font:600 15px Inter,system-ui,sans-serif;padding:0 16px;cursor:pointer}
-  .row{display:flex;justify-content:space-between;align-items:center;padding:12px 0;border-top:1px solid var(--line);font-size:15px;gap:12px}
-  .row:first-child{border-top:0}
-  .row span:first-child{color:var(--mute)}
-  .row .mono{font-size:14px;word-break:break-all;text-align:right}
-  .row a{color:var(--acc);font-weight:600}
-  .toggle{display:flex;align-items:center;gap:8px;font:500 14px Inter,system-ui,sans-serif;color:var(--mute);margin:10px 0 0}
-  .toggle input{flex:none;width:18px;height:18px;accent-color:var(--acc)}
-  details summary{cursor:pointer;font-weight:600;margin-top:22px;color:var(--mute)}
+  .keys{display:grid;grid-template-columns:repeat(5,1fr);gap:8px;margin-top:10px}
+  .keys button{min-height:46px;border-radius:12px;background:var(--fill);font-size:15px;font-weight:600}
+  .keys button:active{background:var(--fill2)}
+  .typer{display:flex;gap:8px}.typer .field{flex:1}
+  .typer .send{border-radius:14px;background:var(--fill2);font-weight:600;padding:0 18px}
+  .row{display:flex;justify-content:space-between;align-items:center;padding:10px 0;font-size:15px;gap:12px}
+  .row span:first-child{color:var(--dim)}
+  .mono{font:500 14px ui-monospace,Menlo,monospace;word-break:break-all;text-align:right;-webkit-user-select:all;user-select:all}
+  details{margin-top:24px;border-top:1px solid var(--line)}
+  details summary{cursor:pointer;min-height:52px;line-height:52px;color:var(--dim);font-size:15px;font-weight:500}
+  @media (prefers-reduced-motion:reduce){.spin{animation-duration:3s}.btn{transition:none}}
 </style>
 </head>
 <body>
 <div class="w">
-  <header><div class="logo">Skipper<b>.</b></div><div class="dots" id="dots"><i></i><i></i></div></header>
-  <div id="app"><div class="center"><span class="spin"></span></div></div>
+  <ol id="steps" aria-label="Setup steps"><li>Wi-Fi</li><li>Sign in</li><li>Remote</li><li>Game</li></ol>
+  <main id="app"><div class="center"><span class="spin"></span></div></main>
 </div>
 <script src="/nacl.js"></script>
 <script>
@@ -99,9 +121,21 @@ const post = (path, body) => call(path, body).then(r => asJson(r.data)).catch(()
 const LOCK = `<svg class="lock" viewBox="0 0 16 16"><path fill="currentColor" d="M4 7V5a4 4 0 1 1 8 0v2h1v8H3V7h1zm2 0h4V5a2 2 0 1 0-4 0v2z"/></svg>`;
 const bars = s => { const n = s > 75 ? 4 : s > 50 ? 3 : s > 25 ? 2 : 1; return `<span class="bars">${[5,8,11,14].map((h, i) => `<i style="height:${h}px" class="${i < n ? "f" : ""}"></i>`).join("")}</span>`; };
 
-let st = {}, shown = "", picked = null, sent = false, shotTimer = null;
+let didPassword = false, atWelcome = 0, st = {}, page = {kind: "loading"}, shown = "", picked = null, sent = false, shotTimer = null;
 
-function dots(n) { document.querySelectorAll("#dots i").forEach((d, i) => d.className = i < n ? "on" : ""); }
+// "you are here", the same four steps the tv shows
+function step(n) {
+  document.querySelectorAll("#steps li").forEach((e, i) => {
+    e.className = i + 1 < n ? "did" : i + 1 === n ? "on" : "";
+    if (i + 1 === n) e.setAttribute("aria-current", "step"); else e.removeAttribute("aria-current");
+  });
+  $("#steps").style.display = st.again ? "none" : "";
+}
+
+function eye() {
+  const b = $("#eye"), i = $("#pw");
+  if (b) b.onclick = () => { const hidden = i.type === "password"; i.type = hidden ? "text" : "password"; b.textContent = hidden ? "Hide" : "Show"; };
+}
 
 function render() {
   const p = st.phase;
@@ -110,26 +144,25 @@ function render() {
   shown = key;
   stopShots();
   const app = $("#app");
-  if (p === "wifi" && !picked) { dots(1); app.innerHTML = `
-    <div class="eyebrow">Step 1 of 2</div>
-    <h1>Which Wi-Fi is yours?</h1>
-    <p class="lead">Skipper will use it to stream. Pick it from the list.</p>
+  scrollTo(0, 0);
+  if (p === "wifi" && !picked) { step(1); app.innerHTML = `
+    <h1>${st.again ? "Get Skipper back online" : "Pick your home Wi-Fi"}</h1>
+    <p class="lead">Skipper streams over it. Use the same one your phone uses at home.</p>
     <div id="err"></div>
     <div class="list" id="nets"></div>
-    <p class="note">Don't see it? Make sure it's a 2.4 or 5 GHz home network, not a guest or work network that needs a sign-in page.</p>`;
+    <p class="note">Not in the list? It has to be a home network. Guest, hotel and work networks that open a sign-in page don't work.</p>`;
     return update(); }
-  if (p === "wifi" && picked) { dots(1); app.innerHTML = `
+  if (p === "wifi" && picked) { step(1); app.innerHTML = `
     <button class="back" id="back">‹ All networks</button>
     <h1>${picked.other ? "Other network" : esc(picked.ssid)}</h1>
     <div id="err"></div>
     <form id="f" autocomplete="off">
       ${picked.other ? `<label for="ssid">Network name</label><div class="field"><input id="ssid" autocapitalize="off" autocorrect="off" spellcheck="false" required maxlength="32"></div>` : ""}
-      ${picked.secure || picked.other ? `<label for="pw">Password</label><div class="field"><input id="pw" type="password" autocapitalize="off" autocorrect="off" spellcheck="false" ${picked.other ? "" : "required"} minlength="8" maxlength="63"><button type="button" id="eye">Show</button></div>` : `<p class="note">This network is open: no password needed.</p>`}
-      <button class="btn" id="go">Join network</button>
-    </form>
-    <p class="note">Your phone will leave Skipper's Wi-Fi when the box joins yours. Look at the TV for the next step.</p>`;
+      ${picked.secure || picked.other ? `<label for="pw">Wi-Fi password</label><div class="field"><input id="pw" type="password" autocapitalize="off" autocorrect="off" spellcheck="false" ${picked.other ? "" : "required"} minlength="8" maxlength="63" enterkeyhint="go"><button type="button" id="eye">Show</button></div>` : `<p class="note">This network is open: no password needed.</p>`}
+      <button class="btn" id="go">Connect</button>
+    </form>`;
     $("#back").onclick = () => { picked = null; render(); };
-    const eye = $("#eye"); if (eye) eye.onclick = () => { const i = $("#pw"); i.type = i.type === "password" ? "text" : "password"; eye.textContent = i.type === "password" ? "Show" : "Hide"; };
+    eye();
     $("#f").onsubmit = async e => {
       e.preventDefault();
       const ssid = picked.other ? $("#ssid").value.trim() : picked.ssid, pw = $("#pw") ? $("#pw").value : "";
@@ -140,38 +173,46 @@ function render() {
     };
     const first = $("#ssid") || $("#pw"); if (first) setTimeout(() => first.focus(), 50);
     return update(); }
-  if (p === "connecting") { dots(1); app.innerHTML = `
-    <div class="center"><span class="spin"></span><h1>Joining ${esc(st.target)}…</h1>
-    <p>Your phone will drop off Skipper's Wi-Fi in a moment. That's normal.</p>
-    <p style="margin-top:12px"><b>Look at your TV</b> for the next step.</p></div>`; return; }
-  if (p === "online") { dots(2); app.innerHTML = `
-    <div class="eyebrow ok">✓ Online${st.via === "ethernet" ? " with a cable" : st.ssid ? " on " + esc(st.ssid) : ""}</div>
-    <h1>Sign in to YouTube TV.</h1>
-    <p class="lead">Next, the TV opens YouTube TV. You'll see it here and can tap and type on it from this phone.</p>
-    <button class="btn acc" id="start">Open YouTube TV on the TV</button>`;
-    $("#start").onclick = async () => { $("#start").disabled = true; await post("/api/signin"); poll(true); }; return; }
-  if (p === "signin") { dots(2); app.innerHTML = `
-    <div class="eyebrow">Step 2 of 2</div>
-    <h1>Sign in on your TV.</h1>
-    <p class="lead">Tap the picture to click on the TV. Type below to type on it.</p>
-    ${helper()}
-    <button class="btn ghost" id="fin">I'm signed in and watching</button>
-    <p class="note">Skipper notices when you're signed in and finishes by itself.</p>`;
-    wire(); $("#fin").onclick = async () => { await post("/api/finish"); poll(true); }; return; }
-  if (p === "done") { dots(2); app.innerHTML = `
-    <div class="eyebrow ok">✓ All set</div>
-    <h1>Enjoy the game.</h1>
-    <p class="lead">Skipper is on. When a commercial starts, it covers the screen and mutes the sound, and it comes back for the game. It updates itself overnight.</p>
-    <div class="card">
-      <div class="row"><span>Phone remote</span><a href="${esc(st.remote)}">${esc(st.remote)}</a></div>
-      <div class="row"><span>Box name</span><span class="mono">${esc(st.hostname)}</span></div>
-      <div class="row"><span>Admin password</span><span class="mono">${esc(st.password)}</span></div>
-    </div>
-    <p class="note">Open the phone remote now and add it to your home screen: it changes channels and turns Skipper on and off. Keep the admin password somewhere safe. You only need it to fix things over SSH (${esc(st.ssh)}).</p>
-    <details><summary>Still need to tap something on the TV?</summary>${helper()}</details>`;
-    wire(); return; }
-  if (p === "locked") { dots(0); app.innerHTML = `<h1>Scan the code on your TV.</h1><p>To keep your neighbors out, this page only opens from the QR code on the TV screen. Point your phone's camera at it.</p>`; return; }
-  if (p === "no-network") { dots(1); app.innerHTML = `<h1>Plug in a network cable.</h1><p>This box has no Wi-Fi we can use. Connect it to your router with a cable.</p>`; return; }
+  if (p === "connecting") { step(1); app.innerHTML = `
+    <h1>Now look at your TV</h1>
+    <p class="lead">Skipper is joining <b>${esc(st.target)}</b>. It takes about 20 seconds.</p>
+    <ol class="todo">
+      <li><span>Your phone drops off Skipper's Wi-Fi. That's meant to happen.</span></li>
+      <li><span>Check that your phone is back on <b>your own Wi-Fi</b>.</span></li>
+      <li><span>${st.again ? "YouTube TV comes back by itself. You're done here." : "<b>Scan the new code on the TV.</b> It opens the next step."}</span></li>
+    </ol>
+    <p class="note">Wrong password? The TV says so, and you can try again.</p>`; return; }
+  if (p === "online") { step(2); app.innerHTML = `
+    <p class="good">✓ Skipper is online</p>
+    <h1>Sign in to YouTube TV</h1>
+    <p class="lead">You type here, and it goes to the TV. Have these ready:</p>
+    <ol class="todo">
+      <li><span>The <b>Google account</b> that has YouTube TV, and its password.</span></li>
+      <li><span>Your phone or code app, because Google usually <b>checks it's you</b>.</span></li>
+    </ol>
+    <button class="btn" id="start">Start</button>
+    <p class="note">What you type is encrypted on its way to the TV, and Skipper doesn't keep it. Sharing this Wi-Fi with people you don't trust? Use a USB keyboard on the Pi instead.</p>`;
+    $("#start").onclick = async () => { $("#start").disabled = true; $("#start").textContent = "Opening YouTube TV…"; await post("/api/signin"); poll(true); }; return; }
+  if (p === "signin") { step(2); page = {kind: "loading"}; app.innerHTML = `
+    <div id="ask"></div>
+    <div id="tv">${tvPicture()}</div>
+    <details id="more"><summary>Something else on the TV?</summary>${byHand()}
+      <button class="btn quiet" id="fin">I'm already signed in</button></details>`;
+    drawPage(); wire(); $("#fin").onclick = async () => { await post("/api/finish"); poll(true); }; return; }
+  if (p === "done") { step(3); app.innerHTML = `
+    <p class="good">✓ You're signed in</p>
+    <h1>${st.again ? "That's it" : "Next: get your remote"}</h1>
+    <p class="lead">${st.again ? "YouTube TV is back on your TV." : "Your phone is the remote for Skipper. Open it, save it to your home screen, and pick a game."}</p>
+    <a class="btn" href="${esc(st.remote)}">Open the remote</a>
+    ${st.password ? `<details><summary>For tinkerers: the admin password</summary>
+      <div class="row"><span>Password</span><span class="mono">${esc(st.password)}</span></div>
+      <div class="row"><span>Log in with</span><span class="mono">${esc(st.ssh)}</span></div>
+      <p class="note" style="margin-top:4px">You don't need it to watch TV. The remote's settings can show it on the TV again.</p></details>` : ""}
+    <details id="more"><summary>Still need to tap something on the TV?</summary><div id="tv" style="padding-top:4px">${tvPicture()}</div>${byHand()}</details>`;
+    wire(); $("#more").addEventListener("toggle", () => $("#more").open ? shots() : stopShots()); return; }
+  if (p === "locked") { step(0); app.innerHTML = `<h1>Scan the code on your TV</h1><p>Point your phone's camera at it. This page only opens from that code, so nobody else on your Wi-Fi can use it.</p>
+    <p class="note">No code on the TV? If this page was just open, wait half a minute and it comes back. Still nothing? Unplug Skipper and plug it back in.</p>`; return; }
+  if (p === "no-network") { step(1); app.innerHTML = `<h1>Plug in a network cable</h1><p>This box has no Wi-Fi it can use. Connect it to your router with a cable.</p>`; return; }
   app.innerHTML = `<div class="center"><span class="spin"></span><p>Getting ready…</p></div>`;
 }
 
@@ -189,13 +230,80 @@ function update() {
   }
 }
 
-function helper() { return `
-  <div class="screen" id="screen"><img id="shot" alt="What's on your TV right now"><span class="hint">Live picture of your TV · tap to click</span></div>
-  <div class="typer"><div class="field"><input id="txt" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="Type here, then Send" enterkeyhint="send"></div><button class="send" id="send">Send</button></div>
-  <p id="said" role="status"></p>
-  <label class="toggle"><input type="checkbox" id="hide"> Hide what I type (for passwords)</label>
-  <p class="note" style="margin:8px 0 0">What you type is encrypted on its way to the box.</p>
-  <div class="keys"><button data-k="Tab">Tab</button><button data-k="Backspace">⌫</button><button data-k="Enter">Enter ↵</button><button data-s="-500">▲</button><button data-s="500">▼</button></div>`; }
+const says = t => t ? "Google says: " + t : "";
+
+// ---------- signing in: one thing at a time, in the words of the page on the tv
+function drawPage() {
+  const ask = $("#ask");
+  if (!ask) return;
+  const k = page.kind, back = didPassword && k === "welcome";
+  atWelcome = back ? atWelcome || Date.now() : 0;          // on the way in it can pass by this page for a moment
+  const noTv = back && Date.now() - atWelcome > 6000, key = [k, noTv, page.heading, page.label].join("|");
+  if (ask.dataset.key === key) {                         // same question: only what google says about the answer changes
+    if (page.said !== oldSaid) oldSaid = "";
+    if (page.said && page.said !== ask.dataset.said && !(oldSaid && Date.now() - sentAt < 7000)) {     // not the last try's complaint
+      ask.dataset.said = page.said; $("#err").textContent = says(page.said); ready(); }
+    return;
+  }
+  ask.dataset.key = key; ask.dataset.said = page.said || "";
+  $("#tv").className = ["picture", "almost", "passkey", "blocked"].includes(k) ? "tapme" : "";
+  $(".cap").textContent = $("#tv").className ? "Tap the picture. It clicks on the TV." : "Your TV, live. You can tap it too.";
+  const err = `<div class="err" id="err" role="alert">${esc(says(page.said))}</div>`;
+  if (k === "loading") ask.innerHTML = `<h1>Opening YouTube TV</h1><p class="lead">The first time can take half a minute. The next step shows up here by itself.</p>`;
+  else if (k === "welcome") {
+    ask.innerHTML = `${noTv ? `<h1>Is YouTube TV on this account?</h1><p class="lead">You signed in to Google, but YouTube TV still shows its welcome page. That usually means this Google account doesn't have YouTube TV. Try the account that pays for it, or one in its family group.</p>` : `<h1>Sign in to YouTube TV</h1><p class="lead">This opens Google's sign-in page on your TV.</p>`}${err}<button class="btn" id="go" style="margin:0 0 18px">Go to sign-in</button>`;
+    $("#go").onclick = () => sendIt("/api/press", {}, "Opening…");
+  } else if (["text", "secret", "code", "ask", "captcha"].includes(k)) {
+    const secret = k === "secret";
+    ask.innerHTML = `
+      <h1>${k === "captcha" ? "Type the letters you see" : k === "ask" ? esc(page.heading || "Google wants to check it's you") : k === "code" ? "Google wants to check it's you" : secret ? "Now your password" : "Your Google account"}</h1>
+      <p class="lead">${k === "captcha" ? "They're in the picture of your TV below, and bigger on the TV." : k === "ask" ? "Google asks this to check that it's you." : k === "code" ? "Type the code from your text message or code app. This is Google's own second step." : secret ? "The one for your Google account." : "The one that has YouTube TV."}</p>
+      <form id="f" autocomplete="off" novalidate style="margin-bottom:20px">
+        <label for="pw">${esc(page.label || page.heading || "Type it here")}</label>
+        <div class="field"><input id="pw" type="${secret ? "password" : page.type === "email" ? "email" : "text"}" ${page.type === "tel" || page.type === "number" ? `inputmode="numeric"` : ""}
+          autocomplete="${k === "code" ? "one-time-code" : "off"}" autocapitalize="off" autocorrect="off" spellcheck="false" enterkeyhint="go" maxlength="512">${secret ? `<button type="button" id="eye">Show</button>` : ""}</div>
+        ${err}<button class="btn" id="go">Next</button>
+      </form>`;
+    eye();
+    $("#f").onsubmit = async e => {
+      e.preventDefault();
+      const i = $("#pw"), text = i.value;
+      if (!text) return i.focus();
+      i.blur();
+      if (secret) didPassword = true;
+      if (await sendIt("/api/answer", {text, label: page.label, type: page.type}, "Checking with Google…") && i.isConnected) i.value = "";
+    };
+  } else if (k === "approve") ask.innerHTML = `<h1>Google is asking your phone</h1>
+    <p class="lead">Open the notification, or your Gmail or YouTube app, and tap <b>Yes</b>. If the picture below shows a <b>number</b>, tap that number. Then come back here.</p>`;
+  else if (k === "blocked") ask.innerHTML = `<h1>Google won't sign in here</h1>
+    <p class="lead">Google says: ${esc(page.heading || "couldn't sign you in")}. It does this when a browser looks new to it. Your account is fine. Tap <b>Try again</b> on the picture. If it keeps happening, wait an hour, or sign in with a USB keyboard on the Pi.</p>`;
+  else if (k === "passkey") ask.innerHTML = `<h1>Skip the passkey</h1><p class="lead">It can't be used on the TV. On the picture, tap <b>Try another way</b>, then choose your password.</p>`;
+  else if (k === "almost") { ask.innerHTML = `<h1>Almost there</h1>
+    <p class="lead">Does the TV ask something, like where you are or who's watching? Tap the answer on the picture. If you can't see it there, open “Something else on the TV?” below. When YouTube TV is up, this page moves on by itself.</p>
+    <button class="btn quiet" id="up" style="margin:0 0 18px">I can see YouTube TV</button>`;
+    $("#up").onclick = async () => { $("#up").disabled = true; await post("/api/finish"); poll(true); }; }
+  else ask.innerHTML = `<h1>${esc(page.heading || "One more thing on the TV")}</h1><p class="lead">Tap what you want on the picture of your TV, just like a touch screen.</p>`;
+}
+
+let busyT = null, sentAt = 0, oldSaid = "";
+function ready() { clearTimeout(busyT); const b = $("#go"); if (b && b.dataset.was) { b.disabled = false; b.textContent = b.dataset.was; } }
+async function sendIt(path, body, doing) {
+  const b = $("#go");
+  b.dataset.was = b.dataset.was || b.textContent; b.disabled = true; b.textContent = doing; $("#err").textContent = "";
+  $("#ask").dataset.said = ""; sentAt = Date.now(); oldSaid = page.said || "";
+  const r = await post(path, body);
+  if (!b.isConnected) return r.ok;
+  if (!r.ok) { $("#err").textContent = r.error || "That didn't reach the TV. Try again."; ready(); }
+  else { clearTimeout(busyT); busyT = setTimeout(ready, 10000); }
+  return r.ok;
+}
+
+const tvPicture = () => `<div class="screen" id="screen"><img id="shot" alt="What's on your TV right now">
+  <div class="wait" id="wait"><span class="spin"></span><span>Waiting for your TV's picture</span><small id="waitMore"></small></div></div><p class="cap">Your TV, live. You can tap it too.</p>`;
+const byHand = () => `<div class="typer"><div class="field"><input id="txt" type="password" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" aria-label="Type on the TV" placeholder="Type on the TV" enterkeyhint="send"><button type="button" id="txtEye">Show</button></div><button class="send" id="send">Send</button></div>
+  <p id="said" class="err" role="status"></p>
+  <div class="keys"><button data-k="Tab">Tab</button><button data-k="Backspace">⌫</button><button data-k="Enter">Enter</button><button data-s="-500" aria-label="Scroll up">▲</button><button data-s="500" aria-label="Scroll down">▼</button></div>
+  <p class="note">Is there a small box on the TV, for example asking for your location, that you can't see or tap here? It needs a USB mouse. Plug one into the Pi and click it there.</p>`;
 
 // where on the tv a tap is, as fractions of the picture. the picture is letterboxed (object-fit: contain) whenever the
 // tv's page isn't exactly 16:9, so the black bars don't count. null = on a bar, or no picture yet.
@@ -207,22 +315,8 @@ function tapPoint(px, py, boxW, boxH, imgW, imgH) {
 }
 
 function wire() {
-  const img = $("#shot"), scr = $("#screen");
-  const load = async () => {
-    let wait = 2000;
-    try {
-      const r = await call("/api/screen");
-      if (!img.isConnected) return;
-      if (r.status === 200) {
-        const old = img.src;
-        img.src = URL.createObjectURL(new Blob([r.data], {type: "image/jpeg"}));
-        if (old) URL.revokeObjectURL(old);
-        wait = 700;
-      }
-    } catch (e) { /* the box is busy: try again */ }
-    if (img.isConnected) shotTimer = setTimeout(load, wait);
-  };
-  load();
+  const scr = $("#screen"), img = $("#shot");
+  shots();
   scr.onclick = e => {
     const r = scr.getBoundingClientRect();
     const p = tapPoint(e.clientX - r.left, e.clientY - r.top, r.width, r.height, img.naturalWidth, img.naturalHeight);
@@ -237,10 +331,34 @@ function wire() {
   };
   $("#send").onclick = send;
   $("#txt").onkeydown = e => { if (e.key === "Enter") { e.preventDefault(); send(); } };
-  $("#hide").onchange = e => { $("#txt").type = e.target.checked ? "password" : "text"; };
+  $("#txtEye").onclick = () => { const h = $("#txt").type === "password"; $("#txt").type = h ? "text" : "password"; $("#txtEye").textContent = h ? "Hide" : "Show"; };
   document.querySelectorAll(".keys button").forEach(b => b.onclick = () => b.dataset.k ? post("/api/key", {key: b.dataset.k}) : post("/api/scroll", {dy: +b.dataset.s}));
 }
 
+// the picture of the tv. until there is one, and while the browser on the tv is still starting, it says so
+function shots() {
+  stopShots();
+  const img = $("#shot"), wait = $("#wait"), since = Date.now();
+  const load = async () => {
+    let again = 1500;
+    if (img.isConnected && img.offsetParent) try {
+      const r = await call("/api/screen");
+      if (!img.isConnected) return;
+      if (r.status === 200) {
+        const old = img.src;
+        img.src = URL.createObjectURL(new Blob([r.data], {type: "image/jpeg"}));
+        if (old) URL.revokeObjectURL(old);
+        again = 700;
+      }
+    } catch (e) { /* the box is busy: try again */ }
+    if (!img.isConnected) return;
+    const there = img.src && (st.phase === "done" || page.kind !== "loading");
+    wait.classList.toggle("off", !!there);
+    if (!there) $("#waitMore").textContent = Date.now() - since < 8000 ? "" : Date.now() - since < 60000 ? "The first time can take half a minute" : "This is taking long. If your TV is stuck too, unplug Skipper and plug it back in.";
+    shotTimer = setTimeout(load, again);
+  };
+  if (st.phase !== "done" || ($("#more") && $("#more").open)) load();
+}
 function stopShots() { if (shotTimer) clearTimeout(shotTimer); shotTimer = null; }
 
 let pollT = null;
@@ -250,8 +368,10 @@ async function poll(now) {
     const r = await call("/api/state");
     if (r.status === 200) { st = asJson(r.data); if (st.phase !== "wifi") picked = null; render(); }
     else if (r.status === 403) { st = {phase: "locked"}; render(); }
+    if (st.phase === "signin") { const q = await call("/api/page"); if (q.status === 200) { page = asJson(q.data); drawPage(); } }
   } catch (e) { /* the box is switching networks */ }
-  pollT = setTimeout(poll, 1500);
+  clearTimeout(pollT);
+  pollT = setTimeout(poll, st.phase === "signin" ? 900 : 1500);
 }
 poll();
 </script>

@@ -217,6 +217,8 @@ class CtxDetector(Detector):
     @classmethod
     def load(cls, path: str, expect_features: str = FEATURES) -> "CtxDetector":
         z = np.load(path, allow_pickle=False)
+        if "fast_feat" in z.files and cls is CtxDetector:
+            return FastDetector.load(path, expect_features)   # model_fast.npz: same inputs, so --ctx takes it too
         if "ctx_P" not in z.files:
             raise ValueError("not a ctx model (no ctx_P): make one with tools/export_ctx.py, or drop --ctx")
         feats = str(z["features"])
@@ -268,3 +270,110 @@ class CtxDetector(Detector):
         p_ad = float(self.alpha[AD].sum())
         self.on = p_ad >= self.enter if not self.on else p_ad > self.leave
         return Result(probs, p_ad, self.on)
+
+
+class FastDetector(CtxDetector):
+    """two stages: quicker into a break and quicker back to the game than CtxDetector, same mobilenet features, no second encoder.
+    1. the ctx head + filter as above, with one change: a second's evidence counts by how NEW the picture is. a new camera shot is a fresh
+       opinion (beta up to nov_hi), the tenth second of the same shot is mostly a repeat (beta down to nov_lo). the plain filter counts both the same (.25).
+    2. a small gradient-boosted tree model (fast_* arrays, numpy only) reads causal summaries of stage 1 (NAMES below) and gives P(ad).
+    p_ad is stage 2's; the cover rule is still enter / leave on it. the service runs it at enter .6 / leave .4 with --exit-delay 0.
+    weights come from adswap-data research/speed/sp09_export.py (model_fast.npz). training calls features_now() itself, so the two cannot drift apart."""
+    WIN = (1, 2, 3, 5, 8, 15, 30, 60)
+    NAMES = ("nov", "nov3", "nov8", "nov30", *(f"ad{w}" for w in WIN), "st1", "st5", "st30", "mx5", "mn5", "sim", "pf", "pb", "since", "on")
+    NOV_LO, NOV_HI, NOV_FULL, NOV_TAU = 0.05, 0.70, 0.35, 3.0
+
+    def __init__(self, W, b, hazard, trans, mu, P, trees, beta=0.25, enter=0.5, leave=0.15, d_max=240, features=FEATURES):
+        self.trees = trees                             # (feature, threshold, next, value), each (n_trees, n_nodes[, 2]); None while training
+        if trees is not None:
+            f, t, nx, v = trees
+            if f.ndim != 2 or t.shape != f.shape or v.shape != f.shape or nx.shape != f.shape + (2,):
+                raise ValueError("tree arrays do not match each other")
+            if f.max() >= len(self.NAMES) or nx.min() < 0 or nx.max() >= f.shape[1]:
+                raise ValueError("tree arrays point outside the model")
+            _require_finite(fast_thr=t, fast_val=v)
+            self._root = np.zeros(len(f), np.intp)
+            self._row = np.arange(len(f))
+        super().__init__(W, b, hazard, trans, beta, enter, leave, d_max, mu, P, features=features)
+
+    @classmethod
+    def load(cls, path: str, expect_features: str = FEATURES) -> "FastDetector":
+        z = np.load(path, allow_pickle=False)
+        if "fast_feat" not in z.files:
+            raise ValueError("not a fast model (no fast_feat)")
+        if str(z["features"]) != expect_features:
+            raise ValueError(f"model was trained on {str(z['features'])!r} features, this runtime extracts {expect_features!r}")
+        if tuple(str(c) for c in z["classes"]) != CLASSES or tuple(str(n) for n in z["fast_names"]) != cls.NAMES:
+            raise ValueError("model classes or inputs do not match this version of the detector")
+        trees = (z["fast_feat"].astype(np.intp), z["fast_thr"], z["fast_next"].astype(np.intp), z["fast_val"])
+        return cls(z["W"], z["b"], z["hazard"], z["trans"], z["ctx_mu"], z["ctx_P"], trees, z["beta"], z["enter"], z["leave"], z["d_max"])
+
+    def reset(self):
+        super().reset()
+        self.alpha_b = self.alpha.copy()               # third filter: the plain .25 evidence, a slower second opinion
+        self.shot = None                               # short running mean of unit feature vectors: "this shot"
+        self.hist = []                                 # last 60 s of (novelty, ad log-odds, studio log-odds)
+        self.since, self.run = 300, 0                  # seconds since / inside stage 1's own idea of a break, capped at 300
+
+    @staticmethod
+    def _odds(p):
+        return float(np.log((p + 1e-4) / (1 - p + 1e-4)))
+
+    def features_now(self, feat) -> np.ndarray:
+        """one second in, stage 2's inputs out (advances the state)."""
+        feat = np.asarray(feat, np.float32)
+        first = self.first
+        self.first = False
+        u = feat / (np.linalg.norm(feat) + 1e-9)
+        nov = 1.0
+        if self.shot is None:
+            self.shot = u.astype(np.float64)
+        else:
+            nov = 1 - float(u @ self.shot) / (float(np.linalg.norm(self.shot)) + 1e-9)
+            self.shot = float(np.exp(-1 / self.NOV_TAU)) * self.shot + u
+        beta = self.NOV_LO + (self.NOV_HI - self.NOV_LO) * min(max(nov / self.NOV_FULL, 0.0), 1.0)
+        lp = _logsoftmax((feat @ self.W + self.b).astype(np.float64))
+        self._frame_probs = np.exp(lp)
+        self.alpha1 = self._filt(self.alpha1, np.maximum(np.exp(lp), 1e-4) ** beta, first)
+        v = (feat - self.mu) @ self.P
+        q = v / (np.linalg.norm(v) + 1e-9)
+        l2 = lp
+        if self.c is not None and self.cw > self.ctx_min_mass:
+            l2 = lp.copy()
+            l2[AD] += self.ctx_w * (self.ctx_s0 - float(q @ self.c / (np.linalg.norm(self.c) + 1e-9)))
+            l2 = _logsoftmax(l2)
+        if self.alpha1[AD].sum() < self.ctx_thr:
+            k = float(np.exp(-1 / self.ctx_tau))
+            self.c = q.astype(np.float64) if self.c is None else k * self.c + q
+            self.cw = k * self.cw + 1
+        e = np.maximum(np.exp(l2), 1e-4)
+        self.alpha = self._filt(self.alpha, e ** beta, first)
+        self.alpha_b = self._filt(self.alpha_b, e ** self.beta, first)
+        pf, pb = float(self.alpha[AD].sum()), float(self.alpha_b[AD].sum())
+        if pf > 0.5:
+            self.since, self.run = 0, min(self.run + 1, 300)
+        else:
+            self.since, self.run = min(self.since + 1, 300), 0
+        ad = float(np.clip(lp[2] - np.logaddexp(lp[0], lp[1]), -8, 8))
+        self.hist.append((nov, ad, float(np.clip(lp[1] - lp[0], -8, 8))))
+        del self.hist[:-60]
+        a = np.array(self.hist)
+        m = lambda col, w: a[-w:, col].mean()
+        return np.array([nov, m(0, 3), m(0, 8), m(0, 30), *(m(1, w) for w in self.WIN), m(2, 1), m(2, 5), m(2, 30), a[-5:, 1].max(), a[-5:, 1].min(),
+                         (l2[2] - l2[0]) - (lp[2] - lp[0]), self._odds(pf), self._odds(pb), self.since, self.run], np.float32)
+
+    def score(self, x) -> float:
+        """the tree model: walk every tree at once until all have reached a leaf (leaves point at themselves)."""
+        f, t, nx, v = self.trees
+        at = self._root
+        while True:
+            fa = f[self._row, at]
+            to = nx[self._row, at, (x[fa].astype(np.float64) > t[self._row, at]).astype(np.intp)]
+            if (to == at).all():
+                return float(1 / (1 + np.exp(-v[self._row, at].sum())))
+            at = to
+
+    def _step(self, feat) -> Result:
+        p_ad = self.score(self.features_now(feat))
+        self.on = p_ad >= self.enter if not self.on else p_ad > self.leave
+        return Result(self._frame_probs, p_ad, self.on)

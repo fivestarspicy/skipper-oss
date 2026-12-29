@@ -461,10 +461,14 @@ def run(frames, extract, pipeline, actuator, dry_run, stale=None, on_tick=None, 
                 if stale_on:
                     stale_on = False
                     log.info("capture is live again: detector resumed")
+            t0 = time.perf_counter()
             feat = extract(frame)
+            t1 = time.perf_counter()
             if getattr(extract, "timings", None):
                 log.info("t=%8.2f ms mobilenet=%.0f clip=%.0f", t, *extract.timings)
-            for k in pipeline.add(t, feat):
+            ticks = pipeline.add(t, feat)
+            pipeline.step_ms = (1000 * (t1 - t0), 1000 * (time.perf_counter() - t1))   # nerd mode (adswap/nerd.py)
+            for k in ticks:
                 if t_last is not None and k.state == BREAK:
                     hid += k.t - t_last
                 t_first = k.t if t_first is None else t_first
@@ -599,7 +603,7 @@ def main(argv=None):
                     help="model.npz from tools/export_model.py (with --clip-model: model_clip.npz from tools/export_clipfuse.py)")
     ap.add_argument("--clip-model", help="opt-in clip fusion: clip_vitb32.onnx from tools/export_clip.py; runs both encoders per frame")
     ap.add_argument("--ctx", action="store_true",
-                    help="opt-in game-centroid detector (methods/r5_pi_ctx.py): --detector is model_ctx.npz from tools/export_ctx.py; mobilenet only")
+                    help="opt-in game-centroid detector (methods/r5_pi_ctx.py): --detector is model_ctx.npz from tools/export_ctx.py, or model_fast.npz; mobilenet only")
     ap.add_argument("--source", default="/dev/video0", help="v4l2 device path, or a device index (e.g. 0 on a mac)")
     ap.add_argument("--res", default="1280x720", help="capture size WxH")
     ap.add_argument("--crop", help="x,y,w,h in source pixels, cut out before scoring (window/screen sources with borders)")
@@ -757,7 +761,10 @@ def main(argv=None):
             browser.fade_in_s = a.fade_in_s
             log.info("sound fades back in over %g s when the cover comes down", a.fade_in_s)
         if getattr(a, "os_mute", False):
-            player.sink_mute(False)  # a killed run may have left the output muted
+            try:
+                player.sink_mute(False)  # a killed run may have left the output muted
+            except Exception as e:   # no sound output yet (tv off, pipewire still starting): not a reason to not start
+                log.warning("could not unmute the pi's output at start: %s", e)
         extra = {"os_mute": True} if getattr(a, "os_mute", False) else {}
         if getattr(a, "fancy_cover", False):   # opt-in: fades, an image folder, train-mode peek (cover.py --fx)
             extra["cover_args"] = ["--fx"] + (["--peek", a.peek] if getattr(a, "peek", None) else []) + \
@@ -783,9 +790,9 @@ def main(argv=None):
         if show is not None:
             on_idle = _then(on_idle, show.idle)
         if getattr(a, "pin_output", None):   # opt-in: the tv flipping the pi to 4k (adswap/display.py)
-            from adswap.display import DisplayGuard
+            from adswap.display import DisplayGuard, park_pointer
             dguard = DisplayGuard(a.pin_output, output=a.pin_output_name, browser=browser, cover=cover,
-                                  every=a.pin_output_every, env=player.session_env())
+                                  every=a.pin_output_every, env=player.session_env(), park=park_pointer)
             dguard.idle()   # at startup too, not only after the first frame
             on_idle = _then(on_idle, dguard.idle)
             log.info("display: pinning the tv output to %s", a.pin_output)

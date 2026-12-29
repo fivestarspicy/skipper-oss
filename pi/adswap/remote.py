@@ -33,6 +33,7 @@ import ipaddress
 import json
 import logging
 import re
+import socket
 import struct
 import sys
 import threading
@@ -46,12 +47,13 @@ from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
 from adswap import control as ctl
-from adswap import player
+from adswap import nerd, player
 from adswap import review as rv
 from adswap.skip import status_line as skipmap_line
 
 log = logging.getLogger("adswap.remote")
 
+CARD_DIR = Path("/run/skipper")   # there while the sd card image's setup service runs (skipper_setup.py)
 TV_HOST = "https://tv.youtube.com/"
 WATCH_URL = "https://tv.youtube.com/watch/"
 SCRATCH_TAG = "#adswap-scratch"
@@ -341,6 +343,18 @@ def is_sports(title, sub=""):
     return bool(title) and not NOT_SPORTS.search(title) and (_matchup(title) or bool(LEAGUES.search(title)) or bool(LEAGUES.search(sub or "")))
 
 
+# by name, so there is something to tap when no game is on. national ones only
+SPORTS_CHANNEL = re.compile(r"\b(espn\w*|fs1|fs2|fox sports|(nfl|nba|nhl|mlb|big ten|sec|acc|olympic) (network|channel|tv)|redzone|"
+                            r"golf|tennis|bein|sports?|soccer)\b", re.I)
+
+
+def is_game(a):
+    """an airing that reads like two sides playing. a guess from the title: a rerun looks the same, and a game with an
+    odd title is missed, so nothing may say "no games are on" because of this."""
+    t, s = (a or {}).get("title") or "", (a or {}).get("sub") or ""
+    return bool(t) and not NOT_SPORTS.search(t) and not re.search(r"\b(movie|film)\b", s, re.I) and _matchup(t)
+
+
 def resolve_href(href):
     """a guide href ("watch/ID?vp=..." as given, query string kept exactly) -> absolute watch url, or None."""
     if not isinstance(href, str):
@@ -407,8 +421,14 @@ def favorites_of(channels, favorites):
 
 
 def sections(channels, favorites):
-    """what the page lists: live sports first, then favourites (in the given order), then everything."""
-    return {"sports": [c["key"] for c in channels if c.get("sports")],
+    """what the page lists: sports on now (what looks like a game first), then favourites (in the given order), then
+    everything. for when no game was found: "stations", the sports channels, the ones with a game up next ("soon") first."""
+    on = [c for c in channels if c.get("sports")]
+    games = [c["key"] for c in on if is_game(c.get("now"))]
+    st = [c for c in channels if SPORTS_CHANNEL.search(c["name"]) and not NOT_SPORTS.search(c["name"])]
+    soon = [c["key"] for c in channels if is_game(c.get("next"))]
+    return {"sports": games + [c["key"] for c in on if c["key"] not in games], "games": games, "soon": soon,
+            "stations": [c["key"] for c in sorted(st, key=lambda c: c["key"] not in soon)],
             "favorites": [c["key"] for c in favorites_of(channels, favorites)],
             "all": [c["key"] for c in sorted(channels, key=lambda c: c["name"].lower())]}
 
@@ -541,22 +561,39 @@ class Guide:
             self.refreshing = False
             self._lock.release()
 
+    def not_yet(self):
+        """there's nothing to read a guide from. a try that failed for that reason doesn't count, once there is."""
+        if self.error and not self.refreshing:
+            self.error = self.tried_at = None
+
+    def partial(self, rows):
+        """what a first, slow read has so far, so the page can fill in. an older complete list beats half a new one."""
+        if self.fetched_at is None:
+            self.scraped = build_channels(rows)
+            self._merge()
+
     def due(self, every_s=GUIDE_EVERY_S, retry_s=300.0):
         """old enough to refresh. after a failure (chromium down, signed out) wait retry_s: no tab every minute."""
         now = self.clock()
+        if self.fetched_at is None:
+            retry_s = min(retry_s, 60.0)       # nothing to show yet: somebody is looking at an empty list
         if self.error and self.tried_at is not None and now - self.tried_at < retry_s:
             return False
         return self.fetched_at is None or now - self.fetched_at >= every_s
 
 
-def scrape_guide(cdp, ids, sleep=time.sleep, clock=time.monotonic, timeout_s=150.0, settle=3):
-    """all guide rows from a scratch tab. waits until the row count has stopped growing for `settle` polls."""
+def scrape_guide(cdp, ids, sleep=time.sleep, clock=time.monotonic, timeout_s=150.0, settle=3, partial=None):
+    """all guide rows from a scratch tab. waits until the row count has stopped growing for `settle` polls. partial gets
+    the rows so far, at most every 10 s: reading them is work for a small pi."""
     with scratch_tab(cdp, ids) as tab:
-        t0, last, same = clock(), -1, 0
+        t0, last, same, told = clock(), -1, 0, None
         while clock() - t0 < timeout_s:
             sleep(1.0)
             n = tab.eval(GUIDE_COUNT_JS) or 0
             same = same + 1 if n == last and n > 0 else 0
+            if partial and n > max(last, 0) and (told is None or clock() - told >= 10):
+                partial(tab.eval(GUIDE_JS) or [])
+                told = clock()
             last = n
             if same >= settle:
                 break
@@ -678,13 +715,15 @@ class Remote:
 
     ACTIONS = ("playpause", "play", "pause", "back", "forward", "live", "captions", "reload",
                "adswap_on", "adswap_off", "not_ad", "is_ad", "cancel_override", "tune", "refresh_guide",
-               "train_on", "train_off", "confirm", "undo_label", "review", "mode_auto", "mode_sports", "mode_show")
+               "train_on", "train_off", "confirm", "undo_label", "review", "mode_auto", "mode_sports", "mode_show",
+               "show_password", "nerd_on", "nerd_off")
 
     def __init__(self, state_dir, tv, open_cdp, favorites=DEFAULT_FAVORITES, scratch_ids=None, clock=time.time,
                  sleep=time.sleep, mono=time.monotonic, spawn=None, nudge_s=5.0, cache_s=0.8, peek=None, rec_dir=None):
         self.peek = peek   # live.py --peek: the latest frame (jpeg) for train mode
         self.covers = rv.CoverIndex(rec_dir) if rec_dir else None   # --rec-dir: the morning-after review list
         self.insight = Insight(clock=clock)
+        self.nerd = nerd.Nerd(state_dir, clock=clock)   # the debug page, off until someone asks (adswap/nerd.py)
         self.dir, self.tv, self.open_cdp, self.favorites = Path(state_dir), tv, open_cdp, list(favorites)
         self.scratch_ids = scratch_ids if scratch_ids is not None else set()
         self.clock, self.sleep, self.mono, self.nudge_s, self.cache_s = clock, sleep, mono, nudge_s, cache_s
@@ -693,6 +732,7 @@ class Remote:
         self.guide = Guide(self.dir / "guide.json", self._scrape, clock=clock,
                            extra_path=self.dir / "channels_extra.json")
         self._now, self._now_at, self._now_err = None, None, None
+        self.assets = Path(__file__).resolve().parents[1] / "assets"
         self.note = None   # (text, until): a short message for every page ("switching to ...")
 
     # ----- devtools plumbing -----
@@ -728,7 +768,8 @@ class Remote:
                 cdp.close()
 
     def _scrape(self):
-        return self._with_scratch(lambda cdp: scrape_guide(cdp, self.scratch_ids, sleep=self.sleep, clock=self.mono))
+        return self._with_scratch(lambda cdp: scrape_guide(cdp, self.scratch_ids, sleep=self.sleep, clock=self.mono,
+                                                           partial=self.guide.partial))
 
     def cleanup(self):
         """at startup: close scratch tabs an earlier run left behind."""
@@ -778,14 +819,16 @@ class Remote:
                 "adswap": {"alive": bool(s.get("alive")), "mode": adswap_mode(s), "covered": bool(s.get("covered")),
                            "enabled": c["enabled"], "user_paused": c["user_paused"], "train": c["train"],
                            "peek": self.peek_ok(), "labels": self.label_count(), "review": self.covers is not None,
+                           "nerd": self.nerd.on(),
                            "p_frame": s.get("p_frame"), "enter": s.get("enter"), "leave": s.get("leave"),
                            "insight": {**self.insight.view(), **self.label_stats()},
                            "override": ({"show": o["show"], "left_s": round(o["until"] - self.clock())} if o else None),
                            "health": s.get("health"), "detail": s.get("detail"), "p_ad": s.get("p_ad"),
                            "skipmap": skipmap_line(s.get("skipmap")) if s.get("alive") else None,
-                           "detector": c["mode"], "show": show_line(s.get("show")) if s.get("alive") else None},
+                           "detector": c["mode"], "show": show_line(s.get("show")) if s.get("alive") else None,
+                           "has_modes": isinstance(s.get("show"), dict)},   # live.py --show-head: the choice does something
                 "guide": {"fetched_at": self.guide.fetched_at, "age_s": self.guide.age_s(),
-                          "refreshing": self.guide.refreshing, "error": self.guide.error,
+                          "refreshing": self.guide.refreshing, "signed_out": self.signed_out(), "error": self.guide.error,
                           "count": len(self.guide.listed())}}
 
     def peek_ok(self, max_age_s=6.0):
@@ -801,6 +844,17 @@ class Remote:
             return Path(self.peek).read_bytes() if self.peek_ok() else None
         except OSError:
             return None
+
+    def cover_jpeg(self, max_bytes=8_000_000):
+        """the picture live.py puts over the ads (the page's little tv shows the same one), or None."""
+        for name in ("nature.jpg", "default-cover.jpg"):
+            p = self.assets / name
+            try:
+                if p.stat().st_size <= max_bytes:
+                    return p.read_bytes()
+            except OSError:
+                pass
+        return None
 
     def _marks(self):
         """marks.jsonl as dicts, with undone ones dropped (an undo line names the ts it cancels)."""
@@ -834,7 +888,16 @@ class Remote:
 
     def sample(self):
         """one status.json sample for the train-mode chart (the remote's insight thread, ~1 a second)."""
-        self.insight.add(ctl.read_status(self.dir, now=self.clock()))
+        s = ctl.read_status(self.dir, now=self.clock())
+        self.insight.add(s)
+        self.nerd.add(s)
+
+    def nerd_view(self, since=0.0):
+        """everything on the debug page: what the detector says, how the pi is doing. never what's on."""
+        s = ctl.read_status(self.dir, now=self.clock())
+        st = self.label_stats()
+        return self.nerd.view(s, since, {"total": self.label_count(), "checked_today": st["checked_today"],
+                                         "right_today": st["right_today"], "fixed_today": st["fixed_today"]})
 
     def guide_view(self):
         return {"fetched_at": self.guide.fetched_at, "age_s": self.guide.age_s(), "error": self.guide.error,
@@ -918,6 +981,22 @@ class Remote:
     def do_adswap_off(self, _):
         ctl.write_control(self.dir, enabled=False)
         return "adswap off: nothing will be covered"
+
+    def do_show_password(self, _):
+        """sd card image only: ask the setup service (root) to put the box's admin password on the tv for a minute. it
+        never comes through here: this page is plain http, and anyone on the wi-fi can open it."""
+        if not CARD_DIR.is_dir():
+            raise ActionError("this box has no password card")
+        (self.dir / "show-password").touch()
+        return "look at your tv"
+
+    def do_nerd_on(self, _):
+        self.nerd.set(True)
+        return "nerd mode on: open /nerd"
+
+    def do_nerd_off(self, _):
+        self.nerd.set(False)
+        return "nerd mode off"
 
     def _mark(self, kind, src="remote"):
         """a training label: what live.py saw at the tap (status.json), plus the tab's own time if live.py is down."""
@@ -1099,12 +1178,26 @@ class Remote:
             log.warning("nudge failed: %s", e)
         return False
 
+    def guide_ready(self):
+        """is there a youtube tv to read a guide from: chromium is up, and on it, and signed in."""
+        url = str((self.now_playing()[0] or {}).get("url") or "")
+        return url.startswith(TV_HOST) and not url.startswith(TV_HOST + "welcome")
+
+    def signed_out(self):
+        """on youtube tv's welcome page or google's sign-in: there is no guide to read yet."""
+        url = str((self.now_playing()[0] or {}).get("url") or "")
+        return url.startswith(TV_HOST + "welcome") or url.startswith("https://accounts.google.com/")
+
     def guide_loop(self, stop, every_s=GUIDE_EVERY_S, check_s=30.0):
-        """background: refresh when the guide is older than every_s (and once at start)."""
+        """background: refresh when the guide is older than every_s, and as soon as someone has signed in. not before,
+        and not before chromium is up: it can only fail, takes minutes to, and opens a second youtube tv tab behind the sign-in page."""
         while not stop.is_set():
-            if self.guide.due(every_s):
+            ready = self.guide_ready()
+            if not ready:
+                self.guide.not_yet()
+            elif self.guide.due(every_s):
                 self.guide.refresh()
-            stop.wait(check_s)
+            stop.wait(check_s if ready and self.guide.fetched_at else 3.0)
 
 
 # ---------- http ----------
@@ -1139,14 +1232,26 @@ def host_ok(host):
 
 
 def png_icon(size=180):
-    """the home-screen icon (no files to ship): a white play triangle on dark blue. tiny png from zlib."""
-    rows = []
+    """the home-screen icon (no files to ship): skipper's mark, a tv half covered in orange. tiny png from zlib."""
+    ink, paper, orange = (21, 21, 21), (243, 241, 234), (255, 122, 51)
+
+    def box(u, v, x0, y0, x1, y1, r):      # inside a rounded rectangle, in 32nds like the site's favicon
+        dx, dy = max(x0 + r - u, u - x1 + r, 0), max(y0 + r - v, v - y1 + r, 0)
+        return x0 <= u <= x1 and y0 <= v <= y1 and dx * dx + dy * dy <= r * r
+
+    def colour(u, v):
+        if box(u, v, 16.6, 11.1, 23.4, 18.9, .6):
+            return orange
+        if box(u, v, 5.9, 7.9, 26.1, 22.1, 3) and not box(u, v, 8.1, 10.1, 23.9, 19.9, 1.2):
+            return paper
+        return paper if box(u, v, 11, 24.4, 21, 26.6, 1.1) else ink
+
+    rows, k = [], 32 / size
     for y in range(size):
         row = bytearray(b"\x00")
         for x in range(size):
-            u, v = x / size, y / size
-            inside = 0.36 <= u <= 0.72 and abs(v - 0.5) <= (0.72 - u) * 0.75 + 1e-9
-            row += bytes((255, 255, 255) if inside else (22, 34, 58))
+            near = [colour((x + i) * k, (y + j) * k) for i in (.25, .75) for j in (.25, .75)]    # 2x2: smooth edges
+            row += bytes(sum(c[n] for c in near) // 4 for n in range(3))
         rows.append(bytes(row))
 
     def chunk(kind, data):
@@ -1156,13 +1261,18 @@ def png_icon(size=180):
 
 
 MANIFEST = {"name": "tv remote", "short_name": "remote", "start_url": "/", "display": "standalone",
-            "background_color": "#0d1117", "theme_color": "#0d1117",
+            "background_color": "#0c0c0b", "theme_color": "#0c0c0b",
             "icons": [{"src": "/icon.png", "sizes": "180x180", "type": "image/png"}]}
 PAGE = Path(__file__).with_name("remote.html")
 
 
+def named(page, hostname):
+    """the page with the box's name in it, if it has one of its own (the sd card image makes skipper-ab12)."""
+    return page.replace(b"{{box}}", hostname.encode() if re.fullmatch(r"skipper-[0-9a-f]{4}", hostname) else b"")
+
+
 def make_handler(remote, token=None, page=None):
-    page_bytes = page if page is not None else PAGE.read_bytes()
+    page_bytes = named(page if page is not None else PAGE.read_bytes(), socket.gethostname().lower())
     icon = png_icon()
 
     class Handler(BaseHTTPRequestHandler):
@@ -1221,6 +1331,16 @@ def make_handler(remote, token=None, page=None):
                     self._send(404, {"ok": False, "error": "no peek (live.py --peek) or it is stale"})
                 else:
                     self._send(200, jpg, "image/jpeg")
+            elif path == "/api/cover.jpg":
+                jpg = remote.cover_jpeg()
+                if jpg is None:
+                    self._send(404, {"ok": False, "error": "no cover picture"})
+                else:
+                    self._send(200, jpg, "image/jpeg", cache="private, max-age=300")
+            elif path == "/nerd":
+                self._nerd_page()
+            elif path == "/api/nerd":
+                self._nerd_data()
             elif path == "/api/guide":
                 self._send(200, {"ok": True, **remote.guide_view()})
             elif path == "/api/review":
@@ -1243,6 +1363,27 @@ def make_handler(remote, token=None, page=None):
                     self._send(200, jpg, "image/jpeg", cache="private, max-age=86400")
             else:
                 self._send(404, {"ok": False, "error": "not found"})
+
+        def _nerd_page(self):
+            """read per request: a missing or broken nerd.html costs this page only, never the remote."""
+            try:
+                if remote.nerd.on():
+                    self._send(200, nerd.PAGE.read_bytes(), "text/html; charset=utf-8", cache="no-cache")
+                    return
+            except OSError as e:
+                log.warning("nerd page: %s", e)
+            self._send(404, b"Nerd mode is off. Turn it on in the remote's settings, or run: skipper nerd on",
+                       "text/plain; charset=utf-8")
+
+        def _nerd_data(self):
+            if not remote.nerd.on():
+                self._send(404, {"ok": False, "error": "nerd mode is off"})
+                return
+            try:
+                since = float((parse_qs(urlsplit(self.path).query).get("since") or ["0"])[0])
+                self._send(200, {"ok": True, **remote.nerd_view(since)})
+            except ValueError:
+                self._send(400, {"ok": False, "error": "bad since"})
 
         def do_POST(self):
             path = urlsplit(self.path).path

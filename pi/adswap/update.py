@@ -11,12 +11,15 @@ run by adswap-update.timer once a night (04:00 + up to an hour, so a fleet doesn
      requirements, refreshes the user units that are already installed.
   5. checks the new code imports, restarts the skipper units that were running, waits, and checks they stay up.
   6. if 4 or 5 fails: puts the snapshot back, reinstalls the old requirements, restarts the units again.
+  7. if the power goes out during 4-6: .updates/in-progress.json is still there on the next run, which puts the
+     snapshot back first (VERSION alone can't tell: it is copied before the packages are) and then tries again.
 
 the result goes to ~/.local/state/adswap/update.json and the journal (journalctl --user -u adswap-update).
 
   python -m adswap.update --check      what's installed, what's out, would it update
   python -m adswap.update              update now if there is something newer (what the timer runs)
   python -m adswap.update --rollback   put the previous version back by hand
+  python -m adswap.update --recover    undo an update that was cut off, nothing else (what the unit runs first)
   python -m adswap.update --force      install the latest release even if it isn't newer, or was rolled back before
 
 stop automatic updates: touch ~/.config/skipper/no-auto-update (or systemctl --user disable --now adswap-update.timer).
@@ -245,6 +248,39 @@ def restore(box, unit_dir, snap_path):
                     shutil.copy2(u, unit_dir / u.name)
 
 
+def _fsync(path):
+    fd = os.open(path, os.O_RDONLY)
+    try:
+        os.fsync(fd)
+    finally:
+        os.close(fd)
+
+
+def _marker(box):
+    return Path(box) / ".updates" / "in-progress.json"
+
+
+def begin(box, snap, units, current, tag):
+    """note on disk that the box is about to change, and which snapshot undoes it. both are on the card before the
+    first file is touched, so a power cut at any later point is seen by recover()."""
+    m = _marker(box)
+    tmp = m.with_suffix(".tmp")
+    tmp.write_text(json.dumps({"from": current, "to": tag, "snapshot": snap.name, "units": list(units)}))
+    keep = m.parent / "update.py"       # this updater, out of the new release's way: --recover runs from here
+    shutil.copyfile(__file__, keep)
+    for p in (snap, keep, tmp):
+        _fsync(p)
+    os.replace(tmp, m)
+    _fsync(m.parent)
+
+
+def finish(box):
+    """the box is whole again (updated or rolled back): get it all onto the card, then drop the note."""
+    os.sync()
+    _marker(box).unlink(missing_ok=True)
+    _fsync(_marker(box).parent)
+
+
 def prune(updates_dir, keep=KEEP_SNAPSHOTS):
     snaps = sorted(Path(updates_dir).glob("rollback-*.tar.gz"), key=lambda p: p.stat().st_mtime, reverse=True)
     for p in snaps[keep:]:
@@ -306,8 +342,12 @@ def run_install(src, box, run=subprocess.run):
 
 
 def pip_reinstall(box, run=subprocess.run):
-    run([str(Path(box) / ".venv/bin/pip"), "install", "-q", "-r", str(Path(box) / "requirements.txt")],
-        capture_output=True, text=True, timeout=1800)
+    """True if the packages in the box's requirements.txt are all in."""
+    r = run([str(Path(box) / ".venv/bin/pip"), "install", "-q", "-r", str(Path(box) / "requirements.txt")],
+            capture_output=True, text=True, timeout=1800)
+    if r.returncode != 0:
+        log.error("pip could not put the old packages back: %s", (r.stderr.strip().splitlines() or ["?"])[-1])
+    return r.returncode == 0
 
 
 def _snap_name(version):
@@ -335,23 +375,52 @@ def write_result(state_dir, **fields):
 def rollback(box, unit_dir, snap, units, run=subprocess.run, sleep=time.sleep, settle_s=SETTLE_S):
     log.warning("rolling back to %s", snap.name)
     restore(box, unit_dir, snap)
-    pip_reinstall(box, run)
+    if pip_reinstall(box, run):
+        finish(box)      # else keep the note, if there is one: no network now, so the next run does this again
     bad = restart_and_settle(units, settle_s, run, sleep)
     if bad:
         log.error("after rollback these units are still not up: %s", " ".join(bad))
     return bad
 
 
+def recover(box=BOX, unit_dir=UNIT_DIR, state_dir=STATE, run=subprocess.run, sleep=time.sleep, settle_s=SETTLE_S):
+    """an earlier update that never finished (power cut, killed): put the version before it back. returns its note
+    ({"from", "to", "units", "restored"}), or None if there was nothing to do."""
+    if not _marker(box).exists():
+        return None
+    note = _read_json(_marker(box))
+    updates = Path(box) / ".updates"
+    for p in updates.glob("tmp*"):      # the half-used unpack folder
+        shutil.rmtree(p, ignore_errors=True)
+    units = [u for u in note.get("units") or [] if u in UNITS]
+    snap = updates / Path(str(note.get("snapshot") or "missing")).name
+    log.warning("the update %s -> %s was cut off", note.get("from", "?"), note.get("to", "?"))
+    try:
+        rollback(box, unit_dir, snap, units, run, sleep, settle_s)
+        restored = True
+    except (OSError, EOFError, tarfile.TarError) as e:
+        log.error("cannot put %s back (%s); installing the latest release over it", snap.name, e)
+        restored = False
+    last = _read_json(Path(state_dir) / "update.json")
+    if last.get("result") != "rolled_back" or last.get("latest") != note.get("to"):   # a bad release stays marked bad
+        write_result(state_dir, result="interrupted", installed=installed_version(box), latest=note.get("to"),
+                     detail="cut off partway" + ("; the version before it is back" if restored else ""))
+    return {"from": note.get("from"), "to": note.get("to"), "units": units, "restored": restored}
+
+
 def update(box=BOX, repo=REPO, token=None, unit_dir=UNIT_DIR, state_dir=STATE, force=False,
            get=http_get, run=subprocess.run, sleep=time.sleep, settle_s=SETTLE_S):
     """one update attempt. returns a short result word: up_to_date, updated, rolled_back, failed, skipped."""
     box = Path(box)
+    cut = recover(box, unit_dir, state_dir, run, sleep, settle_s)
     current = installed_version(box)
     rel = latest_release(repo, token, get)
     tag = rel["tag"]
     yes, why = should_update(current, tag)
     if force and not yes and parse_version(tag) and not current.endswith("-dirty"):
         yes, why = True, f"forced: {current} -> {tag}"
+    if cut and not cut["restored"] and parse_version(tag):
+        yes, why = True, f"a cut-off update left this box half {cut['to']}: installing {tag} again"
     last = _read_json(Path(state_dir) / "update.json")
     if yes and not force and last.get("result") == "rolled_back" and last.get("latest") == tag:
         yes, why = False, f"{tag} was rolled back here before ({last.get('detail', '?')}); waiting for a newer release"
@@ -378,6 +447,8 @@ def update(box=BOX, repo=REPO, token=None, unit_dir=UNIT_DIR, state_dir=STATE, f
         snap = updates / _snap_name(current)
         snapshot(box, unit_dir, snap)
         units = active_units(run)
+        units += [u for u in (cut or {}).get("units", []) if u not in units]   # may have been down since the cut
+        begin(box, snap, units, current, tag)
         log.info("snapshot %s; running units: %s", snap.name, " ".join(units) or "none")
         try:
             run_install(src, box, run)
@@ -394,6 +465,7 @@ def update(box=BOX, repo=REPO, token=None, unit_dir=UNIT_DIR, state_dir=STATE, f
         rollback(box, unit_dir, snap, units, run, sleep, settle_s)
         write_result(state_dir, result="rolled_back", installed=current, latest=tag, detail=detail)
         return "rolled_back"
+    finish(box)
     prune(updates)
     log.info("updated %s -> %s", current, tag)
     write_result(state_dir, result="updated", installed=tag, previous=current, latest=tag)
@@ -401,6 +473,10 @@ def update(box=BOX, repo=REPO, token=None, unit_dir=UNIT_DIR, state_dir=STATE, f
 
 
 def manual_rollback(box=BOX, unit_dir=UNIT_DIR, state_dir=STATE, run=subprocess.run, sleep=time.sleep, settle_s=SETTLE_S):
+    cut = recover(box, unit_dir, state_dir, run, sleep, settle_s)
+    if cut and cut["restored"]:
+        print(f"the update to {cut['to']} was cut off; back on {installed_version(box)}")
+        return 0
     now = installed_version(box)
     mine = _snap_name(now)
     snaps = sorted((p for p in (Path(box) / ".updates").glob("rollback-*.tar.gz") if p.name != mine),
@@ -421,6 +497,7 @@ def main(argv=None):
     ap.add_argument("--auto", action="store_true", help="timer run: do nothing if ~/.config/skipper/no-auto-update exists")
     ap.add_argument("--force", action="store_true", help="reinstall the latest release even if it is not newer")
     ap.add_argument("--rollback", action="store_true", help="put the version before the last update back")
+    ap.add_argument("--recover", action="store_true", help="only undo an update that was cut off, if there is one")
     ap.add_argument("--repo", default=os.environ.get("SKIPPER_REPO", REPO))
     ap.add_argument("--box", default=str(BOX))
     a = ap.parse_args(argv)
@@ -446,6 +523,9 @@ def main(argv=None):
             fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except BlockingIOError:
             log.info("another update is running")
+            return 0
+        if a.recover:
+            recover(box)
             return 0
         try:
             res = update(box, a.repo, token, force=a.force)

@@ -29,14 +29,15 @@ log = logging.getLogger("adswap.player")
 PORT = 9222
 URL = "https://tv.youtube.com"
 
-# the largest playing <video>, as a css-pixel rect (devtools screenshot clips are in css pixels)
+# the largest playing <video>, as a css-pixel rect and the page's size to scale it by
 _VIDEO_RECT_JS = """(() => {
   let best = null, area = 0;
   for (const v of document.querySelectorAll('video')) {
     const r = v.getBoundingClientRect(), a = r.width * r.height;
     if (a > area && v.readyState >= 2) { best = r; area = a; }
   }
-  return best && {x: best.x + scrollX, y: best.y + scrollY, w: best.width, h: best.height};
+  return best && {x: best.x, y: best.y, w: best.width, h: best.height, vw: innerWidth, vh: innerHeight,
+                  url: location.href};
 })()"""
 
 
@@ -270,6 +271,9 @@ def _merge(into, new):
     return into
 
 
+WIDEVINE = "/opt/WidevineCdm"
+
+
 def quiet_profile(profile):
     """write QUIET_PREFS into the profile's settings, keeping everything else in there (the youtube tv login is in
     other files). only before chromium starts: it writes its own copy over the file while it runs. never raises."""
@@ -297,10 +301,38 @@ def quiet_profile(profile):
         return False
 
 
+def find_widevine(profile, cdm=WIDEVINE):
+    """without this nothing plays until chromium's second start ("This video format is not supported"). raspberry pi
+    os keeps the copy protection module youtube tv needs in /opt/WidevineCdm, but its chromium 156 doesn't look there:
+    it downloads its own, and can only load that at its next start. it reads where to look from a pointer in its
+    profile, so write one for the first start. only before chromium starts. a pointer that still leads somewhere is left
+    alone. never raises. True if chromium has one to follow."""
+    if not os.path.isfile(os.path.join(cdm, "manifest.json")):
+        log.warning("no copy protection module in %s: youtube tv may not play (sudo apt install libwidevinecdm0)", cdm)
+        return False
+    path = os.path.join(os.path.expanduser(profile), "WidevineCdm", "latest-component-updated-widevine-cdm")
+    try:
+        try:
+            with open(path, encoding="utf-8") as f:
+                if os.path.isfile(os.path.join(json.load(f)["Path"], "manifest.json")):
+                    return True
+        except (OSError, ValueError, KeyError, TypeError):
+            pass
+        os.makedirs(os.path.dirname(path), mode=0o700, exist_ok=True)
+        with open(path + ".skipper", "w", encoding="utf-8") as f:
+            json.dump({"Path": cdm}, f)
+        os.replace(path + ".skipper", path)
+        return True
+    except OSError as e:
+        log.warning("could not point chromium at %s: %s", cdm, e)
+        return False
+
+
 def start_chromium(url=URL, profile="~/.config/adswap-chromium", port=PORT):
     """chromium full screen on the tv, with the devtools port (localhost only). the profile keeps the
     youtube tv login: sign in once by hand in this profile."""
     quiet_profile(profile)
+    find_widevine(profile)
     args = ["chromium", "--ozone-platform=wayland", "--password-store=basic", "--no-first-run", "--start-fullscreen", "--hide-crash-restore-bubble",
             # google's sign-in page looks for cameras, and chromium asks the desktop, which puts "Allow app to Use the
             # Camera?" on the tv: no phone tap can reach that window. without this it looks for them itself, silently.
@@ -329,6 +361,15 @@ def pick_tab(pages, match="youtube.com"):
         raise ConnectionError("no page tab in chromium")
     hits = [t for t in pages if match in t.get("url", "")]
     return next((t for t in hits if is_watch_url(t.get("url"))), (hits or pages)[0])
+
+
+def cut(img, rect):
+    """the part of a picture of the whole page where the video is. None if (almost) none of it is on screen."""
+    h, w = img.shape[:2]
+    sx, sy = w / rect["vw"], h / rect["vh"]
+    x0, y0 = max(0, round(rect["x"] * sx)), max(0, round(rect["y"] * sy))
+    x1, y1 = min(w, round((rect["x"] + rect["w"]) * sx)), min(h, round((rect["y"] + rect["h"]) * sy))
+    return img[y0:y1, x0:x1] if x1 - x0 >= 32 and y1 - y0 >= 32 else None
 
 
 class Browser:
@@ -381,10 +422,14 @@ class Browser:
         rect = self.eval(_VIDEO_RECT_JS)
         if not rect or rect["w"] < 32 or rect["h"] < 32:
             return None
-        clip = {"x": rect["x"], "y": rect["y"], "width": rect["w"], "height": rect["h"],
-                "scale": 1.0}
-        r = self.call("Page.captureScreenshot", format="jpeg", quality=int(getattr(self, "capture_quality", 95)), clip=clip, captureBeyondViewport=False)
+        if not is_watch_url(rect["url"]):   # the previews on the home and welcome pages are nobody's game
+            return None
+        # always the whole page, cut to the video here: with a clip smaller than the page chromium redraws the page at
+        # that size, and the tv flashes white at every picture (measured on a pi 5, 2026-12-29)
+        r = self.call("Page.captureScreenshot", format="jpeg", quality=int(getattr(self, "capture_quality", 95)), captureBeyondViewport=False)
         img = cv2.imdecode(np.frombuffer(base64.b64decode(r["data"]), np.uint8), cv2.IMREAD_COLOR)
+        if img is not None:
+            img = cut(img, rect)
         if img is not None and img.shape[1] > width:  # scaled here: chromium's own rescale flickered the tv white
             img = cv2.resize(img, (width, round(img.shape[0] * width / img.shape[1])), interpolation=cv2.INTER_AREA)
         if img is not None and getattr(self, "peek", None):
@@ -393,7 +438,14 @@ class Browser:
 
     fade_in_s = 0.0   # live.py --fade-in-s: unmute by ramping the volume up over this many seconds (0 = at once)
 
+    def hold_mute(self, on: bool):
+        """on: the page silences itself the moment youtube tv unmutes (it does at every new ad in a break), instead of
+        when the watchdog next looks. lets go by itself after HOLD_MUTE_S, so it is renewed while the cover is up and
+        can't leave a tv silent when skipper has stopped."""
+        self.eval(_HOLD_MUTE_JS % (int(HOLD_MUTE_S * 1000) if on else 0))
+
     def mute(self, on: bool):
+        self.hold_mute(on)      # first: an unmute must not be undone by the hold
         if self.fade_in_s and self.fade_in_s > 0:
             self.eval(mute_js(on, self.fade_in_s))
         else:
@@ -419,6 +471,15 @@ def fade_levels(secs, step_s=FADE_STEP_S):
 #                  muted are left as they are (no dip when the watchdog unmutes something already audible). a second
 #                  unmute while a ramp runs does not restart it: newly muted videos join it, the rest go on.
 # the ramp runs in the page (setInterval), so it needs one devtools call and goes on even if live.py stops.
+HOLD_MUTE_S = 10.0
+_HOLD_MUTE_JS = r"""((ms) => {
+  const H = window.__adswapHold || (window.__adswapHold = {until: 0, on: false});
+  H.until = ms ? Date.now() + ms : 0;
+  if (H.on || !ms) return;
+  H.on = true;
+  const hush = e => { const v = e.target; if (Date.now() < H.until && v && v.tagName === 'VIDEO' && !v.muted) v.muted = true; };
+  for (const k of ['volumechange', 'loadstart', 'loadedmetadata', 'play', 'playing']) document.addEventListener(k, hush, true);
+})(%d)"""
 _MUTE_FADE_JS = r"""((on, levels, stepMs) => {
   const F = window.__adswapFade || (window.__adswapFade = {timer: 0, vids: []});
   const vids = [...document.querySelectorAll('video')];
@@ -544,6 +605,10 @@ class Watchdog:
         if self.muted is not None and "muted" in s and bool(s["muted"]) != bool(self.muted()):
             self.browser.mute(bool(self.muted()))
             ev.append("mute")
+        elif self.muted is not None and s.get("muted") and self.muted():
+            hold = getattr(self.browser, "hold_mute", None)   # collect.py's wrapper has none and needs none
+            if hold:
+                hold(True)
         if s.get("ended"):  # an ended video is also paused: check this first, play() would restart it from 0:00
             self._progress_at, self._paused_at, self._paused_since = now, None, None
             return ev
@@ -604,7 +669,9 @@ def browser_frames(browser: Browser, fps: float, width=640, watchdog=None, on_id
                 last_wd = t
                 for e in watchdog.step():
                     log.info("watchdog: %s", e)
+            t_grab = time.perf_counter()
             img = browser.frame(width)
+            browser.grab_ms = 1000 * (time.perf_counter() - t_grab)   # for nerd mode (adswap/nerd.py)
         except Exception as e:  # chromium restarting, tab navigating, connection dropped, ...
             msg = f"{type(e).__name__}: {e}"
             delay = backoff.fail()
