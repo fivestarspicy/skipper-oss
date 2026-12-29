@@ -599,7 +599,7 @@ def main(argv=None):
                     help="model.npz from tools/export_model.py (with --clip-model: model_clip.npz from tools/export_clipfuse.py)")
     ap.add_argument("--clip-model", help="opt-in clip fusion: clip_vitb32.onnx from tools/export_clip.py; runs both encoders per frame")
     ap.add_argument("--ctx", action="store_true",
-                    help="opt-in game-centroid detector (methods/r5_pi_ctx.py): --detector is model_ctx.npz from tools/export_ctx.py; mobilenet only")
+                    help="opt-in game-centroid detector (methods/r5_pi_ctx.py): --detector is model_ctx.npz from tools/export_ctx.py, or model_fast.npz; mobilenet only")
     ap.add_argument("--source", default="/dev/video0", help="v4l2 device path, or a device index (e.g. 0 on a mac)")
     ap.add_argument("--res", default="1280x720", help="capture size WxH")
     ap.add_argument("--crop", help="x,y,w,h in source pixels, cut out before scoring (window/screen sources with borders)")

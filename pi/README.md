@@ -68,6 +68,17 @@ enable on the pi (dry-run first, then live; add `--player` as usual):
 ```
 the start line logs `ctx detector on`. `--ctx` cannot be combined with `--clip-model`. the centroid starts empty at every program start and needs ~5 s of confident game frames before it does anything; it is never reset while running. to go back, drop `--ctx` and point `--detector` at `model.npz`. systemd units: add `--ctx` and the new `--detector` to the `ExecStart` line yourself; the shipped units still run the plain detector.
 
+### opt-in: fast detector (same mobilenet)
+`model_fast.npz` is the ctx detector plus two steps: a new camera shot counts for more than another second of the same shot, and a small tree model reads the result. it needs no second encoder and adds a fraction of a millisecond per second on a desktop cpu. **it has not run on a pi or a live tv yet.**
+
+on 43 recorded games, each scored by a model that never saw it: the typical break is covered 1 s after it starts (`model_ctx.npz`: 3 s; average 3.2 s vs 4.7 s), the game is back 4 s after the break instead of 8 s, and the cover goes up over play by mistake 1.7 times per hour of play instead of 2.1. about 1 break in 10 is still more than 10 s late.
+
+to try it, change these flags on the `adswap-live` `ExecStart` line, then `systemctl --user daemon-reload && skipper restart`. keep `--ctx`; the file itself says which detector it is:
+```
+--ctx --detector model/model_fast.npz --enter 0.6 --leave 0.18 --exit-delay 0
+```
+to go back: `--detector model/model_ctx.npz --enter 0.6 --leave 0.3 --exit-delay 3`.
+
 ### pi as player (no capture card, no cec)
 the pi plays youtube tv itself in chromium; live.py reads the `<video>` element over chromium's devtools port (localhost:9222) and hides breaks with a full-screen overlay (`adswap/cover.py`, wayland layer-shell) plus muting the tab. the video keeps playing under the overlay, so the detector keeps seeing it. extra installs:
 ```

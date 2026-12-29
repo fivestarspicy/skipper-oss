@@ -1,6 +1,6 @@
 # Other people's work in Skipper
 
-Skipper's own code and its trained detector (`model.npz`, `model_ctx.npz`) are under the [AGPL](LICENSE). These parts come from other people and keep their own terms, all of which allow use alongside the AGPL.
+Skipper's own code and its trained detector (`model.npz`, `model_ctx.npz`, `model_fast.npz`) are under the [AGPL](LICENSE). These parts come from other people and keep their own terms, all of which allow use alongside the AGPL.
 
 | what | where | terms |
 | --- | --- | --- |

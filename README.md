@@ -77,6 +77,7 @@ The trained detector ships in `pi/model/` (trained on 49 games' worth of per-sec
 
 - `model.npz` (15 KB): the default detector, a GAME/STUDIO/AD head plus a duration-aware filter.
 - `model_ctx.npz` (73 KB): the "game-centroid" variant, slightly better at equal game hidden and the one used in the real-time test. Run it with `--ctx --detector model/model_ctx.npz`.
+- `model_fast.npz` (about 120 KB): opt-in, new and not yet tried on a TV. Covers breaks sooner and gives the game back sooner than `model_ctx.npz`. See [pi/README.md](pi/README.md#opt-in-fast-detector-same-mobilenet).
 - `mobilenet_v3_small.onnx` (about 4 MB): the ImageNet MobileNetV3-Small feature extractor (torchvision weights, BSD-3) with the normalization built in. Both detectors need it. `install.sh` builds it once with `tools/export_onnx.py` (torch and torchvision in a throwaway venv that is deleted afterwards; the script checks that the ONNX and torch outputs agree). To skip that, set `SKIPPER_SKIP_ONNX=1` and copy a file made elsewhere into `~/adswap-box/model/`.
 
 `install.sh` copies the `.npz` files to `~/adswap-box/model/`. `pi/adswap/detector.py` documents what's inside the `.npz` files.
