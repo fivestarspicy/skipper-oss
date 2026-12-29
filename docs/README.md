@@ -16,4 +16,4 @@ For people who look after other people's boxes or work on the code: [friends' bo
 
 ## How these stay correct
 
-`python3 tools/check_docs.py` compares the docs with the code: commands, options, button names, ports, limits, file names and links. It runs on every pull request, and it fails when they disagree. It can't tell if an explanation is still a good one, so if a page misled you, please [open an issue](https://github.com/fivestarspicy/skipper-oss/issues).
+`python3 tools/check_docs.py` compares the docs with the code: commands, options, button names, ports, limits, file names and links. It runs on every pull request, and it fails when they disagree. A release only gets a warning, so a stale page never holds up a fix. It can't tell if an explanation is still a good one, so if a page misled you, please [open an issue](https://github.com/fivestarspicy/skipper-oss/issues).
