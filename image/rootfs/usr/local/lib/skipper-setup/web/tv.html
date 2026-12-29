@@ -13,15 +13,15 @@
   .frame{position:absolute;inset:0;padding:4vw 5.5vw;display:flex;flex-direction:column}
   header{display:flex;justify-content:space-between;align-items:center}
   .logo{font-size:2vw;color:#f3f1ea}
-  .steps{display:flex;gap:2.2vw;font:500 .95vw var(--mono);text-transform:uppercase;letter-spacing:.08em;color:#6e6c66}
+  .steps{display:flex;gap:2.2vw;font:500 1.25vw var(--mono);text-transform:uppercase;letter-spacing:.08em;color:#6e6c66}
   .steps span{display:flex;align-items:center;gap:.6vw}
-  .steps i{font-style:normal;width:1.7vw;height:1.7vw;border-radius:50%;border:2px solid currentColor;display:grid;place-items:center;font-size:.85vw}
+  .steps i{font-style:normal;width:2vw;height:2vw;border-radius:50%;border:2px solid currentColor;display:grid;place-items:center;font-size:1.1vw}
   .steps .on{color:#f3f1ea}.steps .on i{background:var(--acc);border-color:var(--acc);color:#fff}
   .steps .did{color:#9bc8a9}.steps .did i{border-color:#9bc8a9}
   main{flex:1;display:grid;grid-template-columns:1.25fr 1fr;gap:5vw;align-items:center}
   main.solo{grid-template-columns:1fr}
   h1{font-size:4.6vw;letter-spacing:-.035em;margin:1vw 0 2vw;color:#fff}
-  .eyebrow{font-size:.95vw;color:#8d8a82}
+  .eyebrow{font-size:1.25vw;color:#a3a199}
   ol{list-style:none;counter-reset:s;display:grid;gap:1.6vw;margin-top:1vw}
   ol li{counter-increment:s;display:grid;grid-template-columns:2.6vw 1fr;gap:1vw;font-size:1.45vw;color:#dedbd2;line-height:1.4}
   ol li::before{content:counter(s);width:2.3vw;height:2.3vw;border-radius:50%;background:#262624;color:#f3f1ea;display:grid;place-items:center;font:600 1.1vw Inter,system-ui,sans-serif}
@@ -31,17 +31,17 @@
   .qrcard{justify-self:center;background:#fff;border-radius:1.6vw;padding:2.2vw;box-shadow:0 2vw 5vw -2vw rgba(0,0,0,.6);text-align:center;color:#151515}
   .qrcard .qr{width:20vw;height:20vw}
   .qrcard .qr svg{width:100%;height:100%;display:block}
-  .qrcard .cap{margin-top:1.3vw;font:600 1.15vw Inter,system-ui,sans-serif;color:#151515}
-  .qrcard .sub{font:400 .95vw var(--mono);color:#6b6a64;margin-top:.3vw}
+  .qrcard .cap{margin-top:1.3vw;font:600 1.35vw Inter,system-ui,sans-serif;color:#151515}
+  .qrcard .sub{font:400 1.25vw var(--mono);color:#6b6a64;margin-top:.3vw}
   .err{font-size:1.3vw;padding:1vw 1.4vw;border-radius:.8vw;background:#3a1715;border-color:#6b2a24;color:#ffb4a8;margin:0 0 2vw}
   .ok{color:#7fd19b}
   .big{font-size:1.6vw;color:#c9c6bc;max-width:60vw}
   .spin{width:3vw;height:3vw;border-width:.35vw;border-color:#333;border-top-color:var(--acc);margin-right:1.4vw}
   .center{display:flex;flex-direction:column;justify-content:center}
-  footer{display:flex;justify-content:space-between;font:400 .95vw var(--mono);color:#77746d}
+  footer{display:flex;justify-content:space-between;font:400 1.25vw var(--mono);color:#a3a199}
   footer b{color:#c9c6bc;font-weight:600}
-  .kbd{margin-top:2.4vw;display:flex;align-items:center;gap:1.2vw;font-size:1.15vw;color:#9a978f}
-  .kbd button{font:600 1.1vw Inter,system-ui,sans-serif;background:transparent;color:#f3f1ea;border:2px solid #4a4945;border-radius:.6vw;padding:.7vw 1.2vw;cursor:pointer}
+  .kbd{margin-top:2.4vw;display:flex;align-items:center;gap:1.2vw;font-size:1.25vw;color:#a3a199}
+  .kbd button{font:600 1.25vw Inter,system-ui,sans-serif;background:transparent;color:#f3f1ea;border:2px solid #4a4945;border-radius:.6vw;padding:.7vw 1.2vw;cursor:pointer}
   .kbd button:hover{border-color:var(--acc);color:#fff}
   .fade{animation:fade .5s ease-out both}
   @keyframes fade{from{opacity:0;transform:translateY(.6vw)}}
@@ -94,8 +94,8 @@ function view(v) {
           <li><span>A setup page opens. Pick your home Wi-Fi and type its password.</span></li>
           <li><span>${v.again ? "That's it. YouTube TV comes back by itself." : "That's it. This screen shows the next step."}</span></li>
         </ol>
-        <p style="margin-top:2.4vw;font-size:1.15vw;color:#8d8a82">No camera? Join <span class="chip">${esc(v.hotspot)}</span> with password <span class="chip">${esc(v.psk)}</span>, then open <span class="chip">10.42.0.1</span> in a browser.</p>
-        ${v.again ? `<p style="margin-top:1vw;font-size:1.15vw;color:#8d8a82">Same Wi-Fi as before? Skipper tries it again every few minutes, so you can also just wait.</p>` : ""}
+        <p style="margin-top:2.4vw;font-size:1.3vw;color:#a3a199">No camera? Join <span class="chip">${esc(v.hotspot)}</span> with password <span class="chip">${esc(v.psk)}</span>, then open <span class="chip">10.42.0.1</span> in a browser.</p>
+        ${v.again ? `<p style="margin-top:1vw;font-size:1.3vw;color:#a3a199">Same Wi-Fi as before? Skipper tries it again every few minutes, so you can also just wait.</p>` : ""}
       </div>
       <div class="qrcard fade"><div class="qr">${v.wifi_qr || ""}</div><div class="cap">Join Skipper's Wi-Fi</div><div class="sub">${esc(v.hotspot)}</div></div>`;
     case "connecting": steps(1); return `
@@ -134,7 +134,7 @@ async function tick() {
       m.className = ["wifi", "online"].includes(v.phase) ? "" : "solo";
       m.innerHTML = view(v);
       $("#fl").innerHTML = v.hostname ? `Box name <b>${esc(v.hostname)}</b>` : "";
-      $("#fr").innerHTML = v.password ? `Admin password <b>${esc(v.password)}</b> · you won't need it to watch, keep it somewhere safe` : "";
+      $("#fr").innerHTML = v.password ? `Admin password <b>${esc(v.password)}</b> · not needed to watch` : "";
       const k = $("#kbd");
       if (k) k.onclick = () => fetch("/api/signin", {method: "POST", headers: {"Content-Type": "application/json", "X-Skipper": "1"}, body: "{}"});
     }

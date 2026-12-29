@@ -561,6 +561,11 @@ class Guide:
             self.refreshing = False
             self._lock.release()
 
+    def not_yet(self):
+        """there's nothing to read a guide from. a try that failed for that reason doesn't count, once there is."""
+        if self.error and not self.refreshing:
+            self.error = self.tried_at = None
+
     def partial(self, rows):
         """what a first, slow read has so far, so the page can fill in. an older complete list beats half a new one."""
         if self.fetched_at is None:
@@ -570,6 +575,8 @@ class Guide:
     def due(self, every_s=GUIDE_EVERY_S, retry_s=300.0):
         """old enough to refresh. after a failure (chromium down, signed out) wait retry_s: no tab every minute."""
         now = self.clock()
+        if self.fetched_at is None:
+            retry_s = min(retry_s, 60.0)       # nothing to show yet: somebody is looking at an empty list
         if self.error and self.tried_at is not None and now - self.tried_at < retry_s:
             return False
         return self.fetched_at is None or now - self.fetched_at >= every_s
@@ -1171,19 +1178,26 @@ class Remote:
             log.warning("nudge failed: %s", e)
         return False
 
+    def guide_ready(self):
+        """is there a youtube tv to read a guide from: chromium is up, and on it, and signed in."""
+        url = str((self.now_playing()[0] or {}).get("url") or "")
+        return url.startswith(TV_HOST) and not url.startswith(TV_HOST + "welcome")
+
     def signed_out(self):
         """on youtube tv's welcome page or google's sign-in: there is no guide to read yet."""
         url = str((self.now_playing()[0] or {}).get("url") or "")
         return url.startswith(TV_HOST + "welcome") or url.startswith("https://accounts.google.com/")
 
     def guide_loop(self, stop, every_s=GUIDE_EVERY_S, check_s=30.0):
-        """background: refresh when the guide is older than every_s, and as soon as someone has signed in. not before:
-        it can only fail, takes minutes to, and opens a second youtube tv tab behind the sign-in page."""
+        """background: refresh when the guide is older than every_s, and as soon as someone has signed in. not before,
+        and not before chromium is up: it can only fail, takes minutes to, and opens a second youtube tv tab behind the sign-in page."""
         while not stop.is_set():
-            out = self.signed_out()
-            if not out and self.guide.due(every_s):
+            ready = self.guide_ready()
+            if not ready:
+                self.guide.not_yet()
+            elif self.guide.due(every_s):
                 self.guide.refresh()
-            stop.wait(3.0 if out else check_s)
+            stop.wait(check_s if ready and self.guide.fetched_at else 3.0)
 
 
 # ---------- http ----------

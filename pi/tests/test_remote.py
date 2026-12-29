@@ -539,6 +539,16 @@ class Actions(Base):
         self.assertEqual(tries, ["https://tv.youtube.com/live"])
         self.assertLessEqual(max(waits[:2]), 5)
 
+    def test_the_guide_waits_for_chromium_and_a_failed_first_try_does_not_cost_minutes(self):
+        self.tv.down = True
+        self.assertFalse(self.r.guide_ready())
+        g = self.r.guide
+        g.fetched_at, g.error, g.tried_at = None, "refused", self.r.clock()
+        g.not_yet()
+        self.assertTrue(g.due())
+        g.error, g.tried_at = "x", g.clock() - 61
+        self.assertTrue(g.due())                            # nothing to show yet: not 5 minutes
+
     def test_the_password_is_asked_for_but_never_sent(self):
         with mock.patch.object(remote, "CARD_DIR", self.d / "nope"), self.assertRaises(remote.ActionError):
             self.r.act("show_password")

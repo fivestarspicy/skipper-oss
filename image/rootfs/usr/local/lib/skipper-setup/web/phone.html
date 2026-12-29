@@ -211,7 +211,7 @@ function render() {
     <details id="more"><summary>Still need to tap something on the TV?</summary><div id="tv" style="padding-top:4px">${tvPicture()}</div>${byHand()}</details>`;
     wire(); $("#more").addEventListener("toggle", () => $("#more").open ? shots() : stopShots()); return; }
   if (p === "locked") { step(0); app.innerHTML = `<h1>Scan the code on your TV</h1><p>Point your phone's camera at it. This page only opens from that code, so nobody else on your Wi-Fi can use it.</p>
-    <p class="note">No code on the TV? Unplug Skipper and plug it back in.</p>`; return; }
+    <p class="note">No code on the TV? If this page was just open, wait half a minute and it comes back. Still nothing? Unplug Skipper and plug it back in.</p>`; return; }
   if (p === "no-network") { step(1); app.innerHTML = `<h1>Plug in a network cable</h1><p>This box has no Wi-Fi it can use. Connect it to your router with a cable.</p>`; return; }
   app.innerHTML = `<div class="center"><span class="spin"></span><p>Getting ready…</p></div>`;
 }
@@ -240,23 +240,24 @@ function drawPage() {
   atWelcome = back ? atWelcome || Date.now() : 0;          // on the way in it can pass by this page for a moment
   const noTv = back && Date.now() - atWelcome > 6000, key = [k, noTv, page.heading, page.label].join("|");
   if (ask.dataset.key === key) {                         // same question: only what google says about the answer changes
-    if (page.said && page.said !== ask.dataset.said && Date.now() - sentAt > 1500) {     // not the last try's complaint
+    if (page.said !== oldSaid) oldSaid = "";
+    if (page.said && page.said !== ask.dataset.said && !(oldSaid && Date.now() - sentAt < 7000)) {     // not the last try's complaint
       ask.dataset.said = page.said; $("#err").textContent = says(page.said); ready(); }
     return;
   }
   ask.dataset.key = key; ask.dataset.said = page.said || "";
-  $("#tv").className = ["picture", "passkey", "blocked"].includes(k) ? "tapme" : "";
+  $("#tv").className = ["picture", "almost", "passkey", "blocked"].includes(k) ? "tapme" : "";
   $(".cap").textContent = $("#tv").className ? "Tap the picture. It clicks on the TV." : "Your TV, live. You can tap it too.";
   const err = `<div class="err" id="err" role="alert">${esc(says(page.said))}</div>`;
   if (k === "loading") ask.innerHTML = `<h1>Opening YouTube TV</h1><p class="lead">The first time can take half a minute. The next step shows up here by itself.</p>`;
   else if (k === "welcome") {
     ask.innerHTML = `${noTv ? `<h1>Is YouTube TV on this account?</h1><p class="lead">You signed in to Google, but YouTube TV still shows its welcome page. That usually means this Google account doesn't have YouTube TV. Try the account that pays for it, or one in its family group.</p>` : `<h1>Sign in to YouTube TV</h1><p class="lead">This opens Google's sign-in page on your TV.</p>`}${err}<button class="btn" id="go" style="margin:0 0 18px">Go to sign-in</button>`;
     $("#go").onclick = () => sendIt("/api/press", {}, "Opening…");
-  } else if (["text", "secret", "code", "captcha"].includes(k)) {
+  } else if (["text", "secret", "code", "ask", "captcha"].includes(k)) {
     const secret = k === "secret";
     ask.innerHTML = `
-      <h1>${k === "captcha" ? "Type the letters you see" : k === "code" ? "Google wants to check it's you" : secret ? "Now your password" : "Your Google account"}</h1>
-      <p class="lead">${k === "captcha" ? "They're in the picture of your TV below, and bigger on the TV." : k === "code" ? "Type the code from your text message or code app. This is Google's own second step." : secret ? "The one for your Google account." : "The one that has YouTube TV."}</p>
+      <h1>${k === "captcha" ? "Type the letters you see" : k === "ask" ? esc(page.heading || "Google wants to check it's you") : k === "code" ? "Google wants to check it's you" : secret ? "Now your password" : "Your Google account"}</h1>
+      <p class="lead">${k === "captcha" ? "They're in the picture of your TV below, and bigger on the TV." : k === "ask" ? "Google asks this to check that it's you." : k === "code" ? "Type the code from your text message or code app. This is Google's own second step." : secret ? "The one for your Google account." : "The one that has YouTube TV."}</p>
       <form id="f" autocomplete="off" novalidate style="margin-bottom:20px">
         <label for="pw">${esc(page.label || page.heading || "Type it here")}</label>
         <div class="field"><input id="pw" type="${secret ? "password" : page.type === "email" ? "email" : "text"}" ${page.type === "tel" || page.type === "number" ? `inputmode="numeric"` : ""}
@@ -277,15 +278,19 @@ function drawPage() {
   else if (k === "blocked") ask.innerHTML = `<h1>Google won't sign in here</h1>
     <p class="lead">Google says: ${esc(page.heading || "couldn't sign you in")}. It does this when a browser looks new to it. Your account is fine. Tap <b>Try again</b> on the picture. If it keeps happening, wait an hour, or sign in with a USB keyboard on the Pi.</p>`;
   else if (k === "passkey") ask.innerHTML = `<h1>Skip the passkey</h1><p class="lead">It can't be used on the TV. On the picture, tap <b>Try another way</b>, then choose your password.</p>`;
+  else if (k === "almost") { ask.innerHTML = `<h1>Almost there</h1>
+    <p class="lead">Does the TV ask something, like where you are or who's watching? Tap the answer on the picture. When YouTube TV is up, this page moves on by itself.</p>
+    <button class="btn quiet" id="up" style="margin:0 0 18px">I can see YouTube TV</button>`;
+    $("#up").onclick = async () => { $("#up").disabled = true; await post("/api/finish"); poll(true); }; }
   else ask.innerHTML = `<h1>${esc(page.heading || "One more thing on the TV")}</h1><p class="lead">Tap what you want on the picture of your TV, just like a touch screen.</p>`;
 }
 
-let busyT = null, sentAt = 0;
+let busyT = null, sentAt = 0, oldSaid = "";
 function ready() { clearTimeout(busyT); const b = $("#go"); if (b && b.dataset.was) { b.disabled = false; b.textContent = b.dataset.was; } }
 async function sendIt(path, body, doing) {
   const b = $("#go");
   b.dataset.was = b.dataset.was || b.textContent; b.disabled = true; b.textContent = doing; $("#err").textContent = "";
-  $("#ask").dataset.said = ""; sentAt = Date.now();
+  $("#ask").dataset.said = ""; sentAt = Date.now(); oldSaid = page.said || "";
   const r = await post(path, body);
   if (!b.isConnected) return r.ok;
   if (!r.ok) { $("#err").textContent = r.error || "That didn't reach the TV. Try again."; ready(); }

@@ -77,6 +77,7 @@ TV_TEXT_EVERY_S = 15      # rewrite the text this often: a login screen that kee
 RESCUE_WAIT_S = 180       # after a start, how long the saved network gets before the tv offers the wi-fi step again
 RETRY_SAVED_S = 300       # while it does, and no phone is using the page: try the saved wi-fi again this often
 CARE_EVERY_S = 5
+ASKING_S = 300            # signed in, but youtube tv shows something else than its home: go on anyway after this long
 SIGNED_OUT_S = 60         # the tv has to sit on the signed-out page this long before we say so
 CARD_S = 120              # how long the remote's qr code stays on the tv after a start
 WIDEVINE_S = 120          # how long a fresh chromium gets to download its copy protection module
@@ -508,13 +509,14 @@ class Tv:
         self.call("Input.insertText", text=text)
         self.key("Enter")
 
-    def loaded(self):
-        """the page is there, not just its address: a slow first start sits on tv.youtube.com for a while before it is
-        sent on to the signed-out page."""
+    def at_home(self):
+        """True: youtube tv itself is there, a channel or a page with its menu. False: a page of its that asks something
+        first (where they are, who's watching). None: not loaded yet. an address says neither: a slow first start sits on
+        tv.youtube.com for a while before it is sent on to the signed-out page."""
         try:
-            return self.call("Runtime.evaluate", expression="document.readyState", returnByValue=True)["result"].get("value") == "complete"
+            return self.call("Runtime.evaluate", expression=HOME_JS, returnByValue=True)["result"].get("value")
         except Exception:
-            return False
+            return None
 
     def can_play(self):
         """False if chromium says it can't play protected video (youtube tv: "this video format is not supported").
@@ -580,6 +582,14 @@ SIGNIN_BUTTON_JS = "(() => {" + FIELD_JS + """
   const r = b.getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]; })()"""
 
 
+HOME_JS = "(() => {" + FIELD_JS + """
+  if (location.origin !== "https://tv.youtube.com" || document.readyState !== "complete") return null;
+  if (location.pathname.startsWith("/watch")) return true;
+  if ([...document.querySelectorAll('[role="dialog"], [aria-modal="true"]')].some(seen)) return false;
+  return !!document.querySelector("ytu-epg-row") || [...document.querySelectorAll("a[href]")].some(a =>
+    seen(a) && /^https:\\/\\/tv\\.youtube\\.com\\/(live|library)\\b/.test(a.href)); })()"""
+
+
 CAN_PLAY_JS = """location.protocol !== "https:" ? null : !navigator.requestMediaKeySystemAccess ? false :
   navigator.requestMediaKeySystemAccess("com.widevine.alpha", [{initDataTypes: ["cenc"],
     videoCapabilities: [{contentType: 'video/mp4; codecs="avc1.42E01E"'}]}]).then(() => true, () => false)"""
@@ -589,7 +599,9 @@ def page_kind(p):
     """what the phone should show for a PAGE_JS answer:
     loading   nothing on the tv yet
     welcome   youtube tv's signed-out page, with its "sign in" button
-    field     google wants something typed: "secret" (a password), "code" (the second step) or "text"
+    field     google wants something typed: "secret" (a password), "code" (the second step), "ask" (something else it
+              checks, like the recovery email) or "text" (the account)
+    almost    signed in, and on a page of youtube tv: its home, or something it asks first
     approve   google asked their phone, or wants to
     captcha   the letters in a picture
     blocked   google won't let this browser sign in
@@ -598,7 +610,7 @@ def page_kind(p):
     """
     u = urllib.parse.urlsplit(p.get("url") or "")
     if u.hostname == "tv.youtube.com":
-        return ("welcome" if p.get("ready") else "loading") if u.path.startswith("/welcome") else "picture"
+        return "loading" if not p.get("ready") else "welcome" if u.path.startswith("/welcome") else "almost"
     if u.hostname != "accounts.google.com":     # google's "add a recovery phone" and the like live elsewhere: show them
         return "picture" if u.scheme == "https" and p.get("ready") else "loading"
     f, second = p.get("field"), re.search(r"/challenge/(\w+)", u.path)
@@ -607,7 +619,13 @@ def page_kind(p):
     if f and re.search(r"text you (hear|see)|captcha", f.get("label", ""), re.I):
         return "captcha"
     if f:
-        return "secret" if f["type"] == "password" else "code" if second else "text"
+        if f["type"] == "password":
+            return "secret"
+        if not second:
+            return "text"
+        # not every question here is a code: it may be the recovery email or the phone number
+        said = f.get("label", "") + " " + (p.get("heading") or "")
+        return "code" if re.search(r"\bcode\b", said, re.I) or second.group(1) in ("totp", "ootp", "bc") else "ask"
     if not second:
         return "picture" if p.get("ready") else "loading"
     return {"dp": "approve", "az": "approve", "pk": "passkey"}.get(second.group(1), "picture")
@@ -728,6 +746,7 @@ class Setup:
         self.phone_seen = float("-inf")
         self.plays = False        # chromium has said it can play youtube tv, or was restarted because it couldn't
         self.out_since = None     # how long the tv has been on the signed-out page
+        self.asking_since = None  # how long youtube tv has shown a page that isn't its home yet
         self.told_at = None       # when the tv said "you're all set"
         self.tv_seen = self.clock() + TV_GRACE_S - TV_SEEN_S   # last time the tv page asked for its state
         self.text_at = 0.0
@@ -771,10 +790,19 @@ class Setup:
     def run(self):
         if (self.state_dir / "setup.done").exists():
             return
-        if self.saved_phase() in ("signin", "done"):
-            # rebooted while signing in: their wifi works and skipper's units are enabled. a keyboard can finish
-            # the sign-in from here; don't hold the box in setup over it.
-            self.finish("rebooted during sign-in")
+        was = self.saved_phase()
+        if was == "done":
+            self.finish("rebooted during setup")
+            return
+        if was == "signin":
+            # rebooted while signing in: same step again, with a new code. no network any more: the care part knows how
+            if not self.net.wait_online(BOOT_WAIT_S):
+                self.finish("rebooted during sign-in, and offline")
+                return
+            self.dev = self.net.wifi_dev()
+            self.set(phase="signin", error="", via=self.net.connection(), ip=self.net.lan_ip(), signin_since=self.clock())
+            self.units.to_signin()
+            self.work()
             return
         self.set(phase="starting")
         self.dev = self.net.wifi_dev()
@@ -788,6 +816,9 @@ class Setup:
             while not self.stop.is_set() and not self.net.wait_online(30):
                 pass
             self.went_online()
+        self.work()
+
+    def work(self):
         while not self.stop.is_set():
             try:
                 job = self.jobs.get(timeout=3)
@@ -895,9 +926,16 @@ class Setup:
             return
         if self.clock() - self.signin_since < 20:
             return
-        self._streak = self._streak + 1 if signed_in(self.tv.url()) and self.tv.loaded() else 0
-        if self._streak >= 3:
+        if self.in_youtube_tv():
             self.finish("signed in to youtube tv")
+
+    def in_youtube_tv(self):
+        """three looks in a row. a page that only looks like a question gets ASKING_S: its menu may have changed, and
+        nobody should be stuck here because of that (the phone has a button for it too)."""
+        here = self.tv.at_home() if signed_in(self.tv.url()) else None
+        self._streak = self._streak + 1 if here else 0
+        self.asking_since = (self.asking_since or self.clock()) if here is False else None
+        return self._streak >= 3 or bool(self.asking_since and self.clock() - self.asking_since >= ASKING_S)
 
     def check_still_in(self):
         """not signed in after all ("i'm already signed in" by mistake, or signed out again): back to that step."""
@@ -1090,8 +1128,7 @@ class Care(Setup):
             elif self.web.is_open and now - self.done_at > LINGER_S:
                 self.web.close()
         elif self.phase == "signin":
-            self._streak = self._streak + 1 if signed_in(self.tv.url()) and self.tv.loaded() else 0
-            if self._streak >= 3:
+            if self.in_youtube_tv():
                 self.finish("signed in to youtube tv again")
         self.update_card()
 

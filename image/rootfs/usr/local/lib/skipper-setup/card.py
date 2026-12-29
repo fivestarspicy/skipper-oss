@@ -62,7 +62,7 @@ def main(path="/run/skipper/card.json"):
         label.title { color: #f6f4ee; font-weight: 600; font-size: %(title)dpx; }
         label.step { color: #ff7a33; font-weight: 600; font-size: %(step)dpx; }
         """ % {k: max(1, round(v * px)) for k, v in
-               {"line": 1, "round": 22, "inner": 12, "text": 21, "title": 27, "step": 19}.items()}).encode())
+               {"line": 1, "round": 22, "inner": 12, "text": 24, "title": 29, "step": 22}.items()}).encode())
     Gtk.StyleContext.add_provider_for_screen(Gdk.Screen.get_default(), css, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION)
 
     text = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=round(5 * px))

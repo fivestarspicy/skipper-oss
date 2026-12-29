@@ -191,10 +191,10 @@ class FakeUnits:
 
 
 class FakeTv:
-    plays = up = True
+    plays = home = True
 
-    def loaded(self):
-        return self.up
+    def at_home(self):
+        return self.home
 
     def can_play(self):
         return self.plays
@@ -311,11 +311,20 @@ def test_signin_only_after_online(tmp_path):
     assert not s.start_signin() and s.units.signin == 0
 
 
-def test_reboot_during_signin_finishes_setup(tmp_path):
+def test_power_cut_during_the_sign_in_comes_back_to_it(tmp_path):
+    (tmp_path / "phase").write_text("signin\n")
+    s, _ = make(tmp_path, FakeNet(online_at_boot=True), FakeTv("https://tv.youtube.com/welcome/"))
+    run_until(s, lambda s: s.phase == "signin")
+    assert not s.again and not (tmp_path / "setup.done").exists()
+    assert s.card_now()["step"] == 2 and s.card_now()["url"] == s.setup_url()
+    s.stop.set()
+
+
+def test_power_cut_during_the_sign_in_and_no_network_is_not_a_dead_end(tmp_path):
     (tmp_path / "phase").write_text("signin\n")
     s, _ = make(tmp_path)
     s.run()
-    assert (tmp_path / "setup.done").exists() and s.phase == "done"
+    assert (tmp_path / "setup.done").exists() and s.phase == "done"      # Care takes over, with the wi-fi step
 
 
 # ---------------------------------------------------------------- plain text when the tv page doesn't start
@@ -888,12 +897,12 @@ def test_googles_language_menu_is_not_an_error(tmp_path, box, error, want):
 
 def test_a_slow_first_page_is_not_a_sign_in(tmp_path):
     s, now = first_time(tmp_path, "https://tv.youtube.com/")
-    s.tv.up = False
+    s.tv.home = None
     now[0] += 60
     for _ in range(5):
         s.tick()
     assert s.phase == "signin"
-    s.tv.up = True
+    s.tv.home = True
     for _ in range(3):
         s.tick()
     assert s.phase == "done"
@@ -907,3 +916,42 @@ def test_not_signed_in_after_all_goes_back_to_that_step(tmp_path):
     now[0] += ss.SIGNED_OUT_S
     s.tick()
     assert s.phase == "signin" and s.card_now()["step"] == 2
+
+
+def test_a_question_from_youtube_tv_is_not_the_end_of_the_sign_in(tmp_path):
+    s, now = first_time(tmp_path, "https://tv.youtube.com/")
+    now[0] += 60
+    s.tv.home = False                                      # "where are you watching?"
+    for _ in range(10):
+        s.tick()
+    assert s.phase == "signin"
+    now[0] += ss.ASKING_S
+    s.tick()
+    assert s.phase == "done"                               # its menu may have changed: never stuck for good
+
+
+@pytest.mark.parametrize("url,label,heading,want", [
+    ("challenge/kpe", "Enter recovery email address", "Verify it's you", "ask"),
+    ("challenge/kpp", "Phone number", "Verify it's you", "ask"),
+    ("challenge/ipp", "Enter the code", "2-Step Verification", "code"),
+    ("challenge/totp", "", "", "code"),
+])
+def test_not_every_second_step_is_a_code(url, label, heading, want):
+    assert ss.page_kind({"url": G + url, "heading": heading, "field": {"type": "tel", "label": label}, "ready": True}) == want
+
+
+@pytest.mark.skipif(not CHROME, reason="needs chrome")
+@pytest.mark.parametrize("body,want", [
+    ('<a href="https://tv.youtube.com/live">Live</a>', True), ("<ytu-epg-row></ytu-epg-row>", True),
+    ("<h1>Allow your location?</h1><button>Allow</button>", False),
+    ('<a href="https://tv.youtube.com/live">Live</a><div role="dialog">Who is watching?</div>', False),
+])
+def test_what_counts_as_youtube_tv(tmp_path, body, want):
+    page = tmp_path / "page.html"
+    js = ss.HOME_JS.replace('location.origin !== "https://tv.youtube.com"', "false")
+    assert js != ss.HOME_JS
+    page.write_text(f"""<!doctype html>{body}<pre id="out"></pre><script>
+      onload = () => setTimeout(() => {{ document.getElementById("out").textContent = "<<" + {js} + ">>"; }}, 0);</script>""")
+    out = ss.subprocess.run([CHROME, "--headless", "--no-sandbox", "--disable-gpu", f"--user-data-dir={tmp_path}/p", "--virtual-time-budget=2000",
+                             "--dump-dom", page.as_uri()], capture_output=True, text=True, timeout=60).stdout
+    assert out.split('id="out">&lt;&lt;')[1].split("&gt;&gt;")[0] == str(want).lower()

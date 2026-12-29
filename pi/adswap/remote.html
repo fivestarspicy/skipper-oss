@@ -897,11 +897,12 @@ async function loadGuide() {
 }
 const bars = () => { const e = el("span", "eq"); e.setAttribute("aria-label", "on the TV now"); for (let i = 0; i < 3; i++) e.appendChild(el("u")); return e; };
 function tune(c) {
-  if (!state || away) return;
+  if (!state || away) return null;
   buzz(); chan.open(false);
-  if (state.tv && state.tv.key === c.key) return;
-  act("tune", {channel: c.key}, {key: c.key, paused: false});
+  if (state.tv && state.tv.key === c.key) return Promise.resolve(true);
+  const job = act("tune", {channel: c.key}, {key: c.key, paused: false});
   if (!c.url) say("Opening " + c.name + ". This one takes about 20 seconds.");
+  return job;                                              // null = it didn't open, and that has been said
 }
 function card(c) {
   const b = el("button", "card press"); b.dataset.key = c.key;
@@ -932,7 +933,7 @@ function refreshIfOld() {
   if (g.fetched_at && g.age_s > 900) api("/api/action", {action: "refresh_guide"}).catch(() => {});
 }
 document.addEventListener("visibilitychange", () => { if (!document.hidden) openedAt = Date.now(); });
-function row(c, soon) {
+function row(c, soon, then) {
   const b = el("button", "ch"); b.dataset.key = c.key;
   const s = el("span"), can = c.url || c.join;
   s.appendChild(el("strong", "", c.name));
@@ -940,7 +941,7 @@ function row(c, soon) {
   b.appendChild(s); b.appendChild(bars());
   if (c.next && c.next.time && can) b.title = "Next, " + c.next.time + ": " + c.next.title;
   b.disabled = !can;
-  b.addEventListener("click", () => tune(c));
+  b.addEventListener("click", async () => { const ok = await tune(c); if (ok && then) then(); });
   return b;
 }
 function noChannels(where) {
@@ -1203,7 +1204,7 @@ const first = {
       const soon = new Set(games ? [] : sec.soon);
       out.push(fresh());
       const list = sec.sports.concat(games ? [] : sec.stations, sec.favorites, sec.all).map(k => by.get(k)).filter(c => c && (c.url || c.join) && !seen.has(c.key) && seen.add(c.key)).slice(0, 8);
-      list.forEach(c => { const r = row(c, soon.has(c.key)); r.addEventListener("click", () => this.show("set")); out.push(r); });
+      list.forEach(c => { out.push(row(c, soon.has(c.key), () => { if (this.at === "game") this.show("set"); })); });
     }
     out.push(this.button("later", state && state.tv && state.tv.watch ? "Keep what's on" : "Later", () => this.show("set")));
     return out;
