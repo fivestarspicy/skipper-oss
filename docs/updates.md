@@ -35,12 +35,14 @@ every night at 4 am plus a random 0-60 min (a box that was off catches up at boo
 2. downloads `skipper-vX.Y.Z.tar.gz` and `SHA256SUMS`, checks the hash, checks the tarball holds only plain files
    under one folder (no links, no `..`) and that its `VERSION` is the release tag. anything off = stop, nothing changed.
 3. snapshots the installed code and the `adswap-*` user units to `~/adswap-box/.updates/rollback-<old>.tar.gz`
-   (the last two are kept). the venv, `model/mobilenet_v3_small.onnx` and the cover pictures are never touched.
+   (the last two are kept). the venv, `model/mobilenet_v3_small.onnx` and the cover pictures are not in it.
 4. runs the new release's `install.sh --update`: copies the runtime, `pip install`s the requirements, refreshes the
    user units the box already has. no apt, no sudo, no prompts.
 5. checks the new code imports, restarts the skipper units that were running, and waits 45 s for them to stay up.
 6. if 4 or 5 fails: puts the snapshot back, reinstalls the old requirements, restarts again, and remembers that
    release so it doesn't retry it every night. the next, newer release is tried as normal.
+7. if the power goes out partway, `~/adswap-box/.updates/in-progress.json` is still there. the next run (that night, or
+   `skipper update`) puts the snapshot back first, then tries the update again.
 
 the result: `~/.local/state/adswap/update.json` and `journalctl --user -u adswap-update`. the health ping reports
 the version, so your uptime kuma shows which boxes are on what.

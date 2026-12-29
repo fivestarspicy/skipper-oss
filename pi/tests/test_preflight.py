@@ -71,6 +71,14 @@ class OsTests(FakeRoot):
         self.assertEqual(self.osr(ID="fedora", VERSION_CODENAME="").status, pf.WARN)
         self.assertEqual(self.osr(ID="ubuntu", ID_LIKE="debian", VERSION_CODENAME="noble").status, pf.WARN)
 
+    def test_appliance_systems_and_old_ones_never_say_wipe(self):
+        for kv in (dict(ID="haos", PRETTY_NAME="Home Assistant OS 18"), dict(ID="libreelec"),
+                   dict(ID="debian", VERSION_CODENAME="bullseye")):
+            r = self.osr(**kv)
+            self.assertEqual(r.status, pf.FAIL)
+            self.assertIn("spare microSD", r.fix)
+        self.assertNotIn("reflash", pf.check_arch("armv7l", "armhf").fix)
+
     def test_python(self):
         self.assertEqual(pf.check_python((3, 9, 2)).status, pf.FAIL)
         self.assertEqual(pf.check_python((3, 13, 5)).status, pf.PASS)
@@ -84,11 +92,36 @@ class SudoNetworkTests(unittest.TestCase):
     def test_sudo_without_password(self):
         self.assertEqual(pf.check_sudo(tty=False, run=lambda cmd: (0, "")).status, pf.PASS)
 
+    def test_sudo_is_not_needed_when_nothing_is_missing(self):
+        have = pf.missing_packages(run=lambda cmd: (0, "installed"))
+        self.assertEqual(have, [])
+        self.assertEqual(pf.check_sudo(tty=False, run=lambda cmd: (1, ""), missing=have).status, pf.PASS)
+        self.assertIn("chromium", pf.missing_packages(run=lambda cmd: (1, "")))
+
+    def test_installer_and_preflight_agree_on_packages(self):
+        sh = (Path(__file__).resolve().parents[2] / "install.sh").read_text()
+        for p in pf.missing_packages(run=lambda cmd: (1, "")):
+            self.assertIn(p, sh)
+
     def test_sudo_password_but_no_terminal_fails_with_a_way_out(self):
         r = pf.check_sudo(tty=False, run=lambda cmd: (1, ""))
         self.assertEqual(r.status, pf.FAIL)
         self.assertIn("sudo -v", r.fix)
         self.assertEqual(pf.check_sudo(tty=True, run=lambda cmd: (1, "")).status, pf.PASS)
+
+    def test_piped_install_still_has_a_terminal(self):
+        """`curl ... | bash`: stdin is the script, but sudo can ask on /dev/tty. (raspberry pi os asks since april 2026)"""
+        import subprocess
+        import sys
+        # a process with a terminal of its own, and a stdin that isn't it
+        code = ("import os, pty\nfrom adswap import preflight as pf\npid, fd = pty.fork()\n"
+                "if pid == 0:\n    os.dup2(os.open('/dev/null', os.O_RDONLY), 0)\n    os._exit(0 if pf.has_terminal() else 1)\n"
+                "raise SystemExit(os.waitstatus_to_exitcode(os.waitpid(pid, 0)[1]))")
+        pi = str(Path(__file__).resolve().parents[1])
+        self.assertEqual(subprocess.run([sys.executable, "-c", code], cwd=pi, timeout=30).returncode, 0)
+        none = subprocess.run([sys.executable, "-c", "from adswap import preflight as pf; raise SystemExit(pf.has_terminal())"],
+                              cwd=pi, timeout=30, start_new_session=True, stdin=subprocess.DEVNULL)
+        self.assertEqual(none.returncode, 0)
 
     def test_network(self):
         self.assertEqual(pf.check_network(("a", "b"), connect=lambda h: None).status, pf.PASS)
@@ -107,6 +140,23 @@ class DesktopTests(FakeRoot):
         self.assertEqual(r.status, pf.FAIL)
         self.assertIn("X11", r.detail)
         self.assertIn("do_wayland", r.fix)
+
+    def test_no_desktop_at_all_suggests_a_spare_card_not_a_wipe(self):
+        r = pf.check_desktop(self.root, procs={"pihole-FTL"}, root=self.root)
+        self.assertEqual(r.status, pf.FAIL)
+        self.assertIn("no desktop", r.detail)
+        self.assertIn("spare microSD", r.fix)
+        tree(self.root, {"usr/share/wayland-sessions/labwc.desktop": ""})
+        self.assertIn("do_boot_behaviour", pf.check_desktop(self.root, procs=set(), root=self.root).fix)
+
+    def test_neighbours(self):
+        self.assertEqual(pf.check_neighbours({"labwc"}).status, pf.PASS)
+        r = pf.check_neighbours({"pihole-FTL", "dockerd"})
+        self.assertEqual(r.status, pf.PASS)
+        self.assertIn("Pi-hole", r.detail)
+        r = pf.check_neighbours({"kodi.bin", "pihole-FTL"})
+        self.assertEqual(r.status, pf.WARN)
+        self.assertIn("autostart off", r.fix)
 
     def test_labwc_on_wayland0_passes(self):
         tree(self.root, {"wayland-0": "", "wayland-0.lock": ""})

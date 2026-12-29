@@ -6,6 +6,7 @@ import hashlib
 import http.client
 import http.server
 import json
+import os
 import shutil
 import socket
 import subprocess
@@ -180,13 +181,30 @@ class FakeNet:
 
 class FakeUnits:
     def __init__(self):
-        self.signin = 0
+        self.signin, self.restarts = 0, 0
+
+    def restart_browser(self):
+        self.restarts += 1
 
     def to_signin(self):
         self.signin += 1
 
 
 class FakeTv:
+    plays = home = True
+
+    def at_home(self):
+        return self.home
+
+    def can_play(self):
+        return self.plays
+
+    def page(self):
+        return {"kind": "secret", "label": "Enter your password", "type": "password", "heading": "", "said": ""}
+
+    def answer(self, text, label, type_):
+        self.typed.append((text, label, type_))
+
     def __init__(self, url=""):
         self.u = url
         self.typed = []
@@ -293,11 +311,20 @@ def test_signin_only_after_online(tmp_path):
     assert not s.start_signin() and s.units.signin == 0
 
 
-def test_reboot_during_signin_finishes_setup(tmp_path):
+def test_power_cut_during_the_sign_in_comes_back_to_it(tmp_path):
+    (tmp_path / "phase").write_text("signin\n")
+    s, _ = make(tmp_path, FakeNet(online_at_boot=True), FakeTv("https://tv.youtube.com/welcome/"))
+    run_until(s, lambda s: s.phase == "signin")
+    assert not s.again and not (tmp_path / "setup.done").exists()
+    assert s.card_now()["step"] == 2 and s.card_now()["url"] == s.setup_url()
+    s.stop.set()
+
+
+def test_power_cut_during_the_sign_in_and_no_network_is_not_a_dead_end(tmp_path):
     (tmp_path / "phase").write_text("signin\n")
     s, _ = make(tmp_path)
     s.run()
-    assert (tmp_path / "setup.done").exists() and s.phase == "done"
+    assert (tmp_path / "setup.done").exists() and s.phase == "done"      # Care takes over, with the wi-fi step
 
 
 # ---------------------------------------------------------------- plain text when the tv page doesn't start
@@ -563,3 +590,371 @@ def test_the_phone_hears_that_nothing_took_the_text(server, monkeypatch):
     s.tv.type = nope
     st, body = Phone(port, s.secret).call("/api/type", {"text": "me@example.com"})
     assert st == 409 and json.loads(body)["error"] == "tap a box"
+
+
+# ---------------------------------------------------------------- after setup: the way back in without a keyboard
+
+class CareNet(FakeNet):
+    def __init__(self, linked=True, **kw):
+        super().__init__(online_at_boot=linked, **kw)
+
+    def link(self):
+        return self.is_online
+
+    def wait_link(self, secs):
+        return self.is_online
+
+    def reconnect(self, dev):
+        self.calls.append(("reconnect",))
+
+
+class CareUnits(FakeUnits):
+    def __init__(self):
+        super().__init__()
+        self.screen, self.cards = 0, []
+
+    def to_setup_screen(self):
+        self.screen += 1
+
+    def card(self, on):
+        self.cards.append(on)
+
+
+class FakeWeb:
+    is_open = False
+
+    def open(self, app):
+        self.is_open = True
+
+    def close(self):
+        self.is_open = False
+
+
+@pytest.fixture
+def care(tmp_path):
+    def build(net=None, url="https://tv.youtube.com/live", remote_up=lambda: True):
+        now, units = [1000.0], CareUnits()
+        s = ss.Care(net or CareNet(), units, FakeTv(url), tmp_path, hostname="skipper-ab12", clock=lambda: now[0],
+                    console=lambda text: None, card=ss.Card(units, tmp_path / "card.json", os.getuid()), remote_up=remote_up, web=FakeWeb(),
+                    ask_file=tmp_path / "show-password")
+        return s, now, tmp_path / "card.json"
+    return build
+
+
+def test_every_start_shows_the_remotes_code_for_a_while(care):
+    up = [False]
+    s, now, card = care(remote_up=lambda: up[0])
+    s.settle()
+    s.tick()
+    assert not card.exists()                        # nobody can open it yet: the two minutes haven't begun
+    up[0], now[0] = True, now[0] + 300
+    s.tick()
+    c = json.loads(card.read_text())
+    assert c["url"] == "http://192.168.1.20:8080/" and "skipper-ab12.local:8080" in c["lines"]
+    assert card.stat().st_mode & 0o777 == 0o600
+    s.tick()
+    assert s.units.cards == [True]                  # not restarted on every look
+    now[0] += ss.CARD_S
+    s.tick()
+    assert not card.exists() and s.units.cards == [True, False] and not s.web.is_open
+
+
+def test_the_admin_password_goes_on_the_tv_for_a_minute_when_asked(care, tmp_path):
+    (tmp_path / "private").mkdir()
+    (tmp_path / "private/password").write_text("abcd-efgh-jkmn\n")
+    ask = tmp_path / "show-password"
+    s, now, card = care()
+    s.settle(show_remote=False)
+    ask.touch()
+    os.utime(ask, (now[0] - ss.PASSWORD_S - 1,) * 2)     # an old request doesn't bring it back after a restart
+    s.tick()
+    assert not card.exists()
+    os.utime(ask, (now[0],) * 2)
+    s.tick()
+    c = json.loads(card.read_text())
+    assert "abcd-efgh-jkmn" in c["lines"] and not c["url"]
+    assert "abcd-efgh-jkmn" not in json.dumps(s.phone_view())
+    now[0] += ss.PASSWORD_S
+    s.tick()
+    assert not card.exists()
+
+
+def test_signed_out_brings_the_sign_in_code_until_signed_in(care):
+    s, now, card = care(url="https://tv.youtube.com/welcome")
+    s.settle(show_remote=False)
+    s.tick()
+    now[0] += ss.SIGNED_OUT_S - 1
+    s.tick()
+    assert s.phase == "done" and not s.web.is_open  # a page on its way through isn't a signed-out tv
+    now[0] += 1
+    s.tick()
+    assert s.phase == "signin" and s.web.is_open
+    assert json.loads(card.read_text())["url"] == s.setup_url() and s.secret in s.setup_url()
+    view = s.phone_view()                           # the phone has the page open: the tv is needed for signing in
+    assert view["again"] and "password" not in view and "ssh" not in view
+    s.tick()
+    assert not card.exists()
+    s.tv.u = "https://tv.youtube.com/live"
+    for _ in range(3):
+        s.tick()
+    assert s.phase == "done" and json.loads(card.read_text())["url"].endswith(":8080/")
+    now[0] += ss.LINGER_S + 1
+    s.tick()
+    assert not s.web.is_open
+
+
+@pytest.mark.parametrize("url,want", [
+    ("https://tv.youtube.com/welcome/", True), ("https://accounts.google.com/v3/signin", True),
+    ("https://tv.youtube.com/watch/abc", False), ("chrome-error://chromewebdata/", False), ("", False),
+])
+def test_signed_out(url, want):
+    assert ss.signed_out(url) is want
+
+
+def test_new_wifi_password_brings_the_wifi_step_back(care):
+    net = CareNet(linked=False)
+    s, now, _ = care(net)
+    t = threading.Thread(target=s.rescue, daemon=True)
+    s.dev = "wlan0"
+    t.start()
+    for _ in range(400):
+        if s.phase == "wifi":
+            break
+        threading.Event().wait(0.01)
+    v = s.tv_view()
+    assert v["again"] and v["psk"] == s.hotspot_psk and s.units.screen == 1 and s.web.is_open
+    s.jobs.put(lambda: s.join("Home", "newpassword", False))
+    t.join(10)
+    assert not t.is_alive() and s.phase == "done" and s.units.signin == 1 and s.remote_card == "due"
+
+
+def test_a_slow_router_fixes_itself(care):
+    class SlowNet(CareNet):
+        def reconnect(self, dev):
+            super().reconnect(dev)
+            self.is_online = [c[0] for c in self.calls].count("reconnect") == 2
+    s, now, _ = care(SlowNet(linked=False))
+    s.dev = "wlan0"
+    s.start_hotspot()
+    psk = s.hotspot_psk
+    s.retry_saved()
+    assert s.phase == "wifi" and s.hotspot_psk == psk        # the code on the tv is still good
+    s.retry_saved()
+    assert s.phase == "done" and s.units.signin == 1
+
+
+def test_restarted_in_the_middle_of_a_rescue(care, tmp_path):
+    (tmp_path / "phase").write_text("wifi\n")
+    s, _, _ = care()
+    s.stop.set()
+    s.run()
+    assert s.units.signin == 1 and s.phase == "done"
+
+
+def test_a_new_password_replaces_the_old_one_for_that_wifi_only(tmp_path):
+    calls = []
+    net = ss.Net(run=lambda argv, timeout=60: calls.append(argv) or (0, "", ""), conn_dir=tmp_path)
+    for ssid, pw in (("Home", "oldpassword"), ("Cabin", "cabinpassword"), ("Home", "newpassword")):
+        assert net.connect("wlan0", ssid, pw, "WPA2", False)[0]
+    saved = "".join(p.read_text() for p in tmp_path.glob("*.nmconnection"))
+    assert "newpassword" in saved and "cabinpassword" in saved and "oldpassword" not in saved
+
+
+def test_the_pages_server_opens_and_closes(care):
+    s, _, _ = care()
+    s.phase = "wifi"
+    web = ss.Web(0)
+    web.open(s)
+    port = web.srv.server_address[1]
+    assert json.loads(req(port, "GET", "/api/tv")[2])["again"]
+    web.close()
+    assert not web.is_open
+    with pytest.raises(OSError):
+        req(port, "GET", "/api/tv")
+
+
+# ---------------------------------------------------------------- signing in, one question at a time
+
+G = "https://accounts.google.com/v3/signin/"
+
+
+@pytest.mark.parametrize("url,field,want", [
+    ("", None, "loading"), ("about:blank", None, "loading"), ("https://tv.youtube.com/welcome/", None, "welcome"),
+    (G + "identifier", {"type": "email", "label": "Email or phone"}, "text"), (G + "identifier", None, "picture"),
+    (G + "identifier", {"type": "text", "label": "Type the text you hear or see"}, "captcha"),
+    (G + "challenge/pwd", {"type": "password", "label": "Enter your password"}, "secret"),
+    (G + "challenge/totp", {"type": "tel", "label": "Enter code"}, "code"), (G + "challenge/dp", None, "approve"),
+    (G + "challenge/pk", None, "passkey"), (G + "challenge/selection", None, "picture"), (G + "rejected", None, "blocked"),
+    ("https://accounts.google.com.evil.example/", {"type": "password", "label": ""}, "picture"),
+    ("https://gds.google.com/web/recoveryoptions", {"type": "tel", "label": "Phone"}, "picture"), ("chrome-error://chromewebdata/", None, "loading"),
+])
+def test_page_kind(url, field, want):
+    assert ss.page_kind({"url": url, "field": field, "ready": True}) == want
+
+
+def test_a_browser_that_is_not_up_yet_is_loading():
+    def down(url):
+        raise OSError("refused")
+    assert ss.Tv(fetch=down).page()["kind"] == "loading"
+
+
+def test_an_answer_only_goes_in_the_box_it_was_meant_for(monkeypatch):
+    tv, sent, same = ss.Tv(), [], [False]
+
+    def call(method, **params):
+        sent.append((method, params))
+        return {"result": {"value": same[0]}}
+    monkeypatch.setattr(tv, "call", call)
+    with pytest.raises(ss.NothingToTypeIn):
+        tv.answer("hunter2", "Enter your password", "password")
+    assert "hunter2" not in repr(sent)
+    same[0] = True
+    tv.answer("hunter2", "Enter your password", "password")
+    assert [m for m, _ in sent[1:]] == ["Runtime.evaluate", "Input.insertText", "Input.dispatchKeyEvent", "Input.dispatchKeyEvent"]
+
+
+def test_answers_need_the_code_and_are_never_logged(server, monkeypatch, caplog):
+    caplog.set_level(0)
+    s, port = server
+    monkeypatch.setattr(ss, "client_kind", lambda ip: "lan")
+    s.start_signin()
+    ask = {"text": "hunter2", "label": "Enter your password", "type": "password"}
+    assert req(port, "POST", "/api/answer", ask, POST_H)[0] == 403 and not s.tv.typed
+    p = Phone(port, s.secret)
+    assert json.loads(p.call("/api/page")[1])["kind"] == "secret"
+    assert p.call("/api/answer", ask)[0] == 200 and s.tv.typed == [("hunter2", "Enter your password", "password")]
+    assert "hunter2" not in caplog.text
+
+
+def first_time(tmp_path, url):
+    s, now = make(tmp_path, FakeNet(online_at_boot=True), FakeTv(url))
+    s.remote_up = lambda: True
+    s.went_online()
+    s.start_signin()
+    return s, now
+
+
+def test_the_tv_says_which_step_it_is_until_a_game_is_on(tmp_path):
+    s, now = first_time(tmp_path, "https://tv.youtube.com/live")
+    assert "url" in s.card_now() and s.card_now()["step"] == 2 and s.card_now()["url"] == s.setup_url()
+    s.phone_view()
+    assert s.card_now()["url"] == ""                      # their phone is on it: no code to scan
+    s.finish("signed in")
+    assert s.card_now()["step"] == 3 and s.card_now()["url"].endswith(":8080/")
+    now[0] += ss.CARD_S
+    assert s.card_now()["step"] == 4
+    s.tv.u = "https://tv.youtube.com/watch/abc?vpp=1"     # a recording counts
+    assert s.card_now()["title"] == "You're all set"
+    now[0] += ss.TOLD_S
+    assert s.card_now() is None
+
+
+def test_the_remotes_code_comes_first_even_if_a_channel_is_already_on(tmp_path):
+    s, now = first_time(tmp_path, "https://tv.youtube.com/watch/abc")
+    s.finish("signed in")
+    assert s.card_now()["step"] == 3
+    now[0] += ss.CARD_MIN_S
+    assert s.card_now()["title"] == "You're all set"
+
+
+def test_a_browser_that_cant_play_is_restarted_once(tmp_path):
+    s, now = first_time(tmp_path, "https://tv.youtube.com/live")
+    s.finish("signed in")
+    s.tv.plays = False
+    s.tick()
+    assert s.units.restarts == 0                          # its module may still be on its way
+    now[0] += ss.WIDEVINE_S
+    s.tv.plays = None
+    s.tick()
+    s.tv.plays = False
+    s.tick()
+    s.tick()
+    assert s.units.restarts == 1
+
+
+CHROME = next((c for c in map(shutil.which, ("google-chrome", "chromium", "chromium-browser", "/opt/pw-browsers/chromium")) if c), None)
+LANGUAGES = """<div jsname="lang"><div role="combobox" aria-live="polite" aria-expanded="false" tabindex="0"><span>English (United States)</span></div>
+  <div aria-live="polite"><div role="listbox"><div role="option" aria-selected="true">English (United States)</div></div></div>
+  <div role="listbox"><div aria-live="polite">English (United States)</div></div></div>"""
+
+
+@pytest.mark.skipif(not CHROME, reason="needs chrome")
+@pytest.mark.parametrize("box,error,want", [
+    ("", "", ""), ('aria-invalid="true"', "Couldn't find your Google Account", "Couldn't find your Google Account"),
+    ('aria-invalid="false"', "Not your computer? Use Guest mode", ""),
+])
+def test_googles_language_menu_is_not_an_error(tmp_path, box, error, want):
+    page = tmp_path / "page.html"
+    page.write_text(f"""<!doctype html><h1>Sign in</h1><form><input type="email" aria-label="Email or phone" {box}>
+      <div aria-live="polite">{error}</div></form>{LANGUAGES}<pre id="out"></pre>
+      <script>const r = {ss.PAGE_JS}; document.getElementById("out").textContent = "<<" + JSON.stringify(r) + ">>";</script>""")
+    out = ss.subprocess.run([CHROME, "--headless", "--no-sandbox", "--disable-gpu", f"--user-data-dir={tmp_path}/p", "--dump-dom", page.as_uri()],
+                            capture_output=True, text=True, timeout=60).stdout
+    import html
+    got = json.loads(html.unescape(out).split('id="out"><<')[1].split(">>")[0])
+    assert (got["said"], got["field"]["label"], got["heading"]) == (want, "Email or phone", "Sign in")
+
+
+def test_a_slow_first_page_is_not_a_sign_in(tmp_path):
+    s, now = first_time(tmp_path, "https://tv.youtube.com/")
+    s.tv.home = None
+    now[0] += 60
+    for _ in range(5):
+        s.tick()
+    assert s.phase == "signin"
+    s.tv.home = True
+    for _ in range(3):
+        s.tick()
+    assert s.phase == "done"
+
+
+def test_not_signed_in_after_all_goes_back_to_that_step(tmp_path):
+    s, now = first_time(tmp_path, "https://tv.youtube.com/welcome/")
+    s.finish("i'm already signed in")
+    s.tick()
+    assert s.phase == "done"
+    now[0] += ss.SIGNED_OUT_S
+    s.tick()
+    assert s.phase == "signin" and s.card_now()["step"] == 2
+
+
+def test_a_question_from_youtube_tv_is_not_the_end_of_the_sign_in(tmp_path):
+    s, now = first_time(tmp_path, "https://tv.youtube.com/")
+    now[0] += 60
+    s.tv.home = False                                      # "where are you watching?"
+    for _ in range(10):
+        s.tick()
+    assert s.phase == "signin"
+    now[0] += ss.ASKING_S
+    s.tick()
+    assert s.phase == "done"                               # its menu may have changed: never stuck for good
+
+
+@pytest.mark.parametrize("url,label,heading,want", [
+    ("challenge/kpe", "Enter recovery email address", "Verify it's you", "ask"),
+    ("challenge/kpp", "Phone number", "Verify it's you", "ask"),
+    ("challenge/ipp", "Enter the code", "2-Step Verification", "code"),
+    ("challenge/totp", "", "", "code"),
+])
+def test_not_every_second_step_is_a_code(url, label, heading, want):
+    assert ss.page_kind({"url": G + url, "heading": heading, "field": {"type": "tel", "label": label}, "ready": True}) == want
+
+
+@pytest.mark.skipif(not CHROME, reason="needs chrome")
+@pytest.mark.parametrize("body,want", [
+    ('<a href="https://tv.youtube.com/live">Live</a>', True), ("<ytu-epg-row></ytu-epg-row>", True),
+    ('<ytu-app><ytu-nav-bar><a href="live"></a><a href="library"></a></ytu-nav-bar><ytu-home-shelf></ytu-home-shelf></ytu-app>', True),
+    ('<a href="library">Library</a>', True), ('<a href="/learn/hululivetv/">Compare</a>', False),
+    ("<h1>Allow your location?</h1><button>Allow</button>", False),
+    ('<ytu-nav-bar><a href="live">Live</a></ytu-nav-bar><div role="dialog">Is this your home area?</div>', False),
+    ('<a href="https://tv.youtube.com/live">Live</a><div role="dialog">Who is watching?</div>', False),
+])
+def test_what_counts_as_youtube_tv(tmp_path, body, want):
+    page = tmp_path / "page.html"
+    js = ss.HOME_JS.replace('location.origin !== "https://tv.youtube.com"', "false")
+    assert js != ss.HOME_JS
+    page.write_text(f"""<!doctype html><base href="https://tv.youtube.com/">{body}<pre id="out"></pre><script>
+      onload = () => setTimeout(() => {{ document.getElementById("out").textContent = "<<" + {js} + ">>"; }}, 0);</script>""")
+    out = ss.subprocess.run([CHROME, "--headless", "--no-sandbox", "--disable-gpu", f"--user-data-dir={tmp_path}/p", "--virtual-time-budget=2000",
+                             "--dump-dom", page.as_uri()], capture_output=True, text=True, timeout=60).stdout
+    assert out.split('id="out">&lt;&lt;')[1].split("&gt;&gt;")[0] == str(want).lower()

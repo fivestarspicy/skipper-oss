@@ -3,6 +3,9 @@
 # during first-time setup: show the setup screen on the tv. after: make sure skipper is running, even when the
 # desktop doesn't activate graphical-session.target (then the units' WantedBy= never fires).
 systemctl --user import-environment WAYLAND_DISPLAY DISPLAY XDG_RUNTIME_DIR XDG_SESSION_TYPE 2>/dev/null || true
+# nobody needs a mouse here, but labwc starts with its pointer in the picture. put it in the bottom-right corner, again
+# while the desktop and the tv's mode settle. a real mouse still brings it back
+( for s in 0 2 5 8; do sleep $s; python3 "$HOME/adswap-box/park_pointer.py"; done ) >/dev/null 2>&1 &
 phase="$(cat /var/lib/skipper/phase 2>/dev/null || echo new)"
 if [ -e /var/lib/skipper/setup.done ] || [ "$phase" = "signin" ] || [ "$phase" = "done" ]; then
   exec systemctl --user start adswap-live.service adswap-remote.service

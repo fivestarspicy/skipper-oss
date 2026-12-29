@@ -5,9 +5,13 @@ After=network-online.target
 ConditionPathExists=!%h/.config/skipper/no-auto-update
 
 [Service]
+# onnxruntime sends usage events to microsoft unless told not to (adswap/__init__.py sets this too)
+Environment=ORT_DISABLE_TELEMETRY=1
 Type=oneshot
 WorkingDirectory=%h/adswap-box
 ExecStartPre=/bin/mkdir -p %h/.local/state/adswap
+# a power cut in the middle of an update: put the old version back first, with the updater that was kept aside then
+ExecStartPre=-/bin/sh -c 'if [ -e .updates/in-progress.json ] && [ -s .updates/update.py ]; then .venv/bin/python .updates/update.py --recover; fi'
 ExecStart=%h/adswap-box/.venv/bin/python -m adswap.update --auto
 # pip may need a while on a pi when a release changes requirements
 TimeoutStartSec=45min

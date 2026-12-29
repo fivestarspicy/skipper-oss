@@ -62,10 +62,10 @@ rm -f /etc/sudoers.d/010_pi-nopasswd
 
 say "packages"
 apt-get update
-# player mode (what install.sh --player installs too), the setup page's qr codes and devtools client,
+# player mode (what install.sh --player installs too), the setup page's qr codes and devtools client, the tv card's font,
 # networkmanager's hotspot (dnsmasq-base), mdns (skipper-xxxx.local), ssh
 apt-get install -y --no-install-recommends \
-  python3-venv python3-gi gir1.2-gtklayershell-0.1 chromium wlr-randr wireplumber \
+  python3-venv python3-gi gir1.2-gtklayershell-0.1 fonts-inter chromium wlr-randr wireplumber \
   python3-qrcode python3-websocket python3-nacl network-manager dnsmasq-base avahi-daemon openssh-server rfkill iw
 
 say "skipper ($(tar -xzOf $IMG/skipper.tar.gz --wildcards '*/VERSION' 2>/dev/null || echo 'no VERSION file'))"
@@ -79,7 +79,7 @@ chmod 440 /etc/sudoers.d/zz-skipper-image-build
 runuser -u $U -- env -i HOME="$H" USER=$U LOGNAME=$U PATH=/usr/local/bin:/usr/bin:/bin LANG=C.UTF-8 \
   SKIPPER_IMAGE_BUILD=1 bash -c 'cd ~/skipper-src && ./install.sh --player --systemd'
 rm -f /etc/sudoers.d/zz-skipper-image-build
-for f in model/model.npz model/model_ctx.npz model/mobilenet_v3_small.onnx assets/nature.jpg .venv/bin/python VERSION; do
+for f in model/model.npz model/model_ctx.npz model/model_fast.npz model/mobilenet_v3_small.onnx assets/nature.jpg .venv/bin/python VERSION; do
   [ -e "$H/adswap-box/$f" ] || { echo "install.sh left out ~/adswap-box/$f" >&2; exit 1; }
 done
 runuser -u $U -- "$H/adswap-box/.venv/bin/python" -c "import numpy, onnxruntime, cv2, websocket, gi; print('runtime imports ok')"
@@ -109,12 +109,13 @@ for f in Inter-Regular Inter-Medium Inter-SemiBold Inter-Bold InterDisplay-Extra
   cp "$IMG/fonts/$f.woff2" /usr/local/lib/skipper-setup/web/fonts/    # the site's fonts (OFL), staged by build.sh
 done
 cp "$IMG"/fonts/LICENSE-*.txt /usr/local/lib/skipper-setup/web/fonts/
-chown -R root:root /usr/local/lib/skipper-setup /etc/systemd/system/skipper-*.service /etc/systemd/user/skipper-setup-screen.service \
+chown -R root:root /usr/local/lib/skipper-setup /etc/systemd/system/skipper-*.service /etc/systemd/user/skipper-*.service \
   /etc/xdg/autostart/skipper-session.desktop /etc/NetworkManager/dnsmasq-shared.d/skipper-captive.conf
 systemctl enable skipper-firstboot.service skipper-setup.service ssh.service NetworkManager.service avahi-daemon.service
 systemctl set-default graphical.target
 python3 -c "import qrcode, websocket, nacl.secret; print('setup deps ok')"
-python3 -m py_compile /usr/local/lib/skipper-setup/skipper_setup.py
+python3 -m py_compile /usr/local/lib/skipper-setup/skipper_setup.py /usr/local/lib/skipper-setup/card.py
+python3 -c "import gi; gi.require_version('GtkLayerShell', '0.1')"   # the tv card draws with the system python
 
 say "desktop: log in as $U by itself, wi-fi country US, no screen blanking"
 SUDO_USER=$U USER=$U raspi-config nonint do_boot_behaviour B4 >/dev/null 2>&1 || true

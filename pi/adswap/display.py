@@ -10,14 +10,17 @@ the fix used to be by hand (wlr-randr, cover restart, a window-refit script) and
 once, 5 minutes after boot. this checks every `every` seconds from live.py's on_idle and, when the mode is off:
   1. puts the output back on the pinned mode (wlr-randr --output X --mode WxH@R --scale 1),
   2. refits chromium's window: normal -> output size -> fullscreen (what refit_window.py did, over devtools),
-  3. tells cover.py to rebuild its overlay for the new geometry (SIGHUP; cover.py also does it on its own).
+  3. tells cover.py to rebuild its overlay for the new geometry (SIGHUP; cover.py also does it on its own),
+  4. puts the mouse pointer back in the corner: a mode change leaves it in the middle of the picture.
 it never raises into the tv loop: any failure is logged (rate-limited) and tried again on the next check.
 """
 import json
 import logging
 import re
 import subprocess
+import sys
 import time
+from pathlib import Path
 
 log = logging.getLogger("adswap.display")
 FULLSCREEN_EVERY_S = 30.0
@@ -53,14 +56,19 @@ def mode_arg(want):
     return f"{w}x{h}" + (f"@{hz:g}" if hz else "")
 
 
+def park_pointer(env=None):
+    """the pointer out of the picture (pi/park_pointer.py). a real mouse still brings it back."""
+    subprocess.run([sys.executable, str(Path(__file__).resolve().parents[1] / "park_pointer.py")], capture_output=True, timeout=5, env=env)
+
+
 class DisplayGuard:
     """step idle(t, since) often (live.py's on_idle chain); it only looks every `every` seconds."""
 
     def __init__(self, mode, output=None, browser=None, cover=None, every=5.0, run=subprocess.run, env=None,
-                 clock=time.monotonic):
+                 clock=time.monotonic, park=None):
         self.want = parse_mode(mode) if isinstance(mode, str) else mode
         self.output, self.browser, self.cover, self.every = output, browser, cover, every
-        self.run, self.env, self.clock = run, env, clock
+        self.run, self.env, self.clock, self.park = run, env, clock, park
         self._next = 0.0
         self._next_full = 0.0
         self._last_err = None
@@ -100,6 +108,11 @@ class DisplayGuard:
         self.fixes += 1
         self.refit_browser()
         self.relayout_cover()
+        if self.park:
+            try:
+                self.park(self.env)
+            except Exception as e:
+                log.warning("display: parking the pointer failed: %s", e)
         return "fixed"
 
     def refit_browser(self):

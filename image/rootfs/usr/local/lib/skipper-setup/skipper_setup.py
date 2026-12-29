@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""skipper first-time setup, on the prebuilt sd card image. runs as root (skipper-setup.service) until setup is done.
+"""skipper first-time setup, on the prebuilt sd card image, and the way back in afterwards. runs as root
+(skipper-setup.service).
 
 what the person sees, with nothing but a tv, a phone and the box:
 
@@ -11,6 +12,15 @@ what the person sees, with nothing but a tv, a phone and the box:
   3. the tv shows a second qr code: the phone (now on the home wi-fi) opens the sign-in helper. it shows a live
      picture of the tv; tap it to click, type in a box to type on the tv. a usb keyboard and mouse work too.
   4. once youtube tv is signed in, setup is done: skipper's own units are enabled and this server goes away.
+
+after that, nobody should need a keyboard, or a link they lost (class Care, on every start):
+
+  - a small card on the tv shows the phone remote's qr code for two minutes. so "unplug it and plug it back in" always
+    brings the remote back, on any phone.
+  - no network for 3 minutes after a start (new router, new wi-fi password, moved house): step 1 comes back on the tv.
+    the saved wi-fi is tried again every few minutes, in case the router was only slow.
+  - youtube tv is signed out: the card shows the sign-in helper's qr code (step 3) until it's signed in again.
+port 80 only answers during those last two.
 
 no shared secrets: the hotspot password and the sign-in link's code are made fresh on every start, the box's login
 password and ssh host keys by the first-boot script (firstboot). only three kinds of client get in:
@@ -37,6 +47,7 @@ import os
 import queue
 import re
 import secrets
+import shutil
 import socket
 import subprocess
 import threading
@@ -63,6 +74,21 @@ LINGER_S = 30 * 60        # after setup, keep serving the "you're done" page and
 TV_GRACE_S = 120          # after a start, how long the tv page gets to show up before the plain-text fallback
 TV_SEEN_S = 30            # the tv page asks for /api/tv every second; quiet for this long = it isn't up
 TV_TEXT_EVERY_S = 15      # rewrite the text this often: a login screen that keeps restarting clears it
+RESCUE_WAIT_S = 180       # after a start, how long the saved network gets before the tv offers the wi-fi step again
+RETRY_SAVED_S = 300       # while it does, and no phone is using the page: try the saved wi-fi again this often
+CARE_EVERY_S = 5
+ASKING_S = 300            # signed in, but youtube tv shows something else than its home: go on anyway after this long
+SIGNED_OUT_S = 60         # the tv has to sit on the signed-out page this long before we say so
+CARD_S = 120              # how long the remote's qr code stays on the tv after a start
+WIDEVINE_S = 120          # how long a fresh chromium gets to download its copy protection module
+CARD_MIN_S = 20           # at first setup it stays at least this long, even if a channel is on already
+TOLD_S = 10               # "you're all set", once a channel is on
+PHONE_QUIET_S = 20        # the phone page asks every 1.5 s; quiet for this long = nobody has it open
+PASSWORD_S = 60           # the admin password on the tv, after someone asks for it on the remote
+CARD_FILE = "/run/skipper/card.json"   # RuntimeDirectory= of skipper-setup.service
+REMOTE_PORT = 8080
+# the remote (user skipper) touches this to ask for the password on the tv. root only ever looks at its date.
+ASK_FILE = f"/home/{USER}/.local/state/adswap/show-password"
 PHASES = ("starting", "no-network", "wifi", "connecting", "online", "signin", "done")
 USER_UNITS = ("adswap-chromium.service", "adswap-live.service", "adswap-remote.service")
 
@@ -200,10 +226,22 @@ class Net:
         except OSError:
             return False
 
-    def wait_online(self, secs, sleep=time.sleep, clock=time.monotonic):
+    def link(self):
+        """on some network, even if the internet behind it is down (then the wi-fi settings aren't the problem)."""
+        rc, out, _ = self.run(["ip", "-4", "route", "show", "default"], timeout=5)
+        return rc == 0 and bool(out.strip())
+
+    def wait_link(self, secs):
+        return self.wait_online(secs, check=self.link)
+
+    def reconnect(self, dev):
+        """try the saved wi-fi now. networkmanager gives up on a network after a few tries by itself."""
+        self.nm("--wait", "45", "device", "connect", dev, timeout=60)
+
+    def wait_online(self, secs, sleep=time.sleep, clock=time.monotonic, check=None):
         end = clock() + secs
         while True:
-            if self.online():
+            if (check or self.online)():
                 return True
             if clock() >= end:
                 return False
@@ -260,6 +298,7 @@ class Net:
         self.nm("connection", "load", str(path), timeout=15)
         rc, _, err = self.nm("--wait", "45", "connection", "up", "uuid", con_uuid, timeout=60)
         if rc == 0:
+            self.forget_older(path)
             return True, ""
         self.nm("connection", "delete", "uuid", con_uuid, timeout=15)
         try:
@@ -267,6 +306,15 @@ class Net:
         except FileNotFoundError:
             pass
         return False, err or "failed"
+
+    def forget_older(self, keep):
+        """the same wi-fi saved earlier, with a password that no longer works: it would be tried first some day."""
+        def ssid(p):
+            return next((line for line in p.read_text().splitlines() if line.startswith("ssid=")), None)
+        for p in self.conn_dir.glob("skipper-*.nmconnection"):
+            if p != keep and ssid(p) == ssid(keep):
+                self.nm("connection", "delete", "uuid", p.stem.removeprefix("skipper-"), timeout=15)
+                p.unlink(missing_ok=True)
 
 
 # ---------------------------------------------------------------- the skipper user's systemd units
@@ -289,12 +337,72 @@ class Units:
         self.user_ctl("enable", *USER_UNITS)
         self.user_ctl("start", *USER_UNITS)
 
+    def to_setup_screen(self):
+        """the other way round, until the next to_signin: the setup screen instead of a youtube tv that can't load."""
+        self.user_ctl("stop", *USER_UNITS)
+        self.user_ctl("start", "skipper-setup-screen.service")
+
+    def restart_browser(self):
+        self.user_ctl("restart", "adswap-chromium.service")
+
+    def card(self, on):
+        self.user_ctl("restart" if on else "stop", "skipper-card.service")
+
+
+class Card:
+    """the small card with a qr code in the corner of the tv: card.py draws what's in this file. only the box's own
+    user can read it, because the sign-in link in it carries the code."""
+
+    def __init__(self, units, path=CARD_FILE, user=USER):
+        self.units, self.path, self.user = units, Path(path), user
+        self.now = None
+
+    def show(self, what):
+        """what: {"title", "lines", "url", maybe "step"}, or None for no card. only acts on a change."""
+        if what == self.now:
+            return
+        try:
+            if what:
+                tmp = self.path.with_suffix(".tmp")
+                tmp.unlink(missing_ok=True)
+                fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+                with os.fdopen(fd, "w") as f:
+                    json.dump(what, f)
+                if os.geteuid() == 0:
+                    shutil.chown(tmp, self.user)
+                os.replace(tmp, self.path)
+            else:
+                self.path.unlink(missing_ok=True)
+        except (OSError, LookupError) as e:       # a missing card is no reason to stop looking after the box
+            log.warning("card: %s", e)
+            return
+        self.now = what
+        self.units.card(bool(what))
+
+
+def remote_up():
+    try:
+        socket.create_connection(("127.0.0.1", REMOTE_PORT), timeout=1).close()
+        return True
+    except OSError:
+        return False
+
 
 # ---------------------------------------------------------------- the tv's chromium, for the sign-in helper
 
 def signed_in(url):
     u = urllib.parse.urlsplit(url or "")
     return u.hostname == "tv.youtube.com" and not u.path.startswith("/welcome") and "adswap-scratch" not in url
+
+
+def watching_url(url):
+    return (url or "").startswith("https://tv.youtube.com/watch")
+
+
+def signed_out(url):
+    """only the pages that say so: a tab that is loading, crashed or elsewhere is not a signed-out one."""
+    u = urllib.parse.urlsplit(url or "")
+    return u.hostname == "accounts.google.com" or (u.hostname == "tv.youtube.com" and u.path.startswith("/welcome"))
 
 
 def pick_target(targets):
@@ -383,6 +491,48 @@ class Tv:
             raise NothingToTypeIn("Tap the box on the TV picture you want to type in, then Send again.")
         self.call("Input.insertText", text=text)
 
+    def page(self):
+        """what the tv's page wants next (page_kind). never raises: a browser that isn't up yet is "loading"."""
+        try:
+            p = self.call("Runtime.evaluate", expression=PAGE_JS, returnByValue=True)["result"].get("value") or {}
+        except Exception:
+            p = {}
+        f = p.get("field") or {}
+        return {"kind": page_kind(p), "heading": p.get("heading", ""), "label": f.get("label", ""),
+                "type": f.get("type", ""), "said": p.get("said", "")}
+
+    def answer(self, text, label, type_):
+        """type into the box the phone showed, and press enter."""
+        js = FOCUS_JS % (json.dumps(label), json.dumps(type_))
+        if not self.call("Runtime.evaluate", expression=js, returnByValue=True).get("result", {}).get("value"):
+            raise NothingToTypeIn("The TV has moved on. Look at the next step here.")
+        self.call("Input.insertText", text=text)
+        self.key("Enter")
+
+    def at_home(self):
+        """True: youtube tv itself is there, a channel or a page with its menu. False: a page of its that asks something
+        first (where they are, who's watching). None: not loaded yet. an address says neither: a slow first start sits on
+        tv.youtube.com for a while before it is sent on to the signed-out page."""
+        try:
+            return self.call("Runtime.evaluate", expression=HOME_JS, returnByValue=True)["result"].get("value")
+        except Exception:
+            return None
+
+    def can_play(self):
+        """False if chromium says it can't play protected video (youtube tv: "this video format is not supported").
+        None if it can't be asked right now."""
+        try:
+            return self.call("Runtime.evaluate", expression=CAN_PLAY_JS, awaitPromise=True, returnByValue=True)["result"].get("value")
+        except Exception:
+            return None
+
+    def press_signin(self):
+        at = self.call("Runtime.evaluate", expression=SIGNIN_BUTTON_JS, returnByValue=True).get("result", {}).get("value")
+        if not at:
+            raise NothingToTypeIn("Tap “Sign in” on the picture of your TV.")
+        w, h = self.viewport()
+        self.tap(at[0] / w, at[1] / h)
+
     def key(self, name):
         key, code_, vk, text = KEYS[name]
         down = {"type": "keyDown" if text else "rawKeyDown", "key": key, "code": code_, "windowsVirtualKeyCode": vk}
@@ -394,6 +544,93 @@ class Tv:
 
 class NothingToTypeIn(Exception):
     pass
+
+
+# what the tv's page is asking for, in the page's own words. no values: what someone typed never leaves the page.
+# FIELD_JS finds the box to type in; google keeps hidden decoys next to the real one.
+FIELD_JS = """
+  const seen = e => { const r = e.getBoundingClientRect(), s = getComputedStyle(e);
+    return r.width > 20 && r.height > 8 && s.visibility !== "hidden" && s.opacity !== "0" && !e.closest('[aria-hidden="true"]'); };
+  const words = e => (e ? e.innerText || e.textContent || "" : "").replace(/\\s+/g, " ").trim();
+  const boxes = [...document.querySelectorAll("input")].filter(e => /^(email|password|tel|text|number)$/.test(e.type)
+    && !e.disabled && !e.readOnly && e.tabIndex >= 0 && seen(e));
+  const field = boxes.find(e => !e.value) || boxes[0];      // a captcha turns up under an email that's already there
+  const label = field ? (field.getAttribute("aria-label") || words(field.labels && field.labels[0]) || field.placeholder || "").slice(0, 80) : "";
+"""
+PAGE_JS = "(() => {" + FIELD_JS + """
+  // what google says about the answer: text tied to the box, a live region in the same form, or an alert. never a menu:
+  // the language list at the bottom of its page is a live region too, and says "English (United States)"
+  const menu = '[role="listbox"], [role="combobox"], [role="option"], [role="menu"], select';
+  const said = !field || field.getAttribute("aria-invalid") === "false" ? "" :
+    [...(field.getAttribute("aria-describedby") || "").split(" ").map(i => i && document.getElementById(i)),
+     ...(field.form ? field.form.querySelectorAll('[aria-live="assertive"], [aria-live="polite"]') : []), ...document.querySelectorAll('[role="alert"]')]
+    .filter(e => e && seen(e) && !e.closest(menu) && !e.querySelector(menu)).map(words).find(t => t) || "";
+  return {url: location.origin + location.pathname, ready: document.readyState === "complete",
+          heading: words([...document.querySelectorAll("h1")].find(seen)).slice(0, 120),
+          field: field ? {label, type: field.type} : null, said: said.slice(0, 200)};
+})()"""
+# put the cursor in the box, with what was in it selected, but only if it's still the box the phone showed: an answer
+# that comes late must not land in the next page's box.
+FOCUS_JS = "((want, type) => {" + FIELD_JS + """
+  if (!field || label !== want || field.type !== type) return false;
+  field.focus(); field.select(); return document.activeElement === field; })(%s, %s)"""
+# the middle of youtube tv's own "sign in" button
+SIGNIN_BUTTON_JS = "(() => {" + FIELD_JS + """
+  const b = [...document.querySelectorAll('a, button, [role="button"]')].find(e => /^sign in$/i.test(words(e)) && seen(e));
+  if (!b) return null;
+  b.scrollIntoView({block: "center"});
+  const r = b.getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]; })()"""
+
+
+HOME_JS = "(() => {" + FIELD_JS + """
+  if (location.origin !== "https://tv.youtube.com" || document.readyState !== "complete") return null;
+  if (location.pathname.startsWith("/watch")) return true;
+  if ([...document.querySelectorAll('[role="dialog"], [aria-modal="true"]')].some(seen)) return false;
+  // its top bar and guide, as they were on 2026-12-29. any visible link to its guide or library, for when they change
+  if (document.querySelector('ytu-epg-row, ytu-nav-bar a[href="live"]')) return true;
+  return [...document.querySelectorAll("a[href]")].some(a => seen(a) && a.origin === "https://tv.youtube.com" &&
+    /^\\/(live|library)\\/?$/.test(a.pathname)); })()"""
+
+
+CAN_PLAY_JS = """location.protocol !== "https:" ? null : !navigator.requestMediaKeySystemAccess ? false :
+  navigator.requestMediaKeySystemAccess("com.widevine.alpha", [{initDataTypes: ["cenc"],
+    videoCapabilities: [{contentType: 'video/mp4; codecs="avc1.42E01E"'}]}]).then(() => true, () => false)"""
+
+
+def page_kind(p):
+    """what the phone should show for a PAGE_JS answer:
+    loading   nothing on the tv yet
+    welcome   youtube tv's signed-out page, with its "sign in" button
+    field     google wants something typed: "secret" (a password), "code" (the second step), "ask" (something else it
+              checks, like the recovery email) or "text" (the account)
+    almost    signed in, and on a page of youtube tv: its home, or something it asks first
+    approve   google asked their phone, or wants to
+    captcha   the letters in a picture
+    blocked   google won't let this browser sign in
+    passkey   can't work from here: "try another way"
+    picture   anything else: they tap the picture of the tv
+    """
+    u = urllib.parse.urlsplit(p.get("url") or "")
+    if u.hostname == "tv.youtube.com":
+        return "loading" if not p.get("ready") else "welcome" if u.path.startswith("/welcome") else "almost"
+    if u.hostname != "accounts.google.com":     # google's "add a recovery phone" and the like live elsewhere: show them
+        return "picture" if u.scheme == "https" and p.get("ready") else "loading"
+    f, second = p.get("field"), re.search(r"/challenge/(\w+)", u.path)
+    if "/rejected" in u.path or "/deniedsigninrejected" in u.path:
+        return "blocked"
+    if f and re.search(r"text you (hear|see)|captcha", f.get("label", ""), re.I):
+        return "captcha"
+    if f:
+        if f["type"] == "password":
+            return "secret"
+        if not second:
+            return "text"
+        # not every question here is a code: it may be the recovery email or the phone number
+        said = f.get("label", "") + " " + (p.get("heading") or "")
+        return "code" if re.search(r"\bcode\b", said, re.I) or second.group(1) in ("totp", "ootp", "bc") else "ask"
+    if not second:
+        return "picture" if p.get("ready") else "loading"
+    return {"dp": "approve", "az": "approve", "pk": "passkey"}.get(second.group(1), "picture")
 
 
 # true when the tv's page has a text box in use. an iframe counts: we can't see into another site's.
@@ -477,8 +714,11 @@ class Seal:
 
 
 class Setup:
+    again = False             # True once first-time setup is behind them (class Care): the pages say so
+
     def __init__(self, net, units, tv, state_dir="/var/lib/skipper", hostname=None, clock=time.time,
-                 console=write_console):
+                 console=write_console, card=None, remote_up=remote_up,
+                 ask_file=ASK_FILE):
         self.net, self.units, self.tv = net, units, tv
         self.state_dir = Path(state_dir)
         self.clock = clock
@@ -501,6 +741,15 @@ class Setup:
         self.done_at = 0.0
         self._streak = 0
         self.console = console
+        self.card = card
+        self.remote_up = remote_up
+        self.ask_file = Path(ask_file)
+        self.remote_card = "off"  # "due" -> the clock when it went up -> "off"
+        self.phone_seen = float("-inf")
+        self.plays = False        # chromium has said it can play youtube tv, or was restarted because it couldn't
+        self.out_since = None     # how long the tv has been on the signed-out page
+        self.asking_since = None  # how long youtube tv has shown a page that isn't its home yet
+        self.told_at = None       # when the tv said "you're all set"
         self.tv_seen = self.clock() + TV_GRACE_S - TV_SEEN_S   # last time the tv page asked for its state
         self.text_at = 0.0
         self.stop = threading.Event()
@@ -543,10 +792,19 @@ class Setup:
     def run(self):
         if (self.state_dir / "setup.done").exists():
             return
-        if self.saved_phase() in ("signin", "done"):
-            # rebooted while signing in: their wifi works and skipper's units are enabled. a keyboard can finish
-            # the sign-in from here; don't hold the box in setup over it.
-            self.finish("rebooted during sign-in")
+        was = self.saved_phase()
+        if was == "done":
+            self.finish("rebooted during setup")
+            return
+        if was == "signin":
+            # rebooted while signing in: same step again, with a new code. no network any more: the care part knows how
+            if not self.net.wait_online(BOOT_WAIT_S):
+                self.finish("rebooted during sign-in, and offline")
+                return
+            self.dev = self.net.wifi_dev()
+            self.set(phase="signin", error="", via=self.net.connection(), ip=self.net.lan_ip(), signin_since=self.clock())
+            self.units.to_signin()
+            self.work()
             return
         self.set(phase="starting")
         self.dev = self.net.wifi_dev()
@@ -560,6 +818,9 @@ class Setup:
             while not self.stop.is_set() and not self.net.wait_online(30):
                 pass
             self.went_online()
+        self.work()
+
+    def work(self):
         while not self.stop.is_set():
             try:
                 job = self.jobs.get(timeout=3)
@@ -575,10 +836,14 @@ class Setup:
 
     def tick(self):
         self.text_fallback()
+        self.update_card()
         if self.phase == "signin":
             self.check_signed_in()
         elif self.phase == "done" and self.clock() - self.done_at > LINGER_S:
             self.stop.set()
+        elif self.phase == "done":
+            self.check_plays()
+            self.check_still_in()
 
     def tv_text(self):
         """the tv page as plain text, for when the graphical one didn't start. "" = nothing to show."""
@@ -644,26 +909,122 @@ class Setup:
             self.units.to_signin()
         return True
 
+    def check_plays(self):
+        """chromium can download its copy protection module after it started, and only load it at the next start (see
+        find_widevine in adswap/player.py). then every channel is an error until someone restarts it: do that, once."""
+        if self.plays or self.clock() - self.signin_since < WIDEVINE_S:
+            return
+        can = self.tv.can_play()
+        if can is None:
+            return
+        self.plays = True
+        if not can:
+            log.warning("chromium can't play youtube tv yet: restarting it once")
+            self.units.restart_browser()
+
     def check_signed_in(self):
         if self.clock() - self.signin_since > SIGNIN_TIMEOUT_S:
             self.finish("sign-in timed out")
             return
         if self.clock() - self.signin_since < 20:
             return
-        self._streak = self._streak + 1 if signed_in(self.tv.url()) else 0
-        if self._streak >= 3:
+        if self.in_youtube_tv():
             self.finish("signed in to youtube tv")
+
+    def in_youtube_tv(self):
+        """three looks in a row. a page that only looks like a question gets ASKING_S: its menu may have changed, and
+        nobody should be stuck here because of that (the phone has a button for it too)."""
+        here = self.tv.at_home() if signed_in(self.tv.url()) else None
+        self._streak = self._streak + 1 if here else 0
+        self.asking_since = (self.asking_since or self.clock()) if here is False else None
+        return self._streak >= 3 or bool(self.asking_since and self.clock() - self.asking_since >= ASKING_S)
+
+    def check_still_in(self):
+        """not signed in after all ("i'm already signed in" by mistake, or signed out again): back to that step."""
+        now = self.clock()
+        self.out_since = (self.out_since or now) if signed_out(self.tv.url()) else None
+        if self.out_since and now - self.out_since >= SIGNED_OUT_S:
+            log.info("setup: the tv is on the signed-out page: back to the sign-in step")
+            self.out_since, self._streak, self.told_at = None, 0, None
+            self.set(phase="signin", signin_since=now)
 
     def finish(self, why):
         log.info("setup done: %s", why)
         (self.state_dir / "setup.done").write_text(why + "\n")
+        self.remote_card = "due"
         self.set(phase="done", done_at=self.clock())
+
+    # -------- the card in the corner of the tv
+    def remote_url(self, host=None):
+        return f"http://{host or self.ip or self.hostname + '.local'}:{REMOTE_PORT}/"
+
+    def password_wanted(self):
+        try:
+            return 0 <= self.clock() - self.ask_file.lstat().st_mtime < PASSWORD_S
+        except OSError:
+            return False
+
+    def card_now(self):
+        now = self.clock()
+        if self.phase in ("signin", "done") and self.password_wanted():
+            # on the tv only: the remote is plain http, so the password itself never goes to a phone
+            return {"title": "Admin password", "url": "",
+                    "lines": [self.password() or "not on this box any more", f"for: ssh {USER}@{self.hostname}.local",
+                              "This goes away in a minute."]}
+        step = {} if self.again else {"step": 2}
+        if self.phase == "signin" and now - self.phone_seen <= PHONE_QUIET_S:
+            return None if self.again else {"title": "Follow your phone", "url": "", "lines": [], **step}
+        if self.phase == "signin":
+            return {"title": "Sign in to YouTube TV", "url": self.setup_url(), **step,
+                    "lines": ["Scan this, and type on your phone.", "It has to be on " + self.wifi_name() + "."]}
+        if self.phase == "done" and not self.again:
+            return self.first_time_card(now)
+        if self.phase == "done" and self.remote_card != "off":
+            if self.remote_card == "due" and self.remote_up():
+                self.remote_card = now
+            if self.remote_card != "due":
+                if now - self.remote_card < CARD_S:
+                    return {"title": "Your phone is the remote", "url": self.remote_url(),
+                            "lines": ["Scan this, or open on your phone:", f"{self.hostname}.local:{REMOTE_PORT}",
+                                      "Lost it later? Unplug Skipper and plug",
+                                      "it back in, and this comes back."]}
+                self.remote_card = "off"
+        return None
+
+    def first_time_card(self, now):
+        """after the first sign-in: get the remote, then pick a game, then what the lake is."""
+        if self.remote_card == "due":
+            if not self.remote_up():
+                return None
+            self.remote_card = now
+        if self.remote_card != "off" and now - self.remote_card < CARD_MIN_S:
+            watching = False                   # youtube tv may open on a channel: the remote's code still comes first
+        else:
+            watching = watching_url(self.tv.url())
+        if watching or self.told_at:
+            self.told_at = self.told_at or now
+            if now - self.told_at >= TOLD_S:
+                return None
+            return {"title": "You're all set", "url": "",
+                    "lines": ["Skipper covers the ads from here."]}
+        if self.remote_card != "off" and now - self.remote_card < CARD_S:
+            return {"title": "Save your remote", "url": self.remote_url(), "step": 3,
+                    "lines": ["Scan this, or open on your phone:", f"{self.hostname}.local:{REMOTE_PORT}"]}
+        return {"title": "Pick a game", "url": self.remote_url(), "step": 4,
+                "lines": ["Tap one on your phone.", "No remote there yet? Scan this."]}
+
+    def wifi_name(self):
+        return f"the Wi-Fi “{self.via[1]}”" if self.via[0] == "wifi" and self.via[1] else "your home Wi-Fi"
+
+    def update_card(self):
+        if self.card:
+            self.card.show(self.card_now())
 
     # -------- what the pages get
     def tv_view(self):
         with self.lock:
             v = {"phase": self.phase, "error": self.error, "hostname": self.hostname, "ssid": self.via[1],
-                 "via": self.via[0], "target": self.target_ssid, "hotspot": self.hotspot_ssid}
+                 "via": self.via[0], "target": self.target_ssid, "hotspot": self.hotspot_ssid, "again": self.again}
             phase = self.phase
         if phase == "wifi":
             v["psk"] = self.hotspot_psk
@@ -676,15 +1037,111 @@ class Setup:
         return v
 
     def phone_view(self):
+        self.phone_seen = self.clock()
         with self.lock:
             v = {"phase": self.phase, "error": self.error, "hostname": self.hostname, "ssid": self.via[1],
-                 "via": self.via[0], "target": self.target_ssid, "networks": self.networks}
+                 "via": self.via[0], "target": self.target_ssid, "networks": self.networks, "again": self.again}
             phase = self.phase
         if phase in ("signin", "done"):
-            v["password"] = self.password()
-            v["remote"] = f"http://{self.ip or self.hostname + '.local'}:8080/"
-            v["ssh"] = f"ssh {USER}@{self.hostname}.local"
+            v["remote"] = self.remote_url()
+            if not self.again:       # shown once, at first setup: later codes on the tv may be scanned by a guest
+                v["password"] = self.password()
+                v["ssh"] = f"ssh {USER}@{self.hostname}.local"
         return v
+
+
+class Care(Setup):
+    """from the first start after setup, for good: the remote's qr code on the tv, a way to change the wi-fi, and a way
+    to sign in again, all without a keyboard. `web` is the setup page's server: open only while one of them needs it."""
+    again = True
+
+    def __init__(self, *a, web, **kw):
+        super().__init__(*a, **kw)
+        self.web = web
+
+    def run(self, just_started=True):
+        was = self.saved_phase()
+        self.dev = self.net.wifi_dev()
+        if not self.net.wait_link(RESCUE_WAIT_S):
+            self.rescue()
+        elif was in ("wifi", "connecting", "no-network"):
+            self.units.to_signin()          # restarted in the middle of a rescue: the setup screen may still be up
+        self.settle(just_started)
+        while not self.stop.wait(CARE_EVERY_S):
+            self.tick()
+
+    def settle(self, show_remote=True):
+        self.remote_card = "due" if show_remote else "off"
+        self.set(phase="done", error="", ip=self.net.lan_ip(), via=self.net.connection(), done_at=self.clock())
+
+    # -------- no network
+    def rescue(self):
+        log.warning("no network %d s after the start: showing the wi-fi step on the tv", RESCUE_WAIT_S)
+        self.web.open(self)
+        self.tv_seen = self.clock() + TV_GRACE_S - TV_SEEN_S
+        self.units.to_setup_screen()
+        if not self.dev:
+            self.set(phase="no-network", error="")
+            while not self.stop.is_set() and not self.net.wait_link(30):
+                self.text_fallback()
+            self.went_online()
+            return
+        self.networks = self.net.scan(self.dev)
+        self.start_hotspot()
+        tried = self.clock()
+        while self.phase != "done" and not self.stop.is_set():
+            try:
+                self.jobs.get(timeout=3)()
+                continue
+            except queue.Empty:
+                pass
+            except Exception:                  # never leave the tv on a dead screen
+                log.exception("wi-fi step failed")
+                self.start_hotspot(error="Something went wrong. Try again.")
+            self.text_fallback()
+            if self.net.link():      # someone plugged in a cable
+                self.net.hotspot_down()
+                self.went_online()
+            elif self.clock() - max(tried, self.phone_seen) > RETRY_SAVED_S:
+                self.retry_saved()
+                tried = self.clock()
+
+    def retry_saved(self):
+        self.set(phase="connecting", target_ssid="your Wi-Fi")
+        self.net.hotspot_down()
+        self.net.reconnect(self.dev)
+        if self.net.wait_link(15):
+            self.went_online()
+        else:
+            self.networks = self.net.scan(self.dev) or self.networks
+            self.start_hotspot()
+
+    def went_online(self):
+        self.units.to_signin()
+        self.settle()
+
+    # -------- signed out
+    def tick(self):
+        now = self.clock()
+        if self.phase == "done":
+            self.out_since = (self.out_since or now) if signed_out(self.tv.url()) else None
+            if self.out_since and now - self.out_since >= SIGNED_OUT_S:
+                self.ask_to_sign_in()
+            elif self.web.is_open and now - self.done_at > LINGER_S:
+                self.web.close()
+        elif self.phase == "signin":
+            if self.in_youtube_tv():
+                self.finish("signed in to youtube tv again")
+        self.update_card()
+
+    def ask_to_sign_in(self):
+        log.info("youtube tv is signed out: showing the sign-in code on the tv")
+        self.out_since, self._streak = None, 0
+        if not self.web.is_open:             # a phone that still has the page open keeps its code
+            self.secret = code(4)
+            self.seal = Seal(self.secret)
+            self.web.open(self)
+        self.set(phase="signin", ip=self.net.lan_ip(), via=self.net.connection(), signin_since=self.clock())
 
 
 # ---------------------------------------------------------------- http
@@ -817,6 +1274,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
         s = self.app
         if path == "/api/state":
             return js(s.phone_view())
+        if path == "/api/page":
+            return js(s.tv.page() if s.phase == "signin" else {"kind": "loading"})
         if path == "/api/screen":
             if s.phase not in ("signin", "done"):
                 return js({"ok": False, "error": "not signing in"}, 409)
@@ -840,7 +1299,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
             if s.phase == "signin":
                 s.finish("they said they're signed in")
             return js({"ok": True})
-        if path in ("/api/tap", "/api/type", "/api/key", "/api/scroll"):
+        if path in ("/api/tap", "/api/type", "/api/key", "/api/scroll", "/api/answer", "/api/press"):
             if s.phase not in ("signin", "done"):
                 return js({"ok": False, "error": "not signing in"}, 409)
             try:
@@ -848,6 +1307,10 @@ class Handler(http.server.BaseHTTPRequestHandler):
                     s.tv.tap(float(b.get("x", 0)), float(b.get("y", 0)))
                 elif path == "/api/type":
                     s.tv.type(str(b.get("text", ""))[:512])
+                elif path == "/api/answer":
+                    s.tv.answer(str(b.get("text", ""))[:512], str(b.get("label", "")), str(b.get("type", "")))
+                elif path == "/api/press":
+                    s.tv.press_signin()
                 elif path == "/api/scroll":
                     s.tv.scroll(max(-2000, min(2000, int(b.get("dy", 0)))))
                 else:
@@ -872,6 +1335,38 @@ class Server(http.server.ThreadingHTTPServer):
         super().server_bind()
 
 
+class Server4(http.server.ThreadingHTTPServer):
+    daemon_threads = True
+
+
+class Web:
+    """the setup page's server. only there while something needs it."""
+
+    def __init__(self, port):
+        self.port, self.srv = port, None
+
+    @property
+    def is_open(self):
+        return self.srv is not None
+
+    def open(self, app):
+        Handler.app = app
+        if self.srv is None:
+            try:
+                self.srv = Server(("::", self.port), Handler)
+            except OSError:                  # ipv6 switched off on this box
+                self.srv = Server4(("", self.port), Handler)
+            threading.Thread(target=self.srv.serve_forever, daemon=True).start()
+            log.info("serving on :%d", self.port)
+
+    def close(self):
+        if self.srv is not None:
+            self.srv.shutdown()
+            self.srv.server_close()
+            self.srv = None
+            log.info("setup page closed")
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(description="skipper first-time setup (wi-fi + youtube tv sign-in)")
     ap.add_argument("--port", type=int, default=80)
@@ -879,21 +1374,25 @@ def main(argv=None):
     a = ap.parse_args(argv)
     logging.basicConfig(level=logging.INFO, format="%(levelname)s %(message)s")
     state = Path(a.state)
-    if (state / "setup.done").exists():
-        log.info("setup already done")
-        return 0
     state.mkdir(parents=True, exist_ok=True)
-    setup = Setup(Net(), Units(), Tv(), state)
-    Handler.app = setup
-    srv = Server(("::", a.port), Handler)
-    threading.Thread(target=srv.serve_forever, daemon=True).start()
-    log.info("serving on :%d", a.port)
+    units, web = Units(), Web(a.port)
+    card = Card(units)
+    first_time = not (state / "setup.done").exists()
+    app, just_started = None, True
     try:
-        setup.run()
+        if first_time:
+            app = Setup(Net(), units, Tv(), state, card=card)
+            web.open(app)
+            app.run()
+            web.close()
+            just_started = time.time() - app.done_at < 60    # not after the half hour the "all set" page stays up
+        app = Care(Net(), units, Tv(), state, card=card, web=web)
+        app.run(just_started)
     finally:
-        srv.shutdown()
-        if setup.phase == "wifi":
-            setup.net.hotspot_down()
+        web.close()
+        card.show(None)
+        if app and app.phase == "wifi":
+            app.net.hotspot_down()
     return 0
 
 

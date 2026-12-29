@@ -207,6 +207,13 @@ class HealerLadderTests(unittest.TestCase):
             drive(self.clock, self.h, 10)
         self.assertEqual(self.tab.actions(), ["reload"])
 
+    def test_leaving_a_channel_takes_the_cover_down_once(self):
+        drive(self.clock, self.h, 10)
+        before = len(self.downs)
+        self.tab.url, self.tab.has_video = GUIDE, False
+        drive(self.clock, self.h, 60)
+        self.assertEqual(len(self.downs), before + 1)
+
     def test_non_watch_page_is_left_alone_and_logged_once(self):
         self.tab.url = GUIDE
         self.tab.has_video = False
@@ -605,8 +612,8 @@ class UnitFileTests(unittest.TestCase):
         s = self.unit()["Service"]
         argv = shlex.split(s["ExecStart"])
         self.assertEqual(argv[1:3], ["-m", "adswap.live"])
-        want = ("--player --ctx --model model/mobilenet_v3_small.onnx --detector model/model_ctx.npz --enter 0.6 "
-                "--leave 0.3 --exit-delay 3 --max-cover-s 540 --os-mute --cover assets/nature.jpg --pin-output 1920x1080@60 --heal-s 45 "
+        want = ("--player --ctx --model model/mobilenet_v3_small.onnx --detector model/model_fast.npz --enter 0.6 "
+                "--leave 0.18 --exit-delay 0 --max-cover-s 540 --os-mute --cover assets/nature.jpg --pin-output 1920x1080@60 --heal-s 45 "
                 "--state-dir %h/.local/state/adswap --log-file %h/.local/state/adswap/live.log --log-max-mb 50 "
                 "--log-backups 2").split()
         self.assertEqual(argv[3:], want)
