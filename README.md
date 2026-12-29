@@ -23,14 +23,14 @@ It's free and open source. The details are under [Install](#install), and if you
 
 ## What you get
 
-<img align="right" src="site/img/remote.webp" alt="The phone remote: one tap covers an ad, and the channel list slides up." width="200">
-
 - **It works by itself.** Pick a game and watch. It covers every kind of ad, gambling ones included.
 - **A phone remote.** Cover an ad it missed, get the game back early, or change the channel. It's a web page on your own Wi-Fi, so there's no app. It's on with the SD card, and off until you turn it on if you added Skipper to your own Pi.
 - **Nerd mode.** A live page of what the detector thinks of each frame, when and why the cover moved, and how hot the Pi is getting. Turn it on with `skipper nerd on`.
 - **Privacy.** What's on your TV never leaves the Pi.
 
-<br clear="right">
+<p align="center">
+  <img src="site/img/remote.webp" alt="The phone remote: one tap covers an ad, and the channel list slides up." width="240">
+</p>
 
 ## How it works
 
