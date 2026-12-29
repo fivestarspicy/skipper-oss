@@ -141,6 +141,29 @@ class AutostartTests(HomeCase):
         self.assertEqual(auto.read_text(), "my-thing &\n")
         self.assertEqual(self.run_(box / "skipper", "autostart").stdout.strip(), "off")
 
+    def test_a_failure_does_not_say_it_worked(self):
+        box = self.fake_box()
+        self.tool("systemctl", "exit 1")
+        r = self.run_(box / "skipper", "autostart", "on")
+        self.assertNotEqual(r.returncode, 0)
+        self.assertNotIn("opens by itself", r.stdout)
+        self.assertIn("could not turn on", r.stderr)
+
+    def test_no_answer_is_not_the_same_as_no(self):
+        """an agent's shell can have a terminal with nobody at it: it must not read that as a finished install."""
+        import pty
+        sh = (REPO / "install.sh").read_text()
+        ask = re.search(r"^ask\(\) \{.*?^\}", sh, re.M | re.S).group(0).replace("-t 300", "-t 1")
+        for typed, want in (("", 2), ("n\n", 1), ("y\n", 0)):
+            pid, fd = pty.fork()
+            if pid == 0:
+                os.execv("/bin/bash", ["bash", "-c", ask + '\nask "Go ahead?"'])
+            os.write(fd, typed.encode())
+            code = os.waitstatus_to_exitcode(os.waitpid(pid, 0)[1])
+            os.close(fd)
+            self.assertEqual(code, want)
+        self.assertRegex(sh, r'"\$said" = 2 \]; then .*exit 4')
+
     def test_off_removes_a_file_only_skipper_used(self):
         box = self.fake_box()
         self.run_(box / "skipper", "autostart", "on")
