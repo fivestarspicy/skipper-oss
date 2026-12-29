@@ -10,7 +10,7 @@ flowchart LR
     E -->|game| G[Show the game]
 ```
 
-One frame isn't enough to decide on. A replay can look like an ad, and an ad can show football. So the filter also uses time: breaks usually last minutes, and so do stretches of play. It covers when it's at least 60% sure it's a break, and uncovers when that drops below 18%. The gap keeps the cover from flickering.
+One frame isn't enough to decide on. A replay can look like an ad, and an ad can show football. So the filter also uses time: breaks usually last minutes, and so do stretches of play. It covers when it's at least 60% sure it's a break, and uncovers when that drops below 40%. The gap keeps the cover from flickering.
 
 The video keeps playing under the cover. That's how Skipper notices the game is back.
 
@@ -18,9 +18,11 @@ All of this happens on the Pi. Frames are looked at and thrown away, unless you 
 
 ## How often it's wrong
 
-In tests on 44 recorded games, it hid about **93% of ad time** and covered about **2% of the game** by mistake. Every game was scored by a version of the detector that hadn't seen it. The games were NFL, college football, NBA, WNBA, MLB and NHL.
+In tests on 44 recorded games, it hid about **92% of ad time** and covered about **1.5% of the game** by mistake. Every game was scored by a version of the detector that hadn't seen it. The games were NFL, college football, NBA, WNBA, MLB and NHL.
 
 - Most breaks are covered about a second after they start. About 1 in 10 takes more than 10 seconds.
+- The game is usually back about a second after the break ends.
+- In about 1 break in 3, the cover comes off early and you see a few seconds of an ad, typically 4. That's the price of getting the game back quickly.
 - Basketball is the weakest sport.
 - NBA TV is the hardest channel, because it fills breaks with highlights of other games.
 

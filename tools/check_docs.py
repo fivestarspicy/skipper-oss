@@ -11,6 +11,7 @@ what it compares, in every .md file of the repo:
   services   adswap-*.service / .timer names exist in pi/systemd
   buttons    "tap **Name**" is a button the phone remote really has
   facts      the numbers in FACTS below, read from the code
+  results    docs/how-it-works.md has the same test results as the README
 
 to protect a new number: put the sentence in FACTS with {} where the number goes, and say where the code keeps it.
 it can't tell whether an explanation is still a good one. that takes a reader.
@@ -49,6 +50,13 @@ FACTS = [
     ("docs/what-to-buy.md", "**Raspberry Pi 5**, {} GB or more", "pi/adswap/preflight.py",
      r'needs a Pi with (\d+) GB of RAM', str),
     ("docs/removing.md", "`~/{}`", "pi/uninstall.sh", r'"\$HOME/(skipper-picture\.jpg)"', str),
+]
+
+# test results have no source in the code, so the README is the one place to change them. (sentence with {}, regex for
+# the README). skipped while the README doesn't have the sentence
+RESULTS = [
+    ("**{} of ad time**", r"\*\*([\d.]+%) of ad time\*\*"),
+    ("**{} of the game**", r"\*\*([\d.]+%) of the game\*\*"),
 ]
 
 
@@ -171,6 +179,10 @@ def check(root=ROOT):
         want = sentence.replace("{}", show(m[1]))
         if want not in " ".join(read(root, doc).split()):
             bad.append(f'{doc}: should say "{want}", because {src} has {m[0]}')
+    for sentence, pattern in RESULTS:
+        m = re.search(pattern, read(root, "README.md"))
+        if m and sentence.replace("{}", m[1]) not in read(root, "docs/how-it-works.md"):
+            bad.append(f'docs/how-it-works.md: should say "{sentence.replace("{}", m[1])}", as the README does')
     return bad
 
 

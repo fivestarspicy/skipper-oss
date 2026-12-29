@@ -20,8 +20,9 @@ If you can get to a terminal, run `skipper`. It checks everything and prints a `
 
 | you see | try |
 | --- | --- |
-| It covered the game | Tap **Show the game** on the remote. It happens, mostly right after a break. Without the remote, `skipper off` uncovers it. It also never covers for more than 9 minutes at a time |
+| It covered the game | Tap **Show the game** on the remote. It happens now and then. Without the remote, `skipper off` uncovers it. It also never covers for more than 9 minutes at a time |
 | It missed an ad | Tap **Cover this ad**. Some breaks look like the game, for example highlights of other games on NBA TV |
+| An ad shows for a few seconds in the middle of a break | That's normal in about 1 break in 3. It [uncovers early](how-it-works.md#how-often-its-wrong) so you don't miss the start of play |
 | It covers nothing | Check that **Cover ads** is on in the remote, or run `skipper on`. Then run `skipper demo` to see if the cover works at all |
 | The picture froze | Wait a minute, because it tries to fix that by itself. Then tap **Restart** in the remote's **Skipper** sheet |
 | Dropped frames, or a blurry picture | Check the power supply and cooling first. `skipper nerd on` shows heat and power problems |
