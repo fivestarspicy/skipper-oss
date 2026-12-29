@@ -586,8 +586,10 @@ HOME_JS = "(() => {" + FIELD_JS + """
   if (location.origin !== "https://tv.youtube.com" || document.readyState !== "complete") return null;
   if (location.pathname.startsWith("/watch")) return true;
   if ([...document.querySelectorAll('[role="dialog"], [aria-modal="true"]')].some(seen)) return false;
-  return !!document.querySelector("ytu-epg-row") || [...document.querySelectorAll("a[href]")].some(a =>
-    seen(a) && /^https:\\/\\/tv\\.youtube\\.com\\/(live|library)\\b/.test(a.href)); })()"""
+  // its top bar and guide, as they were on 2026-12-29. any visible link to its guide or library, for when they change
+  if (document.querySelector('ytu-epg-row, ytu-nav-bar a[href="live"]')) return true;
+  return [...document.querySelectorAll("a[href]")].some(a => seen(a) && a.origin === "https://tv.youtube.com" &&
+    /^\\/(live|library)\\/?$/.test(a.pathname)); })()"""
 
 
 CAN_PLAY_JS = """location.protocol !== "https:" ? null : !navigator.requestMediaKeySystemAccess ? false :

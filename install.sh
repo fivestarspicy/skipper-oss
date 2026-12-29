@@ -122,11 +122,11 @@ fi
 CONF="$HOME/.config/skipper"
 have_tty() { { : </dev/tty; } 2>/dev/null; }
 # ask QUESTION: yes / no from the terminal (not stdin: that's the script itself under `curl | bash`). enter = yes,
-# no answer within 5 minutes = no
+# no answer within 5 minutes = no (2, so it can be told from a real no)
 ask() {
   local a
   printf '%s [Y/n] ' "$1" >/dev/tty
-  if ! read -r -t 300 a </dev/tty; then echo >/dev/tty; return 1; fi
+  if ! read -r -t 300 a </dev/tty; then echo >/dev/tty; return 2; fi
   case "$a" in ""|y|Y|yes|Yes|YES) return 0 ;; *) return 1 ;; esac
 }
 
@@ -148,7 +148,9 @@ if [ "$ENABLE" = 1 ]; then
   echo "  undo            skipper uninstall"
   echo
   if [ "$YES" = 0 ] && [ ! -f "$DEST/VERSION" ] && have_tty; then
-    if ! ask "Go ahead?"; then echo "OK, nothing was installed. (the download is in $SRC: read it, or delete it)"; exit 0; fi
+    said=0; ask "Go ahead?" || said=$?
+    if [ "$said" = 2 ]; then echo "no answer, so nothing was installed. run it again, or add --yes to skip the question" >&2; exit 4; fi
+    if [ "$said" != 0 ]; then echo "OK, nothing was installed. (the download is in $SRC: read it, or delete it)"; exit 0; fi
     if [ "$AUTOSTART" = 1 ] && ! ask "Open Skipper by itself every time this Pi starts? (say no if the Pi also does other things on this screen)"; then
       AUTOSTART=0
     fi

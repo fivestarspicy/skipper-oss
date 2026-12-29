@@ -943,14 +943,17 @@ def test_not_every_second_step_is_a_code(url, label, heading, want):
 @pytest.mark.skipif(not CHROME, reason="needs chrome")
 @pytest.mark.parametrize("body,want", [
     ('<a href="https://tv.youtube.com/live">Live</a>', True), ("<ytu-epg-row></ytu-epg-row>", True),
+    ('<ytu-app><ytu-nav-bar><a href="live"></a><a href="library"></a></ytu-nav-bar><ytu-home-shelf></ytu-home-shelf></ytu-app>', True),
+    ('<a href="library">Library</a>', True), ('<a href="/learn/hululivetv/">Compare</a>', False),
     ("<h1>Allow your location?</h1><button>Allow</button>", False),
+    ('<ytu-nav-bar><a href="live">Live</a></ytu-nav-bar><div role="dialog">Is this your home area?</div>', False),
     ('<a href="https://tv.youtube.com/live">Live</a><div role="dialog">Who is watching?</div>', False),
 ])
 def test_what_counts_as_youtube_tv(tmp_path, body, want):
     page = tmp_path / "page.html"
     js = ss.HOME_JS.replace('location.origin !== "https://tv.youtube.com"', "false")
     assert js != ss.HOME_JS
-    page.write_text(f"""<!doctype html>{body}<pre id="out"></pre><script>
+    page.write_text(f"""<!doctype html><base href="https://tv.youtube.com/">{body}<pre id="out"></pre><script>
       onload = () => setTimeout(() => {{ document.getElementById("out").textContent = "<<" + {js} + ">>"; }}, 0);</script>""")
     out = ss.subprocess.run([CHROME, "--headless", "--no-sandbox", "--disable-gpu", f"--user-data-dir={tmp_path}/p", "--virtual-time-budget=2000",
                              "--dump-dom", page.as_uri()], capture_output=True, text=True, timeout=60).stdout
