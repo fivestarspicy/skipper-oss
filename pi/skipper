@@ -12,6 +12,7 @@
 #   skipper autostart [off|on]  should it open by itself when the Pi starts?
 #   skipper restart | stop | start   only the ad hiding (YouTube TV stays open)
 #   skipper off | on        stop hiding breaks until `skipper on` (keeps running; same as the phone remote's switch)
+#   skipper nerd [on|off]   a live page of what the detector thinks and how the Pi is doing, for debugging
 #   skipper count [on|off]  ads skipped, today and in total; on / off = the line on the cover
 #   skipper update          install the newest release now, instead of waiting for tonight
 #   skipper version
@@ -101,6 +102,18 @@ PY
             # the running cover holds the old picture
             if [ $# -gt 0 ] && systemctl --user is-active --quiet adswap-live.service; then systemctl --user restart adswap-live.service; fi ;;
   count)    exec "$PY" -m adswap.tally "$@" ;;
+  nerd)     # one empty file; the phone remote serves the page while it is there (adswap/nerd.py)
+            FLAG="${ADSWAP_STATE_DIR:-$HOME/.local/state/adswap}/nerd-on"
+            case "${1:-}" in
+              on)  mkdir -p "$(dirname "$FLAG")"; touch "$FLAG"
+                   echo "nerd mode is on: http://$(hostname).local:8080/nerd (on your home network)"
+                   if ! systemctl --user is-active --quiet adswap-remote.service; then
+                     echo "the phone remote serves that page, and it isn't running. start it: systemctl --user enable --now adswap-remote.service"
+                   fi ;;
+              off) rm -f "$FLAG"; echo "nerd mode is off" ;;
+              "")  if [ -e "$FLAG" ]; then echo on; else echo off; fi ;;
+              *)   echo "skipper nerd on, or skipper nerd off" >&2; exit 2 ;;
+            esac ;;
   update)   exec "$PY" -m adswap.update "$@" ;;
   version)  cat "$BOX/VERSION" 2>/dev/null || echo unknown ;;
   *) echo "unknown command: $cmd (try: skipper help)" >&2; exit 2 ;;

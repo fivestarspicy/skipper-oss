@@ -47,7 +47,7 @@ from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
 from adswap import control as ctl
-from adswap import player
+from adswap import nerd, player
 from adswap import review as rv
 from adswap.skip import status_line as skipmap_line
 
@@ -681,13 +681,14 @@ class Remote:
     ACTIONS = ("playpause", "play", "pause", "back", "forward", "live", "captions", "reload",
                "adswap_on", "adswap_off", "not_ad", "is_ad", "cancel_override", "tune", "refresh_guide",
                "train_on", "train_off", "confirm", "undo_label", "review", "mode_auto", "mode_sports", "mode_show",
-               "show_password")
+               "show_password", "nerd_on", "nerd_off")
 
     def __init__(self, state_dir, tv, open_cdp, favorites=DEFAULT_FAVORITES, scratch_ids=None, clock=time.time,
                  sleep=time.sleep, mono=time.monotonic, spawn=None, nudge_s=5.0, cache_s=0.8, peek=None, rec_dir=None):
         self.peek = peek   # live.py --peek: the latest frame (jpeg) for train mode
         self.covers = rv.CoverIndex(rec_dir) if rec_dir else None   # --rec-dir: the morning-after review list
         self.insight = Insight(clock=clock)
+        self.nerd = nerd.Nerd(state_dir, clock=clock)   # the debug page, off until someone asks (adswap/nerd.py)
         self.dir, self.tv, self.open_cdp, self.favorites = Path(state_dir), tv, open_cdp, list(favorites)
         self.scratch_ids = scratch_ids if scratch_ids is not None else set()
         self.clock, self.sleep, self.mono, self.nudge_s, self.cache_s = clock, sleep, mono, nudge_s, cache_s
@@ -782,6 +783,7 @@ class Remote:
                 "adswap": {"alive": bool(s.get("alive")), "mode": adswap_mode(s), "covered": bool(s.get("covered")),
                            "enabled": c["enabled"], "user_paused": c["user_paused"], "train": c["train"],
                            "peek": self.peek_ok(), "labels": self.label_count(), "review": self.covers is not None,
+                           "nerd": self.nerd.on(),
                            "p_frame": s.get("p_frame"), "enter": s.get("enter"), "leave": s.get("leave"),
                            "insight": {**self.insight.view(), **self.label_stats()},
                            "override": ({"show": o["show"], "left_s": round(o["until"] - self.clock())} if o else None),
@@ -850,7 +852,16 @@ class Remote:
 
     def sample(self):
         """one status.json sample for the train-mode chart (the remote's insight thread, ~1 a second)."""
-        self.insight.add(ctl.read_status(self.dir, now=self.clock()))
+        s = ctl.read_status(self.dir, now=self.clock())
+        self.insight.add(s)
+        self.nerd.add(s)
+
+    def nerd_view(self, since=0.0):
+        """everything on the debug page: what the detector says, how the pi is doing. never what's on."""
+        s = ctl.read_status(self.dir, now=self.clock())
+        st = self.label_stats()
+        return self.nerd.view(s, since, {"total": self.label_count(), "checked_today": st["checked_today"],
+                                         "right_today": st["right_today"], "fixed_today": st["fixed_today"]})
 
     def guide_view(self):
         return {"fetched_at": self.guide.fetched_at, "age_s": self.guide.age_s(), "error": self.guide.error,
@@ -942,6 +953,14 @@ class Remote:
             raise ActionError("this box has no password card")
         (self.dir / "show-password").touch()
         return "look at your tv"
+
+    def do_nerd_on(self, _):
+        self.nerd.set(True)
+        return "nerd mode on: open /nerd"
+
+    def do_nerd_off(self, _):
+        self.nerd.set(False)
+        return "nerd mode off"
 
     def _mark(self, kind, src="remote"):
         """a training label: what live.py saw at the tap (status.json), plus the tab's own time if live.py is down."""
@@ -1268,6 +1287,10 @@ def make_handler(remote, token=None, page=None):
                     self._send(404, {"ok": False, "error": "no cover picture"})
                 else:
                     self._send(200, jpg, "image/jpeg", cache="private, max-age=300")
+            elif path == "/nerd":
+                self._nerd_page()
+            elif path == "/api/nerd":
+                self._nerd_data()
             elif path == "/api/guide":
                 self._send(200, {"ok": True, **remote.guide_view()})
             elif path == "/api/review":
@@ -1290,6 +1313,27 @@ def make_handler(remote, token=None, page=None):
                     self._send(200, jpg, "image/jpeg", cache="private, max-age=86400")
             else:
                 self._send(404, {"ok": False, "error": "not found"})
+
+        def _nerd_page(self):
+            """read per request: a missing or broken nerd.html costs this page only, never the remote."""
+            try:
+                if remote.nerd.on():
+                    self._send(200, nerd.PAGE.read_bytes(), "text/html; charset=utf-8", cache="no-cache")
+                    return
+            except OSError as e:
+                log.warning("nerd page: %s", e)
+            self._send(404, b"Nerd mode is off. Turn it on in the remote's settings, or run: skipper nerd on",
+                       "text/plain; charset=utf-8")
+
+        def _nerd_data(self):
+            if not remote.nerd.on():
+                self._send(404, {"ok": False, "error": "nerd mode is off"})
+                return
+            try:
+                since = float((parse_qs(urlsplit(self.path).query).get("since") or ["0"])[0])
+                self._send(200, {"ok": True, **remote.nerd_view(since)})
+            except ValueError:
+                self._send(400, {"ok": False, "error": "bad since"})
 
         def do_POST(self):
             path = urlsplit(self.path).path

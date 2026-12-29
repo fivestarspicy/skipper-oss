@@ -461,10 +461,14 @@ def run(frames, extract, pipeline, actuator, dry_run, stale=None, on_tick=None, 
                 if stale_on:
                     stale_on = False
                     log.info("capture is live again: detector resumed")
+            t0 = time.perf_counter()
             feat = extract(frame)
+            t1 = time.perf_counter()
             if getattr(extract, "timings", None):
                 log.info("t=%8.2f ms mobilenet=%.0f clip=%.0f", t, *extract.timings)
-            for k in pipeline.add(t, feat):
+            ticks = pipeline.add(t, feat)
+            pipeline.step_ms = (1000 * (t1 - t0), 1000 * (time.perf_counter() - t1))   # nerd mode (adswap/nerd.py)
+            for k in ticks:
                 if t_last is not None and k.state == BREAK:
                     hid += k.t - t_last
                 t_first = k.t if t_first is None else t_first

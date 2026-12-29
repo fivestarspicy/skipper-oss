@@ -1,0 +1,233 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0c0c0b">
+<meta name="color-scheme" content="dark">
+<meta name="referrer" content="no-referrer">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png">
+<title>Skipper nerd mode</title>
+<style>
+:root { --bg: #0c0c0b; --card: #151513; --line: #2c2c29; --axis: #4a4a45; --text: #f6f4ee; --dim: #a3a199;
+        --ad: #d95926; --game: #199e70; --studio: #3987e5; --grab: #d28e05; --model: #9887ef; --bad: #ff8a80; }
+* { box-sizing: border-box; min-width: 0; }
+body { margin: 0 auto; max-width: 1180px; background: var(--bg); color: var(--text); font: 15px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif;
+       padding: max(14px, env(safe-area-inset-top)) max(16px, env(safe-area-inset-right)) 40px max(16px, env(safe-area-inset-left)); -webkit-text-size-adjust: 100%; }
+button, a { font: inherit; color: var(--text); }
+button { background: rgba(255,255,255,.09); border: 0; border-radius: 10px; min-height: 40px; padding: 0 14px; cursor: pointer; }
+button[aria-pressed="true"] { background: rgba(255,255,255,.22); }
+:focus-visible { outline: 3px solid var(--ad); outline-offset: 2px; }
+header { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+header a { text-decoration: none; min-height: 40px; display: inline-flex; align-items: center; color: var(--dim); }
+header span { flex: 1; }
+h1 { font-size: 32px; line-height: 1.15; letter-spacing: -.02em; margin: 18px 0 4px; text-wrap: balance; }
+#why { color: var(--dim); margin: 0 0 20px; max-width: 70ch; }
+h2 { font-size: 16px; margin: 0; }
+section { background: var(--card); border-radius: 16px; padding: 16px; }
+.grid { display: grid; gap: 14px; grid-template-columns: repeat(2, 1fr); }
+.wide { grid-column: 1 / -1; }
+@media (max-width: 760px) { th, td { padding: 4px 5px !important; } #frames { font-size: 12px; } #frames td:first-child, #frames th:first-child { padding-left: 0 !important; } .grid { grid-template-columns: 1fr; } h1 { font-size: 27px; } }
+.head { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 8px 16px; margin-bottom: 10px; }
+.head button { min-height: 34px; font-size: 14px; }
+.key { display: flex; flex-wrap: wrap; gap: 4px 16px; color: var(--dim); font-size: 13px; margin-top: 8px; }
+.key i { display: inline-block; vertical-align: middle; margin-right: 6px; width: 14px; height: 3px; border-radius: 2px; }
+.key i.dot { width: 6px; height: 6px; border-radius: 50%; } .key i.block { height: 10px; border-radius: 3px; }
+.key i.dash { background: none !important; border-top: 2px dashed var(--dim); height: 0; border-radius: 0; }
+.plot { position: relative; touch-action: pan-y; } .plot canvas { display: block; width: 100%; }
+.tip { position: absolute; top: 4px; pointer-events: none; background: #2a2a27; border-radius: 10px; padding: 8px 11px; font-size: 13px; white-space: pre; display: none; font-variant-numeric: tabular-nums; }
+.mix { display: grid; grid-template-columns: 62px 1fr 48px 1fr 48px; gap: 10px 10px; align-items: center; font-variant-numeric: tabular-nums; }
+.mix small { color: var(--dim); font-size: 13px; }
+.bar { height: 12px; border-radius: 4px; background: rgba(255,255,255,.07); overflow: hidden; } .bar b { display: block; height: 100%; border-radius: 0 4px 4px 0; transition: width .3s; }
+dl { display: grid; grid-template-columns: auto 1fr; gap: 7px 18px; margin: 0; } dt { color: var(--dim); } dd { margin: 0; text-align: right; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.facts { margin-top: 16px; padding-top: 14px; border-top: 1px solid var(--line); }
+.bad { color: var(--bad); }
+#cores { display: flex; gap: 6px; margin-bottom: 14px; } #cores div { flex: 1; font-size: 13px; color: var(--dim); font-variant-numeric: tabular-nums; } #cores .bar { margin-bottom: 4px; } #cores b { background: var(--studio); }
+.scroll { overflow: auto; max-height: 300px; }
+table { width: 100%; border-collapse: collapse; font-size: 13px; font-variant-numeric: tabular-nums; } th { text-align: right; font-weight: 500; color: var(--dim); position: sticky; top: 0; background: var(--card); }
+th, td { padding: 4px 8px; text-align: right; white-space: nowrap; border-bottom: 1px solid var(--line); } th:first-child, td:first-child { text-align: left; padding-left: 0; }
+#events td + td { text-align: left; white-space: normal; }
+.none { color: var(--dim); margin: 0; }
+pre { margin: 10px 0 0; font: 12.5px/1.5 ui-monospace, Menlo, Consolas, monospace; white-space: pre-wrap; overflow-wrap: anywhere; color: var(--dim); } summary { cursor: pointer; min-height: 32px; }
+</style>
+</head>
+<body>
+<header><a href="/">‹ Remote</a><span></span><button id="hold" aria-pressed="false">Freeze</button><button id="save">Save data</button></header>
+<h1 id="now">Connecting</h1>
+<p id="why"></p>
+<div class="grid">
+  <section class="wide">
+    <div class="head"><h2>How sure it is that this is an ad</h2><div id="range"><button data-s="180" aria-pressed="true">3 min</button> <button data-s="900" aria-pressed="false">15 min</button></div></div>
+    <div class="plot"><canvas id="c1" height="240" role="img" aria-label="P(ad) over time. The same numbers are in the frame table below."></canvas><div class="tip"></div></div>
+    <div class="key"><div><i style="background:var(--ad)"></i>P(ad), after the filter</div><div><i class="dot" style="background:var(--dim)"></i>each frame on its own</div><div><i class="dash"></i>cover above, uncover below</div><div><i class="block" style="background:rgba(217,89,38,.28)"></i>cover is up</div></div>
+  </section>
+  <section>
+    <div class="head"><h2>What it believes</h2></div>
+    <div class="mix" id="mix"></div>
+    <dl class="facts" id="det"></dl>
+  </section>
+  <section>
+    <div class="head"><h2>The Pi</h2></div>
+    <div id="cores"></div>
+    <dl id="pi"></dl>
+  </section>
+  <section class="wide">
+    <div class="head"><h2>Work per frame, in milliseconds</h2></div>
+    <div class="plot"><canvas id="c2" height="150" role="img" aria-label="Milliseconds per frame. The same numbers are in the frame table below."></canvas><div class="tip"></div></div>
+    <div class="key"><div><i style="background:var(--grab)"></i>grabbing the picture</div><div><i style="background:var(--model)"></i>running the model</div><div id="msNow"></div></div>
+  </section>
+  <section><div class="head"><h2>What changed</h2></div><div class="scroll"><table id="events"></table></div><p class="none" id="noEvents">Nothing yet. Covers, restarts and stream trouble show up here.</p></section>
+  <section><div class="head"><h2>Last frames</h2></div><div class="scroll"><table id="frames"></table></div></section>
+  <section class="wide"><details><summary>Raw status</summary><pre id="raw"></pre></details></section>
+</div>
+<script>
+"use strict";
+const $ = id => document.getElementById(id), css = n => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+const NAMES = ["Game", "Studio", "Ad"], COLORS = ["--game", "--studio", "--ad"].map(css);
+let token = "";
+try {   // the same optional --token as the remote, remembered on this device
+  const t = new URLSearchParams(location.search).get("token");
+  if (t) { localStorage.setItem("adswap-token", t); history.replaceState(null, "", "/nerd"); }
+  token = localStorage.getItem("adswap-token") || "";
+} catch (e) {}
+let rows = [], last = null, span = 180, frozen = false, skew = 0;
+const put = (id, t) => { if ($(id).textContent !== t) $(id).textContent = t; };
+const el = (tag, text, cls) => { const e = document.createElement(tag); if (text != null) e.textContent = text; if (cls) e.className = cls; return e; };
+const f2 = v => v == null ? "–" : v.toFixed(2), ms = v => v == null ? "–" : v < 10 ? v.toFixed(1) : String(Math.round(v));
+const clock = ts => new Date(ts * 1000).toLocaleTimeString([], {hour: "numeric", minute: "2-digit", second: "2-digit"});
+const dur = s => s < 90 ? Math.round(s) + " s" : s < 5400 ? Math.round(s / 60) + " min" : s < 172800 ? (s / 3600).toFixed(1) + " h" : Math.round(s / 86400) + " days";
+const WHY = {detector: "the detector's call", off: "ad covering is switched off", healing: "the stream is being fixed, so no cover", "override tv": "someone said it's not an ad", "override cover": "someone said it's an ad"};
+
+function facts(id, list) {
+  $(id).replaceChildren(...list.filter(x => x && x[1] != null).flatMap(([k, v, bad]) => [el("dt", k), el("dd", v, bad ? "bad" : "")]));
+}
+function bar(share, color) { const b = el("div", null, "bar"), i = el("b"); i.style.width = 100 * Math.min(1, share || 0) + "%"; i.style.background = color; b.appendChild(i); return b; }
+
+function draw() {
+  const s = last.status, d = s.debug || {}, p = s.p_ad;
+  if (!s.alive) { put("now", "Skipper isn't running"); put("why", "The detector has stopped reporting. The charts show the last numbers it sent."); }
+  else {
+    put("now", s.covered ? "Covering an ad" : p == null ? "Waiting for a picture" : "Showing the TV");
+    const line = p == null ? "" : s.covered ? `P(ad) is ${f2(p)}. The cover comes down once it has fallen to ${f2(s.leave)}.` : `P(ad) is ${f2(p)}. The cover goes up at ${f2(s.enter)}.`;
+    put("why", [line, s.why && s.why !== "detector" ? "Right now: " + (WHY[s.why] || s.why) + "." : "", s.health !== "ok" ? "Stream: " + s.health + (s.detail ? ", " + s.detail : "") + "." : ""].filter(Boolean).join(" "));
+  }
+  const mix = [el("span"), el("small", "This frame"), el("span"), el("small", "After the filter"), el("span")];
+  NAMES.forEach((n, i) => {
+    const a = (s.p_frame || [])[i], b = (d.belief || [])[i];
+    mix.push(el("span", n), bar(a, COLORS[i]), el("span", f2(a)), bar(b, COLORS[i]), el("span", f2(b)));
+  });
+  $("mix").replaceChildren(...mix);
+  const L = last.labels || {};
+  facts("det", [["Detector", d.kind], ["This stretch has lasted", d.stretch_s == null ? null : d.stretch_s >= d.d_max ? "over " + dur(d.d_max) : "about " + dur(d.stretch_s)],
+    ["Game memory", d.memory_s == null ? null : dur(d.memory_s)], ["Weight of one frame", d.beta == null ? null : String(d.beta)],
+    ["Stream repairs", s.heal_actions == null ? null : String(s.heal_actions)],
+    ["Your answers today", L.checked_today ? `${L.right_today} right, ${L.fixed_today} fixed` : null], ["Answers saved", L.total == null ? null : String(L.total)], ["Version", last.version]]);
+
+  const q = last.pi || {}, m = q.mem;
+  $("cores").replaceChildren(...(q.cpu || []).map(c => { const x = el("div"); x.append(bar(c / 100, css("--studio")), c + "%"); return x; }));
+  const w = q.power, bad = w && w.now.length;
+  facts("pi", [["Model", q.model], ["Temperature", q.temp_c == null ? null : q.temp_c.toFixed(0) + " °C", q.temp_c >= 80], ["Clock", q.mhz ? (q.mhz / 1000).toFixed(1) + " GHz" : null],
+    ["Power and heat", !w ? null : bad ? "Problem: " + w.now.join(", ") : w.since_boot.length ? "OK now. Since boot: " + w.since_boot.join(", ") : "OK", bad],
+    ["Memory", m ? `${(m.used_mb / 1024).toFixed(1)} of ${(m.total_mb / 1024).toFixed(1)} GB` + (m.swap_mb > 50 ? `, ${m.swap_mb} MB swapped` : "") : null],
+    ["Disk free", q.disk_free_gb == null ? null : q.disk_free_gb + " GB", q.disk_free_gb != null && q.disk_free_gb < 1],
+    ...(q.procs || []).map(([n, c, mb]) => [n[0].toUpperCase() + n.slice(1), (c == null ? "" : c + "% of a core, ") + mb + " MB"]), ["Up for", q.up_s ? dur(q.up_s) : null]]);
+
+  const r = rows[rows.length - 1];
+  put("msNow", r && r[7] != null ? `Latest: ${ms(r[6])} grabbing, ${ms(r[7])} model, ${ms(r[8])} deciding` : "");
+  $("noEvents").style.display = last.events.length ? "none" : "";
+  $("events").replaceChildren(...last.events.slice().reverse().map(([t, x]) => { const tr = el("tr"); tr.append(el("td", clock(t)), el("td", x)); return tr; }));
+  const hr = el("tr"); ["Time", "Game", "Studio", "Ad", "P(ad)", "Cover", "ms"].forEach(h => hr.appendChild(el("th", h)));
+  $("frames").replaceChildren(hr, ...rows.slice(-40).reverse().map(r => { const tr = el("tr");
+    const all = r.slice(6, 9).filter(v => v != null);
+    [clock(r[0]), f2(r[2]), f2(r[3]), f2(r[4]), f2(r[1]), r[5] ? "up" : "", all.length ? ms(all.reduce((a, b) => a + b)) : "–"].forEach(v => tr.appendChild(el("td", v))); return tr; }));
+  put("raw", JSON.stringify(s, null, 1));
+  charts();
+}
+
+// ---------- charts ----------
+const hover = {c1: null, c2: null};
+function plot(id, top, ticks, paint, tip) {
+  const c = $(id), box = c.parentNode, W = c.clientWidth, H = +(c.dataset.h = c.dataset.h || c.getAttribute("height")), k = devicePixelRatio || 1;
+  c.style.height = H + "px"; c.width = W * k; c.height = H * k;
+  const g = c.getContext("2d"); g.scale(k, k);
+  const L = 38, R = W - 8, T = 8, B = H - 22, end = frozen && rows.length ? rows[rows.length - 1][0] : Date.now() / 1000 - skew;
+  const x = t => R - (end - t) / span * (R - L), y = v => B - Math.min(v, top) / top * (B - T);
+  g.font = "12px system-ui, sans-serif"; g.lineWidth = 1; g.fillStyle = css("--dim"); g.textAlign = "right"; g.textBaseline = "middle";
+  ticks.forEach(v => { g.strokeStyle = css(v ? "--line" : "--axis"); g.beginPath(); g.moveTo(L, y(v)); g.lineTo(R, y(v)); g.stroke(); g.fillText(String(v), L - 7, y(v)); });
+  g.textBaseline = "alphabetic";
+  const step = span / 3;
+  for (let i = 0; i <= 3; i++) { g.textAlign = i === 0 ? "right" : i === 3 ? "left" : "center"; g.fillText(i ? `${step * i / 60} min` + (i === 3 ? " ago" : "") : "now", R - i * (R - L) / 3, H - 5); }
+  const seen = rows.filter(r => r[0] >= end - span);
+  g.save(); g.beginPath(); g.rect(L, 0, R - L, H); g.clip();
+  const line = (col, color) => { g.strokeStyle = color; g.lineWidth = 2; g.lineJoin = "round"; g.beginPath(); let prev = null;
+    seen.forEach(r => { if (r[col] == null) { prev = null; return; } prev != null && r[0] - prev < 6 ? g.lineTo(x(r[0]), y(r[col])) : g.moveTo(x(r[0]), y(r[col])); prev = r[0]; }); g.stroke(); };
+  paint(g, seen, x, y, line, L, R, T, B);
+  g.restore();
+  const t = box.querySelector(".tip"), hx = hover[id];
+  if (hx == null || !seen.length) { t.style.display = "none"; return; }
+  const near = seen.reduce((a, b) => Math.abs(x(b[0]) - hx) < Math.abs(x(a[0]) - hx) ? b : a), px = x(near[0]);
+  g.strokeStyle = css("--dim"); g.lineWidth = 1; g.beginPath(); g.moveTo(px, T); g.lineTo(px, B); g.stroke();
+  t.textContent = clock(near[0]) + "\n" + tip(near); t.style.display = "block";
+  t.style.left = Math.max(0, Math.min(W - t.offsetWidth, px < W / 2 ? px + 10 : px - t.offsetWidth - 10)) + "px";
+}
+function charts() {
+  if (!last) return;
+  const s = last.status;
+  plot("c1", 1, [0, .5, 1], (g, seen, x, y, line, L, R, T, B) => {
+    g.fillStyle = "rgba(217,89,38,.28)";
+    let up = null;                                       // one block per cover: neighbours painted one by one leave stripes
+    seen.forEach((r, i) => {
+      if (!r[5]) return;
+      if (up == null) up = r[0];
+      const n = seen[i + 1], joined = n && n[0] - r[0] < 6;
+      if (!joined || !n[5]) { g.fillRect(x(up), T, x(joined ? n[0] : r[0] + 1) - x(up), B - T); up = null; }
+    });
+    g.setLineDash([5, 5]); g.strokeStyle = css("--dim"); g.lineWidth = 1;
+    [s.enter, s.leave].forEach(v => { if (v != null) { g.beginPath(); g.moveTo(L, y(v)); g.lineTo(R, y(v)); g.stroke(); } });
+    g.setLineDash([]); g.fillStyle = "rgba(163,161,153,.75)";
+    const size = span > 300 ? 1.2 : 2.2;
+    seen.forEach(r => { if (r[4] != null) { g.beginPath(); g.arc(x(r[0]), y(r[4]), size, 0, 7); g.fill(); } });
+    line(1, css("--ad"));
+  }, r => `P(ad) ${f2(r[1])}\nthis frame: game ${f2(r[2])}, studio ${f2(r[3])}, ad ${f2(r[4])}\ncover ${r[5] ? "up" : "down"}`);
+  const peak = Math.max(100, ...rows.flatMap(r => [r[6] || 0, r[7] || 0])), unit = 10 ** Math.floor(Math.log10(peak)), top = [1, 2, 5, 10].find(m => m * unit >= peak) * unit;
+  plot("c2", top, [0, top / 2, top], (g, seen, x, y, line) => { line(6, css("--grab")); line(7, css("--model")); },
+    r => `grabbing ${ms(r[6])} ms\nmodel ${ms(r[7])} ms\ndeciding ${ms(r[8])} ms` + (r[9] == null ? "" : `\nPi ${r[9]} °C`));
+}
+["c1", "c2"].forEach(id => {
+  const b = $(id).parentNode, move = e => { hover[id] = e.clientX - b.getBoundingClientRect().left; charts(); };
+  b.addEventListener("pointermove", move); b.addEventListener("pointerdown", move);
+  b.addEventListener("pointerleave", () => { hover[id] = null; charts(); });
+});
+addEventListener("resize", charts);
+document.querySelectorAll("#range button").forEach(b => b.addEventListener("click", () => {
+  span = +b.dataset.s; document.querySelectorAll("#range button").forEach(o => o.setAttribute("aria-pressed", String(o === b))); charts(); }));
+$("hold").addEventListener("click", () => { frozen = !frozen; $("hold").setAttribute("aria-pressed", String(frozen)); put("hold", frozen ? "Resume" : "Freeze"); if (!frozen) poll(); });
+$("save").addEventListener("click", () => {
+  if (!last) return;
+  const a = el("a"); a.href = URL.createObjectURL(new Blob([JSON.stringify({...last, rows}, null, 1)], {type: "application/json"}));
+  a.download = "skipper-nerd-" + new Date().toISOString().slice(0, 19).replace(/:/g, "") + ".json"; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+});
+
+// ---------- once a second, and only while someone is looking ----------
+let timer = 0, busy = false;
+async function poll() {
+  clearTimeout(timer);
+  if (busy || frozen || document.hidden) return;
+  busy = true;
+  try {
+    const since = rows.length ? rows[rows.length - 1][0] : 0;
+    const r = await fetch("/api/nerd?since=" + since, {headers: {"X-Adswap": "1", "X-Adswap-Token": token}, cache: "no-store", signal: AbortSignal.timeout(8000)});
+    const j = await r.json();
+    if (!j.ok) { put("now", r.status === 404 ? "Nerd mode is off" : "Can't open this"); put("why", r.status === 404 ? "Turn it on in the remote's settings." : j.error); }
+    else if (!frozen) {
+      skew = Date.now() / 1000 - j.now;
+      rows = rows.concat(j.rows).filter(x => x[0] > j.now - j.keep_s); delete j.rows; last = j; draw();
+    }
+  } catch (e) { put("now", "Can't reach the Pi"); put("why", "Trying again."); }
+  finally { busy = false; timer = setTimeout(poll, 1000); }
+}
+document.addEventListener("visibilitychange", poll);
+poll();
+</script>
+</body>
+</html>

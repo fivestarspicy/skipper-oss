@@ -303,6 +303,10 @@ button.item:active { background: var(--fill); }
     <div class="group">
       <button class="item" id="teach"><span>Teach Skipper<small>Show it what it got wrong</small></span><svg viewBox="0 0 24 24"><path d="m9 5 7 7-7 7"/></svg></button>
     </div>
+    <div class="group">
+      <button class="item" id="nerd" role="switch" aria-checked="false"><span>Nerd mode<small>A live page of what Skipper is thinking</small></span><span class="knob"></span></button>
+      <button class="item hide" id="nerdOpen"><span>Open nerd mode</span><svg viewBox="0 0 24 24"><path d="m9 5 7 7-7 7"/></svg></button>
+    </div>
     <div id="card" class="hide">
       <div class="group">
         <div class="item"><span>This box</span><em id="box"></em></div>
@@ -605,6 +609,9 @@ function render() {
   put("todayMin", (min >= 10 ? Math.round(min) : min) + " min");
   put("todayText", "of ads covered today" + (n ? ", in " + n + (n === 1 ? " break" : " breaks") : ""));
   $("sw").setAttribute("aria-checked", String(on));
+  const nerdy = now("nerd", !!a.nerd);
+  $("nerd").setAttribute("aria-checked", String(nerdy));
+  $("nerdOpen").classList.toggle("hide", !(nerdy && a.nerd));
   put("guideInfo", g.refreshing ? "Updating now. This can take a few minutes." : g.error && !g.count ? "Couldn't be read yet" : g.count ? g.count + " channels, updated " + ago(g.age_s) : "Not read yet");
 
   // teach
@@ -831,6 +838,8 @@ addEventListener("keydown", e => { if (e.key === "Escape") { const s = sheets.fi
 $("more").addEventListener("click", () => { buzz(); settings.open(true); });
 $("teach").addEventListener("click", () => { buzz(); learn.open(true); });
 $("sw").addEventListener("click", () => { const on = $("sw").getAttribute("aria-checked") === "true"; buzz(); act(on ? "adswap_off" : "adswap_on", null, {enabled: !on}); });
+$("nerd").addEventListener("click", () => { const on = $("nerd").getAttribute("aria-checked") === "true"; buzz(); act(on ? "nerd_off" : "nerd_on", null, {nerd: !on}); });
+$("nerdOpen").addEventListener("click", () => { location.href = "/nerd"; });
 $("refresh").addEventListener("click", async () => { buzz(); if (await act("refresh_guide")) say("Updating your channels"); });
 // two taps for what you can't take back: the second one within 3 s
 function twice(id, label, go) {

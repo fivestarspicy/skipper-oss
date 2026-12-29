@@ -217,7 +217,7 @@ class Hooks:
         if not self.on:
             return
         self.dir = ctl.state_dir(state_dir) if state_dir is not None else None
-        self.pipeline, self.actuator, self.clock = pipeline, actuator, clock
+        self.pipeline, self.actuator, self.clock, self.browser = pipeline, actuator, clock, browser
         self.steering = Steering(actuator, self.dir, clock=clock, wall=wall)
         if browser is not None:  # player route: watch the tab (and heal it if asked)
             self.healer = heal.Healer(browser, heal_s=heal_s or 45.0, act=bool(heal_s),
@@ -234,6 +234,11 @@ class Hooks:
 
     def _status(self):
         f = status_fields(self.pipeline, self.actuator, self.steering, self.healer, self.clock)
+        try:   # nerd mode's extra numbers: a page nobody needs must never cost the remote its status
+            from adswap import nerd
+            f.update(nerd.brain(self.pipeline, self.browser))
+        except Exception:
+            pass
         return {**f, **self.extra_status()} if self.extra_status is not None else f
 
     def _hooks(self):

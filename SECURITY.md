@@ -68,7 +68,7 @@ The SD card image is a whole system, so it has more on: SSH, with a password eac
 
 What that doesn't stop: the setup page itself loads over plain HTTP, so someone on the same Wi-Fi who actively takes over your phone's connection could swap the page for their own before it loads. If you share your Wi-Fi with people or gadgets you don't trust, plug a USB keyboard and mouse into the Pi and sign in on the TV. The phone remote (port 8080) is still plain HTTP. It can ask for the admin password to be shown, but only on the TV, for a minute: the password isn't sent to the phone.
 
-On your own Raspberry Pi OS, the phone remote is off unless you turn it on. It only answers devices on your home network, but by default it has no password, so anyone on your Wi-Fi can change the channel.
+On your own Raspberry Pi OS, the phone remote is off unless you turn it on. It only answers devices on your home network, but by default it has no password, so anyone on your Wi-Fi can change the channel. Nerd mode, a debug page on the same port, is off until you turn it on. It shows how the detector and the Pi are doing, not what you watch.
 
 ## Updates
 

@@ -67,6 +67,10 @@ touch ~/.config/skipper/no-auto-update                     # pause automatic upd
 
 frames are captured at full size and scaled in python (chromium's own rescale made the tv flicker), and live.py never attaches to the phone remote's hidden guide tab.
 
+## optional: nerd mode
+
+a live debug page, served by the phone remote at `http://<pi>:8080/nerd`: what the detector thinks of each frame and what it believes after the filter, when and why the cover moved, milliseconds per frame, and the pi's cpu, memory, heat and power. off by default. turn it on with `skipper nerd on` or in the remote's settings, and off the same way. it only reads, it uses the remote's own checks (home network, `--token`), and it keeps 15 minutes in memory. it never shows what's on tv, so the file from "Save data" can go in a bug report. code: `adswap/nerd.py`.
+
 ## optional: phone remote
 
 `adswap-remote.service` serves a remote control page on `http://<pi>:8080/` on the home network (channels, play/pause, skipper on/off, "that's not an ad"). copy it with the others and `systemctl --user enable --now adswap-remote.service` if you want it. only devices on the home network (private / loopback addresses) can use it; on a shared network add `--token SOME-LONG-RANDOM-STRING` to its `ExecStart` and open `http://<pi>:8080/?token=...` once on each phone. the channel list starts with national sports channels: add your local stations with `--favorites "ESPN,FS1,<your local CBS>,..."` (names as the youtube tv guide spells them).
