@@ -6,7 +6,8 @@
 <link rel="stylesheet" href="/setup.css">
 <style>
   /* designed for a 1920x1080 tv seen from the couch: everything in vw, big type, high contrast */
-  html,body{height:100%;overflow:hidden;cursor:default}
+  html,body{height:100%;overflow:hidden}
+  .nomouse,.nomouse *{cursor:none!important}
   body{background:#0c0c0b;color:#f3f1ea;font-size:1.25vw}
   p{color:#c9c6bc}
   .frame{position:absolute;inset:0;padding:4vw 5.5vw;display:flex;flex-direction:column}
@@ -61,6 +62,15 @@
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"})[c]);
 let last = "";
+// no pointer in the picture unless someone moves a mouse. the first "move" is only chromium saying where it already was
+const root = document.documentElement; let at = null, idle = null;
+root.classList.add("nomouse");
+addEventListener("mousemove", e => {
+  const now = e.screenX + "," + e.screenY, moved = at !== null && at !== now;
+  at = now;
+  if (!moved) return;
+  root.classList.remove("nomouse"); clearTimeout(idle); idle = setTimeout(() => root.classList.add("nomouse"), 5000);
+});
 // keep the screen awake while it's showing instructions
 try { navigator.wakeLock && navigator.wakeLock.request("screen").catch(() => {}); } catch (e) {}
 

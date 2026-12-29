@@ -101,6 +101,17 @@ class GuardTest(unittest.TestCase):
         self.assertEqual(c.relayouts, 1)
         self.assertEqual(g.check(), "ok")
 
+    def test_the_pointer_is_parked_again_only_after_a_mode_change(self):
+        parked = []
+        for outputs, want in (([out()], 0), ([out(w=3840, h=2160)], 1)):
+            g, *_ = self.guard(outputs)
+            g.park = parked.append
+            g.check()
+            self.assertEqual(len(parked), want)
+        g, *_ = self.guard([out(w=3840, h=2160)])
+        g.park = lambda env: 1 / 0
+        self.assertEqual(g.check(), "fixed")
+
     def test_output_off_is_not_touched(self):
         g, run, _, _ = self.guard([out(enabled=False)])
         self.assertEqual(g.check(), "no-output")
