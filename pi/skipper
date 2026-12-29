@@ -51,7 +51,8 @@ case "${1:-}" in
           mkdir -p "$(dirname "$AUTOSTART")"
           grep -qsxF "$AUTOSTART_LINE" "$AUTOSTART" || printf '%s\n' "$AUTOSTART_LINE" >> "$AUTOSTART"
         fi
-        echo "Skipper opens by itself when this Pi starts (change it: skipper autostart off)"; exit "$rc" ;;
+        if [ "$rc" != 0 ]; then echo "could not turn on starting by itself: skipper doctor says why" >&2; exit "$rc"; fi
+        echo "Skipper opens by itself when this Pi starts (change it: skipper autostart off)"; exit 0 ;;
       off)
         mkdir -p "$CONF"
         # the phone remote opens chromium too, so it waits with the rest
