@@ -438,7 +438,14 @@ class Browser:
 
     fade_in_s = 0.0   # live.py --fade-in-s: unmute by ramping the volume up over this many seconds (0 = at once)
 
+    def hold_mute(self, on: bool):
+        """on: the page silences itself the moment youtube tv unmutes (it does at every new ad in a break), instead of
+        when the watchdog next looks. lets go by itself after HOLD_MUTE_S, so it is renewed while the cover is up and
+        can't leave a tv silent when skipper has stopped."""
+        self.eval(_HOLD_MUTE_JS % (int(HOLD_MUTE_S * 1000) if on else 0))
+
     def mute(self, on: bool):
+        self.hold_mute(on)      # first: an unmute must not be undone by the hold
         if self.fade_in_s and self.fade_in_s > 0:
             self.eval(mute_js(on, self.fade_in_s))
         else:
@@ -464,6 +471,15 @@ def fade_levels(secs, step_s=FADE_STEP_S):
 #                  muted are left as they are (no dip when the watchdog unmutes something already audible). a second
 #                  unmute while a ramp runs does not restart it: newly muted videos join it, the rest go on.
 # the ramp runs in the page (setInterval), so it needs one devtools call and goes on even if live.py stops.
+HOLD_MUTE_S = 10.0
+_HOLD_MUTE_JS = r"""((ms) => {
+  const H = window.__adswapHold || (window.__adswapHold = {until: 0, on: false});
+  H.until = ms ? Date.now() + ms : 0;
+  if (H.on || !ms) return;
+  H.on = true;
+  const hush = e => { const v = e.target; if (Date.now() < H.until && v && v.tagName === 'VIDEO' && !v.muted) v.muted = true; };
+  for (const k of ['volumechange', 'loadstart', 'loadedmetadata', 'play', 'playing']) document.addEventListener(k, hush, true);
+})(%d)"""
 _MUTE_FADE_JS = r"""((on, levels, stepMs) => {
   const F = window.__adswapFade || (window.__adswapFade = {timer: 0, vids: []});
   const vids = [...document.querySelectorAll('video')];
@@ -589,6 +605,10 @@ class Watchdog:
         if self.muted is not None and "muted" in s and bool(s["muted"]) != bool(self.muted()):
             self.browser.mute(bool(self.muted()))
             ev.append("mute")
+        elif self.muted is not None and s.get("muted") and self.muted():
+            hold = getattr(self.browser, "hold_mute", None)   # collect.py's wrapper has none and needs none
+            if hold:
+                hold(True)
         if s.get("ended"):  # an ended video is also paused: check this first, play() would restart it from 0:00
             self._progress_at, self._paused_at, self._paused_since = now, None, None
             return ev

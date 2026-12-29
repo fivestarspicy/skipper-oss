@@ -64,3 +64,25 @@ def test_a_picture_never_flashes_the_tv_and_only_judges_channels(monkeypatch):
     rect.update(y=200, url="https://tv.youtube.com/welcome/")
     n = len(sent)
     assert b.frame() is None and len(sent) == n                          # not even a picture
+
+
+def test_the_mute_hold_is_renewed_during_a_break_and_dropped_first_on_unmute(monkeypatch):
+    from adswap import player
+    b, seen = player.Browser.__new__(player.Browser), []
+    monkeypatch.setattr(b, "eval", lambda js: seen.append(js))
+    b.mute(True)
+    b.mute(False)
+    holds = [js for js in seen if "__adswapHold" in js]
+    assert holds[0].endswith("(10000)") and holds[1].endswith("(0)") and seen.index(holds[1]) == 2   # before the unmute
+    covered, held = [True], []
+
+    class B:
+        def eval(self, js): return None
+        def hold_mute(self, on): held.append(on)
+        def mute(self, on): held.append(("mute", on))
+    dog = player.Watchdog(B(), muted=lambda: covered[0])
+    dog.step({"t": 1.0, "muted": True, "paused": False, "rs": 4})
+    assert held == [True]
+    covered[0] = False
+    dog.step({"t": 2.0, "muted": False, "paused": False, "rs": 4})
+    assert held == [True]
