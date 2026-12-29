@@ -18,9 +18,9 @@ It's a working prototype, not a finished product. The detector is well tested on
 
 ## How well it works
 
-Measured offline on 49 recorded broadcasts (NFL, college football, NBA, WNBA, MLB, NHL across ABC/ESPN, FOX, CBS, NBC, TNT, TBS and others), with games held out from training:
+Measured offline on 44 recorded broadcasts (NFL, college football, NBA, WNBA, MLB, NHL across ABC/ESPN, FOX, CBS, NBC, TNT, TBS and others), each scored by a model that never saw that game:
 
-- about **97–98% of ad seconds hidden**, with about **1–2% of game seconds wrongly hidden** (mostly the first few seconds after a break ends);
+- about **95% of ad time hidden**, with about **3% of game time hidden by mistake** (mostly the first few seconds after a break ends). That counts every second. Leave out the 5 seconds either side of each switch and it's about 97% and under 2%;
 - basketball is the weakest sport, and NBA TV is the hardest network (it fills breaks with highlights of other games);
 - first real-time run on a Pi 5 (3.2 h game replay): 95.5% of ad seconds covered, 2.1% of game covered, the same as the offline replay of the same frames.
 
@@ -102,7 +102,7 @@ cd pi && ../.venv/bin/python -m pytest -q tests
 
 ## Legal and terms of service
 
-This project only mutes and covers a stream you are already watching. It does not record, copy, skip ahead or decrypt anything. Automating a streaming service's web player may still go against that service's terms of service, so check before you use it, and get legal advice before selling anything built on it. Provided as-is, without warranty (see LICENSE).
+This project only mutes and covers a stream you are already watching. It never decrypts anything, and by default it does not record, copy or skip ahead. Two options change that, and both are off unless you turn them on: `--record` saves the frames the detector looked at, and `--skip-maps` jumps past breaks in a DVR recording. Automating a streaming service's web player may still go against that service's terms of service, so check before you use it, and get legal advice before selling anything built on it. Provided as-is, without warranty (see LICENSE).
 
 ## Names
 
