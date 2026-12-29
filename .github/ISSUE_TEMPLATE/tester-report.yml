@@ -1,0 +1,69 @@
+name: Something broke
+description: Setup got stuck, an ad got through, the game got covered, or anything else
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for trying Skipper. Short answers are fine.
+
+        **Everyone can read this page.** Leave out passwords, email addresses and account details, the remote's link or QR code, and your Wi-Fi name. Check photos for them too.
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened?
+      description: What did you see, and what did you expect? A photo of the TV helps, if nothing private is on it.
+    validations:
+      required: true
+  - type: dropdown
+    id: where
+    attributes:
+      label: Where did it go wrong?
+      options:
+        - Installing or first setup
+        - Signing in to YouTube TV
+        - An ad wasn't covered
+        - The game got covered
+        - Sound
+        - The phone remote
+        - An update
+        - Something else
+    validations:
+      required: true
+  - type: dropdown
+    id: pi
+    attributes:
+      label: Which Pi?
+      options:
+        - Pi 5, 4 GB
+        - Pi 5, 8 GB or more
+        - Pi 4
+        - Something else
+    validations:
+      required: true
+  - type: dropdown
+    id: how
+    attributes:
+      label: How did you install it?
+      options:
+        - SD card image
+        - The one-line command
+        - Something else
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Which version?
+      description: "`skipper version` on the Pi shows it. If you can't, the day you downloaded it is fine."
+  - type: input
+    id: game
+    attributes:
+      label: Which game and channel?
+      description: Only if it's about an ad or the picture. The rough time helps too.
+  - type: textarea
+    id: doctor
+    attributes:
+      label: What does `skipper doctor` say?
+      description: If you can open a terminal on the Pi, run it and paste the result. It can show your Pi's user name, so change that if you'd rather not share it. Skip this if you can't.
+      render: text
