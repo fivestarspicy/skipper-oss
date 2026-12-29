@@ -43,20 +43,27 @@ def test_quiet_profile_keeps_the_rest_of_the_settings(tmp_path):
     assert not player.quiet_profile(str(tmp_path)) and prefs.read_text() == "not json"
 
 
-def test_only_channels_and_recordings_are_judged():
-    """the home page and the signed-out page play previews: the cover came up over the menus because of them."""
-    import json
-    import shutil
-    import subprocess
+def test_a_picture_never_flashes_the_tv_and_only_judges_channels(monkeypatch):
+    import base64
 
-    import pytest
+    import cv2
+    import numpy as np
 
     from adswap import player
-    if not shutil.which("node"):
-        pytest.skip("needs node")
-    js = """const document = {querySelectorAll: () => [{readyState: 4, getBoundingClientRect: () => ({x: 0, y: 0, width: 1920, height: 1080})}]};
-      const scrollX = 0, scrollY = 0; let location;
-      console.log(JSON.stringify(["/", "/live", "/welcome/", "/watch/abc", "/watch/abc?vpp=x"].map(p => {
-        location = new URL("https://tv.youtube.com" + p); return !!(%s); })))""" % player._VIDEO_RECT_JS
-    out = subprocess.run(["node", "-e", js], capture_output=True, text=True, check=True).stdout
-    assert json.loads(out) == [False, False, False, True, True]
+    page = np.zeros((1080, 1920, 3), np.uint8)
+    page[200:740, 100:1060] = 255
+    jpg = base64.b64encode(cv2.imencode(".jpg", page)[1].tobytes()).decode()
+    b, sent = player.Browser.__new__(player.Browser), []
+    rect = {"x": 100, "y": 200, "w": 960, "h": 540, "vw": 1920, "vh": 1080, "url": player.WATCH_PREFIX + "abc"}
+    monkeypatch.setattr(b, "eval", lambda js: rect)
+    monkeypatch.setattr(b, "call", lambda m, **kw: sent.append(kw) or {"data": jpg})
+    img = b.frame()
+    assert "clip" not in sent[0] and img.shape[:2] == (360, 640) and img.mean() > 250
+    rect["url"] = player.WATCH_PREFIX + "/abc?vpp=0gEEEgIwAQ"               # a recording, or a game started over
+    assert b.frame().shape[:2] == (360, 640)
+    rect["y"] = 1070                                                     # scrolled off the screen
+    assert b.frame() is None
+    n = len(sent)
+    for menu in ("", "live", "welcome/", "library"):
+        rect.update(y=200, url="https://tv.youtube.com/" + menu)
+        assert b.frame() is None and len(sent) == n                      # not even a picture
