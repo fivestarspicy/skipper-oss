@@ -12,16 +12,17 @@ work), a 16 GB or bigger microsd card, a tv with hdmi, a phone, and a youtube tv
    say **no**: skipper sets up the wi-fi, the user and the password itself. (balenaetcher works too.)
 3. **plug it in**: card in the pi, pi into the tv (the hdmi port next to the power on a pi 5), then power. the first
    start takes a minute or two (it grows the card's filesystem and restarts once).
-4. **follow the tv**:
-   - *wi-fi.* the tv shows a qr code. scan it with your phone's camera: the phone joins `Skipper-xxxx`, the box's own
-     temporary wi-fi, and a setup page opens. pick your home wi-fi and type its password. the box joins it and the
-     tv says so. (wrong password: the tv says that too and the hotspot comes back, try again. a network cable instead
-     of wi-fi skips this step.)
-   - *youtube tv.* the tv shows a second qr code. with your phone back on your home wi-fi, scan it: the phone shows a
-     live picture of the tv. tap the picture to click on the tv, type in the box to type on it. sign in to youtube tv
-     the way you normally would. (a usb keyboard and mouse plugged into the pi work too.)
-   - *done.* the phone shows the box's name, its admin password, and the link to the phone remote. open the remote
-     and add it to your home screen.
+4. **follow the tv and your phone.** four steps, and both screens say which one you're on:
+   1. *wi-fi.* scan the code on the tv with your phone's camera. the phone joins `Skipper-xxxx`, the box's own temporary
+      wi-fi, and a setup page opens. pick your home wi-fi and type its password. wrong password? the tv says so, and you
+      can try again. (a network cable instead of wi-fi skips this step.)
+   2. *sign in.* with your phone back on your home wi-fi, scan the second code. the phone asks what google's page on the
+      tv asks, one question at a time: your email, your password, then google's own second step (a code, or "yes" on your
+      phone). below it is a live picture of the tv that you can tap, for anything else. (a usb keyboard and mouse
+      plugged into the pi work too.)
+   3. *remote.* your phone is the remote. add it to your home screen, so it's one tap away.
+   4. *pick a game.* the remote lists sports that are on now, or the sports channels when it doesn't spot a game. the
+      first list can take a few minutes, and "refresh" reads it again.
 
 that's it: skipper starts with the pi, covers the breaks, and installs new versions overnight (rolling back by
 itself if one doesn't start). see [updates.md](updates.md).

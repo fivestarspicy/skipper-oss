@@ -207,6 +207,13 @@ class HealerLadderTests(unittest.TestCase):
             drive(self.clock, self.h, 10)
         self.assertEqual(self.tab.actions(), ["reload"])
 
+    def test_leaving_a_channel_takes_the_cover_down_once(self):
+        drive(self.clock, self.h, 10)
+        before = len(self.downs)
+        self.tab.url, self.tab.has_video = GUIDE, False
+        drive(self.clock, self.h, 60)
+        self.assertEqual(len(self.downs), before + 1)
+
     def test_non_watch_page_is_left_alone_and_logged_once(self):
         self.tab.url = GUIDE
         self.tab.has_video = False

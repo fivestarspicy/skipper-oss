@@ -343,6 +343,18 @@ def is_sports(title, sub=""):
     return bool(title) and not NOT_SPORTS.search(title) and (_matchup(title) or bool(LEAGUES.search(title)) or bool(LEAGUES.search(sub or "")))
 
 
+# by name, so there is something to tap when no game is on. national ones only
+SPORTS_CHANNEL = re.compile(r"\b(espn\w*|fs1|fs2|fox sports|(nfl|nba|nhl|mlb|big ten|sec|acc|olympic) (network|channel|tv)|redzone|"
+                            r"golf|tennis|bein|sports?|soccer)\b", re.I)
+
+
+def is_game(a):
+    """an airing that reads like two sides playing. a guess from the title: a rerun looks the same, and a game with an
+    odd title is missed, so nothing may say "no games are on" because of this."""
+    t, s = (a or {}).get("title") or "", (a or {}).get("sub") or ""
+    return bool(t) and not NOT_SPORTS.search(t) and not re.search(r"\b(movie|film)\b", s, re.I) and _matchup(t)
+
+
 def resolve_href(href):
     """a guide href ("watch/ID?vp=..." as given, query string kept exactly) -> absolute watch url, or None."""
     if not isinstance(href, str):
@@ -409,8 +421,14 @@ def favorites_of(channels, favorites):
 
 
 def sections(channels, favorites):
-    """what the page lists: live sports first, then favourites (in the given order), then everything."""
-    return {"sports": [c["key"] for c in channels if c.get("sports")],
+    """what the page lists: sports on now (what looks like a game first), then favourites (in the given order), then
+    everything. for when no game was found: "stations", the sports channels, the ones with a game up next ("soon") first."""
+    on = [c for c in channels if c.get("sports")]
+    games = [c["key"] for c in on if is_game(c.get("now"))]
+    st = [c for c in channels if SPORTS_CHANNEL.search(c["name"]) and not NOT_SPORTS.search(c["name"])]
+    soon = [c["key"] for c in channels if is_game(c.get("next"))]
+    return {"sports": games + [c["key"] for c in on if c["key"] not in games], "games": games, "soon": soon,
+            "stations": [c["key"] for c in sorted(st, key=lambda c: c["key"] not in soon)],
             "favorites": [c["key"] for c in favorites_of(channels, favorites)],
             "all": [c["key"] for c in sorted(channels, key=lambda c: c["name"].lower())]}
 
@@ -543,6 +561,12 @@ class Guide:
             self.refreshing = False
             self._lock.release()
 
+    def partial(self, rows):
+        """what a first, slow read has so far, so the page can fill in. an older complete list beats half a new one."""
+        if self.fetched_at is None:
+            self.scraped = build_channels(rows)
+            self._merge()
+
     def due(self, every_s=GUIDE_EVERY_S, retry_s=300.0):
         """old enough to refresh. after a failure (chromium down, signed out) wait retry_s: no tab every minute."""
         now = self.clock()
@@ -551,14 +575,18 @@ class Guide:
         return self.fetched_at is None or now - self.fetched_at >= every_s
 
 
-def scrape_guide(cdp, ids, sleep=time.sleep, clock=time.monotonic, timeout_s=150.0, settle=3):
-    """all guide rows from a scratch tab. waits until the row count has stopped growing for `settle` polls."""
+def scrape_guide(cdp, ids, sleep=time.sleep, clock=time.monotonic, timeout_s=150.0, settle=3, partial=None):
+    """all guide rows from a scratch tab. waits until the row count has stopped growing for `settle` polls. partial gets
+    the rows so far, at most every 10 s: reading them is work for a small pi."""
     with scratch_tab(cdp, ids) as tab:
-        t0, last, same = clock(), -1, 0
+        t0, last, same, told = clock(), -1, 0, None
         while clock() - t0 < timeout_s:
             sleep(1.0)
             n = tab.eval(GUIDE_COUNT_JS) or 0
             same = same + 1 if n == last and n > 0 else 0
+            if partial and n > max(last, 0) and (told is None or clock() - told >= 10):
+                partial(tab.eval(GUIDE_JS) or [])
+                told = clock()
             last = n
             if same >= settle:
                 break
@@ -733,7 +761,8 @@ class Remote:
                 cdp.close()
 
     def _scrape(self):
-        return self._with_scratch(lambda cdp: scrape_guide(cdp, self.scratch_ids, sleep=self.sleep, clock=self.mono))
+        return self._with_scratch(lambda cdp: scrape_guide(cdp, self.scratch_ids, sleep=self.sleep, clock=self.mono,
+                                                           partial=self.guide.partial))
 
     def cleanup(self):
         """at startup: close scratch tabs an earlier run left behind."""

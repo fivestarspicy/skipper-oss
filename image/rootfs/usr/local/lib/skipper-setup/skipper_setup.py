@@ -79,6 +79,7 @@ RETRY_SAVED_S = 300       # while it does, and no phone is using the page: try t
 CARE_EVERY_S = 5
 SIGNED_OUT_S = 60         # the tv has to sit on the signed-out page this long before we say so
 CARD_S = 120              # how long the remote's qr code stays on the tv after a start
+WIDEVINE_S = 120          # how long a fresh chromium gets to download its copy protection module
 CARD_MIN_S = 20           # at first setup it stays at least this long, even if a channel is on already
 TOLD_S = 30               # "you're all set", once a channel is on
 PHONE_QUIET_S = 20        # the phone page asks every 1.5 s; quiet for this long = nobody has it open
@@ -340,6 +341,9 @@ class Units:
         self.user_ctl("stop", *USER_UNITS)
         self.user_ctl("start", "skipper-setup-screen.service")
 
+    def restart_browser(self):
+        self.user_ctl("restart", "adswap-chromium.service")
+
     def card(self, on):
         self.user_ctl("restart" if on else "stop", "skipper-card.service")
 
@@ -536,6 +540,14 @@ class Tv:
         self.call("Input.insertText", text=text)
         self.key("Enter")
 
+    def can_play(self):
+        """False if chromium says it can't play protected video (youtube tv: "this video format is not supported").
+        None if it can't be asked right now."""
+        try:
+            return self.call("Runtime.evaluate", expression=CAN_PLAY_JS, awaitPromise=True, returnByValue=True)["result"].get("value")
+        except Exception:
+            return None
+
     def press_signin(self):
         at = self.call("Runtime.evaluate", expression=SIGNIN_BUTTON_JS, returnByValue=True).get("result", {}).get("value")
         if not at:
@@ -562,13 +574,14 @@ FIELD_JS = """
   const seen = e => { const r = e.getBoundingClientRect(), s = getComputedStyle(e);
     return r.width > 20 && r.height > 8 && s.visibility !== "hidden" && s.opacity !== "0" && !e.closest('[aria-hidden="true"]'); };
   const words = e => (e ? e.innerText || e.textContent || "" : "").replace(/\\s+/g, " ").trim();
-  const field = [...document.querySelectorAll("input")].find(e => /^(email|password|tel|text|number)$/.test(e.type)
+  const boxes = [...document.querySelectorAll("input")].filter(e => /^(email|password|tel|text|number)$/.test(e.type)
     && !e.disabled && !e.readOnly && e.tabIndex >= 0 && seen(e));
+  const field = boxes.find(e => !e.value) || boxes[0];      // a captcha turns up under an email that's already there
   const label = field ? (field.getAttribute("aria-label") || words(field.labels && field.labels[0]) || field.placeholder || "").slice(0, 80) : "";
 """
 PAGE_JS = "(() => {" + FIELD_JS + """
   const said = !field ? "" : [...(field.getAttribute("aria-describedby") || "").split(" ").map(i => i && document.getElementById(i)),
-    ...document.querySelectorAll('[role="alert"], [aria-live="assertive"]')].filter(e => e && seen(e)).map(words).find(t => t) || "";
+    ...document.querySelectorAll('[role="alert"], [aria-live="assertive"], [aria-live="polite"]')].filter(e => e && seen(e)).map(words).find(t => t) || "";
   return {url: location.origin + location.pathname, ready: document.readyState === "complete",
           heading: words([...document.querySelectorAll("h1")].find(seen)).slice(0, 120),
           field: field ? {label, type: field.type} : null, said: said.slice(0, 200)};
@@ -586,12 +599,19 @@ SIGNIN_BUTTON_JS = "(() => {" + FIELD_JS + """
   const r = b.getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]; })()"""
 
 
+CAN_PLAY_JS = """location.protocol !== "https:" ? null : !navigator.requestMediaKeySystemAccess ? false :
+  navigator.requestMediaKeySystemAccess("com.widevine.alpha", [{initDataTypes: ["cenc"],
+    videoCapabilities: [{contentType: 'video/mp4; codecs="avc1.42E01E"'}]}]).then(() => true, () => false)"""
+
+
 def page_kind(p):
     """what the phone should show for a PAGE_JS answer:
     loading   nothing on the tv yet
     welcome   youtube tv's signed-out page, with its "sign in" button
     field     google wants something typed: "secret" (a password), "code" (the second step) or "text"
     approve   google asked their phone, or wants to
+    captcha   the letters in a picture
+    blocked   google won't let this browser sign in
     passkey   can't work from here: "try another way"
     picture   anything else: they tap the picture of the tv
     """
@@ -601,6 +621,10 @@ def page_kind(p):
     if u.hostname != "accounts.google.com":
         return "loading"
     f, second = p.get("field"), re.search(r"/challenge/(\w+)", u.path)
+    if "/rejected" in u.path or "/deniedsigninrejected" in u.path:
+        return "blocked"
+    if f and re.search(r"text you (hear|see)|captcha", f.get("label", ""), re.I):
+        return "captcha"
     if f:
         return "secret" if f["type"] == "password" else "code" if second else "text"
     if not second:
@@ -721,6 +745,7 @@ class Setup:
         self.ask_file = Path(ask_file)
         self.remote_card = "off"  # "due" -> the clock when it went up -> "off"
         self.phone_seen = float("-inf")
+        self.plays = False        # chromium has said it can play youtube tv, or was restarted because it couldn't
         self.told_at = None       # when the tv said "you're all set"
         self.tv_seen = self.clock() + TV_GRACE_S - TV_SEEN_S   # last time the tv page asked for its state
         self.text_at = 0.0
@@ -801,6 +826,8 @@ class Setup:
             self.check_signed_in()
         elif self.phase == "done" and self.clock() - self.done_at > LINGER_S:
             self.stop.set()
+        elif self.phase == "done":
+            self.check_plays()
 
     def tv_text(self):
         """the tv page as plain text, for when the graphical one didn't start. "" = nothing to show."""
@@ -865,6 +892,19 @@ class Setup:
             self.set(phase="signin", signin_since=self.clock())
             self.units.to_signin()
         return True
+
+    def check_plays(self):
+        """chromium can download its copy protection module after it started, and only load it at the next start (see
+        find_widevine in adswap/player.py). then every channel is an error until someone restarts it: do that, once."""
+        if self.plays or self.clock() - self.signin_since < WIDEVINE_S:
+            return
+        can = self.tv.can_play()
+        if can is None:
+            return
+        self.plays = True
+        if not can:
+            log.warning("chromium can't play youtube tv yet: restarting it once")
+            self.units.restart_browser()
 
     def check_signed_in(self):
         if self.clock() - self.signin_since > SIGNIN_TIMEOUT_S:

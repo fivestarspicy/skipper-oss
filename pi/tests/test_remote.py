@@ -303,6 +303,19 @@ class Tabs(unittest.TestCase):
         self.assertEqual((emu[0][1], emu[0][2]["height"]), ("SESS1", 30000))   # only ever on the scratch session
         self.assertEqual(cdp.methods()[-1], "Target.closeTarget")
 
+    def test_a_first_slow_read_fills_the_list_in_as_it_comes(self):
+        counts, clock, seen = iter([0, 2, 3, 4, 4, 4, 4]), [0.0], []
+        cdp = FakeCdp(evals={remote.GUIDE_COUNT_JS: lambda js: next(counts), remote.GUIDE_JS: rows()})
+        remote.scrape_guide(cdp, set(), sleep=lambda s: clock.__setitem__(0, clock[0] + 6), clock=lambda: clock[0], partial=seen.append)
+        self.assertEqual(len(seen), 2)                  # not at every step: reading the rows is work too
+        with tempfile.TemporaryDirectory() as d:
+            g = Guide(Path(d) / "guide.json", rows)
+            g.partial(rows()[:1])
+            self.assertEqual((len(g.listed()), g.fetched_at), (1, None))
+            g.refresh()
+            g.partial(rows()[:1])
+            self.assertEqual(len(g.listed()), 4)        # half a new list never replaces a complete one
+
     def test_scrape_gives_a_slow_pi_time(self):
         clock, polls = [0.0], [0]
 
@@ -321,6 +334,23 @@ class Tabs(unittest.TestCase):
                        {"targetId": "tv", "type": "page", "url": "https://tv.youtube.com/watch/abc"}]
         self.assertEqual(remote.close_leftover_scratch(cdp), 1)
         self.assertEqual([c[2] for c in cdp.calls if c[0] == "Target.closeTarget"], [{"targetId": "old"}])
+
+
+class Games(unittest.TestCase):
+    def test_what_reads_like_a_game(self):
+        for t, sub, want in (("Otters at Badgers", "", True), ("Duke vs. UNC", "Basketball", True), ("Football Tonight", "Football", False),
+                             ("Kramer vs. Kramer", "Movie, 1979", False), ("Murder at the Lighthouse", "", False), ("", "", False)):
+            self.assertEqual(remote.is_game({"title": t, "sub": sub}), want, t)
+        self.assertFalse(remote.is_game(None))
+
+    def test_games_first_and_sports_channels_when_there_are_none(self):
+        def ch(name, now, nxt=None):
+            return {"name": name, "href": W1, "airings": [airing(now, live=True)] + ([airing(nxt, "7:30 PM")] if nxt else [])}
+        s = remote.sections(remote.build_channels([ch("ESPN", "Football Tonight"), ch("KING 5", "Otters at Badgers")]), [])
+        self.assertEqual((s["games"], s["sports"]), (["king-5"], ["king-5", "espn"]))
+        s = remote.sections(remote.build_channels([ch("ESPN", "Talk Hour"), ch("KING 5", "Evening Newsish"), ch("FS1", "Studio", "Otters at Badgers"),
+                                                   ch("Fox News", "Panel"), ch("Golf Channel", "Lessons")]), [])
+        self.assertEqual((s["games"], s["soon"], s["stations"]), ([], ["fs1"], ["fs1", "espn", "golf-channel"]))
 
 
 # ---------- guide refresh ----------
@@ -490,6 +520,24 @@ class Actions(Base):
         for prefix in remote.BUTTONS.values():
             for word in ("library", "record", "dvr", "setting", "account", "buy", "purchase"):
                 self.assertNotIn(word, prefix.lower())
+
+    def test_the_guide_waits_for_the_sign_in_then_loads_at_once(self):
+        urls = ["https://tv.youtube.com/welcome/", "https://accounts.google.com/v3/signin/identifier", "https://tv.youtube.com/live"]
+        tries, waits = [], []
+
+        class Stop:
+            def is_set(self):
+                return not urls
+
+            def wait(self, s):
+                waits.append(s)
+                urls.pop(0)
+        with mock.patch.object(self.r, "now_playing", lambda *a, **k: ({"url": urls[0]}, None)), \
+                mock.patch.object(self.r.guide, "due", lambda *a: True), \
+                mock.patch.object(self.r.guide, "refresh", lambda: tries.append(urls[0])):
+            self.r.guide_loop(Stop())
+        self.assertEqual(tries, ["https://tv.youtube.com/live"])
+        self.assertLessEqual(max(waits[:2]), 5)
 
     def test_the_password_is_asked_for_but_never_sent(self):
         with mock.patch.object(remote, "CARD_DIR", self.d / "nope"), self.assertRaises(remote.ActionError):

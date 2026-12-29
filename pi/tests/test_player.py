@@ -41,3 +41,22 @@ def test_quiet_profile_keeps_the_rest_of_the_settings(tmp_path):
     assert p["mine"] == 1 and p["profile"]["name"] == "x" and p["profile"]["password_manager_enabled"] is False
     prefs.write_text("not json")
     assert not player.quiet_profile(str(tmp_path)) and prefs.read_text() == "not json"
+
+
+def test_only_channels_and_recordings_are_judged():
+    """the home page and the signed-out page play previews: the cover came up over the menus because of them."""
+    import json
+    import shutil
+    import subprocess
+
+    import pytest
+
+    from adswap import player
+    if not shutil.which("node"):
+        pytest.skip("needs node")
+    js = """const document = {querySelectorAll: () => [{readyState: 4, getBoundingClientRect: () => ({x: 0, y: 0, width: 1920, height: 1080})}]};
+      const scrollX = 0, scrollY = 0; let location;
+      console.log(JSON.stringify(["/", "/live", "/welcome/", "/watch/abc", "/watch/abc?vpp=x"].map(p => {
+        location = new URL("https://tv.youtube.com" + p); return !!(%s); })))""" % player._VIDEO_RECT_JS
+    out = subprocess.run(["node", "-e", js], capture_output=True, text=True, check=True).stdout
+    assert json.loads(out) == [False, False, False, True, True]

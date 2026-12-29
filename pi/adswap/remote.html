@@ -172,6 +172,9 @@ h2 { font-size: 15px; font-weight: 600; color: var(--dim); margin: 20px 0 4px; }
 .empty { text-align: center; padding: 44px 12px; color: var(--dim); }
 .empty strong { display: block; color: var(--text); font-size: 19px; margin-bottom: 6px; }
 .pill { min-height: 44px; padding: 0 20px; border-radius: 22px; background: var(--fill); font-weight: 600; margin-top: 18px; color: var(--text); }
+.fresh { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 44px; font-size: 14px; color: var(--dim); }
+.fresh .pill { margin: 0; flex: none; min-height: 44px; padding: 0 18px; font-size: 15px; }
+.fresh .pill:disabled { opacity: .45; }
 .ghost { height: 44px; border-radius: 12px; background: var(--fill); margin: 12px 0; animation: breathe 1.6s ease-in-out infinite; }
 
 /* settings + teach */
@@ -654,6 +657,9 @@ function render() {
   peekOk = !!a.peek;
   if (!peekOk) { $("peek").classList.remove("on"); $("under").classList.remove("on"); }
   $("under").classList.toggle("on", peekOk && covered && !!peekUrl);
+  document.querySelectorAll(".fresh").forEach(freshen);
+  if (first.at === "game" && first.busy !== !!g.refreshing) { first.busy = !!g.refreshing; first.show("game"); }
+  refreshIfOld();
   if (g.fetched_at !== guideAt || (guide && g.count !== guide.channels.length)) loadGuide();
   else if (guide && !guide.channels.length) drawGuide();
   if (curKey !== key) { curKey = key; markCurrent(); }
@@ -864,7 +870,7 @@ $("teach").addEventListener("click", () => { buzz(); learn.open(true); });
 $("sw").addEventListener("click", () => { const on = $("sw").getAttribute("aria-checked") === "true"; buzz(); act(on ? "adswap_off" : "adswap_on", null, {enabled: !on}); });
 $("nerd").addEventListener("click", () => { const on = $("nerd").getAttribute("aria-checked") === "true"; buzz(); act(on ? "nerd_off" : "nerd_on", null, {nerd: !on}); });
 $("nerdOpen").addEventListener("click", () => { location.href = "/nerd"; });
-$("refresh").addEventListener("click", async () => { buzz(); if (await act("refresh_guide")) say("Updating your channels"); });
+$("refresh").addEventListener("click", refreshGuide);
 // two taps for what you can't take back: the second one within 3 s
 function twice(id, label, go) {
   const old = $(label).textContent;
@@ -904,11 +910,33 @@ function card(c) {
   b.addEventListener("click", () => tune(c));
   return b;
 }
-function row(c) {
+// how old the list is, and a way to read it again, wherever the list is
+function fresh() {
+  const e = el("div", "fresh"), b = el("button", "pill press", "Refresh");
+  b.addEventListener("click", refreshGuide);
+  e.append(el("span"), b); freshen(e);
+  return e;
+}
+function freshen(e) {
+  const g = state && state.guide || {}, text = g.refreshing ? "Getting your channels. This can take a few minutes." : g.error ? "Couldn't read the channels last time. " + (g.fetched_at ? "These are from " + ago(g.age_s) + "." : "Some may be missing.") : g.fetched_at ? "Updated " + ago(g.age_s) : "Getting your channels";
+  if (e.firstChild.textContent !== text) e.firstChild.textContent = text;
+  e.lastChild.disabled = !!g.refreshing || !!g.signed_out;
+}
+async function refreshGuide() { buzz(); const j = await act("refresh_guide"); if (j) say(/just refreshed/.test(j.msg || "") ? "Your channels are up to date" : "Getting your channels"); }
+// opened with an old list (the box was off, or it couldn't be read): ask for a new one. quietly, nobody tapped anything
+let openedAt = Date.now();
+function refreshIfOld() {
+  const g = state && state.guide;
+  if (!openedAt || !g || g.refreshing || g.signed_out) return;
+  openedAt = 0;
+  if (g.fetched_at && g.age_s > 900) api("/api/action", {action: "refresh_guide"}).catch(() => {});
+}
+document.addEventListener("visibilitychange", () => { if (!document.hidden) openedAt = Date.now(); });
+function row(c, soon) {
   const b = el("button", "ch"); b.dataset.key = c.key;
   const s = el("span"), can = c.url || c.join;
   s.appendChild(el("strong", "", c.name));
-  s.appendChild(el("small", "", !can ? "Only from the TV itself" : c.now && c.now.title || "Live"));
+  s.appendChild(el("small", "", !can ? "Only from the TV itself" : soon === true ? "Next" + (c.next.time ? ", " + c.next.time : "") + ": " + c.next.title : c.now && c.now.title || "Live"));
   b.appendChild(s); b.appendChild(bars());
   if (c.next && c.next.time && can) b.title = "Next, " + c.next.time + ": " + c.next.title;
   b.disabled = !can;
@@ -919,18 +947,18 @@ function noChannels(where) {
   const g = state && state.guide;
   if (g && g.signed_out) return el("p", "", "Sign in to YouTube TV on the TV first. Your channels show up here right after.");
   const busy = !g || g.refreshing || (!g.error && g.fetched_at == null);
-  if (where === "strip") return el("p", "", busy ? "Reading your channels from YouTube TV" : "Your channels aren't here yet. Skipper keeps trying.");
+  if (where === "strip") return el("p", "", busy ? "Reading your channels from YouTube TV" : "Your channels aren't here yet. Pull this up to refresh.");
   const box = el("div");
   if (busy) {
-    box.appendChild(el("p", "note", "Reading your channels from YouTube TV. The first time can take a few minutes."));
+    box.appendChild(el("p", "note", "Getting your channels from YouTube TV. They show up here by themselves. The first time can take a few minutes."));
     for (let i = 0; i < 7; i++) box.appendChild(el("div", "ghost"));
     return box;
   }
   box.className = "empty";
-  box.appendChild(el("strong", "", "No channels yet"));
+  box.appendChild(el("strong", "", "Couldn't get your channels"));
   box.appendChild(el("span", "", "Skipper tries again by itself every few minutes. Until then, pick a channel on the TV."));
-  const again = el("button", "pill press", "Try now");
-  again.addEventListener("click", () => { buzz(); act("refresh_guide"); });
+  const again = el("button", "pill press", "Refresh");
+  again.addEventListener("click", refreshGuide);
   box.appendChild(el("br")); box.appendChild(again);
   return box;
 }
@@ -946,16 +974,18 @@ function drawGuide() {
   }
   const by = new Map(guide.channels.map(c => [c.key, c])), sec = guide.sections;
   const pick = keys => keys.map(k => by.get(k)).filter(Boolean);
-  const out = [], add = (title, cs, make) => { if (cs.length) { out.push(el("h2", "", title)); cs.forEach(c => out.push(make(c))); } };
+  const out = [], add = (title, cs, make) => { if (cs.length) { out.push(el("h2", "", title)); cs.forEach(c => out.push(make(c, false))); } };
   if (q) {
     const hit = pick(sec.all).filter(c => (c.name + " " + (c.now ? c.now.title + " " + c.now.sub : "") + " " + (c.next ? c.next.title : "")).toLowerCase().includes(q));
     if (hit.length) hit.forEach(c => out.push(row(c)));
     else { const e = el("div", "empty"); e.appendChild(el("strong", "", "Nothing found")); e.appendChild(el("span", "", "Try a team, a show or a channel name.")); out.push(e); }
   } else {
-    add("Live games", pick(sec.sports), row); add("Favorites", pick(sec.favorites.filter(k => !sec.sports.includes(k))), row); add("All channels", pick(sec.all), row);
+    out.push(fresh());
+    if (sec.games.length) add("Sports on now", pick(sec.sports), row);
+    else { const soon = new Set(sec.soon); add("Sports channels", pick([...new Set(sec.sports.concat(sec.stations))]), c => row(c, soon.has(c.key))); } add("Favorites", pick(sec.favorites.filter(k => !sec.sports.includes(k))), row); add("All channels", pick(sec.all), row);
   }
   list.replaceChildren(...out);
-  const seen = new Set(), quick = pick(sec.sports.concat(sec.favorites)).filter(c => (c.url || c.join) && !seen.has(c.key) && seen.add(c.key)).slice(0, 12);
+  const seen = new Set(), quick = pick(sec.sports.concat(sec.games.length ? [] : sec.stations, sec.favorites)).filter(c => (c.url || c.join) && !seen.has(c.key) && seen.add(c.key)).slice(0, 12);
   strip.replaceChildren(...(quick.length ? quick : pick(sec.all).filter(c => c.url).slice(0, 12)).map(card));
   if (first.at === "game") first.show("game");
   markCurrent();
@@ -1164,12 +1194,16 @@ const first = {
       this.button("go press", "I saved it", () => this.show("game")), this.button("later", "Not now", () => this.show("game")), lost];
   },
   game() {
-    const out = [el("h1", "", "Pick a game"), el("p", "", "Tap one and it opens on your TV.")];
-    if (!guide || !guide.channels.length) out.push(noChannels());
+    const has = guide && guide.channels.length, games = has && guide.sections.games.length, busy = state && state.guide.refreshing;
+    const out = [el("h1", "", has && !games && !busy ? "Pick a channel" : "Pick a game")];
+    if (has) out.push(el("p", "", games || busy ? "Tap one and it opens on your TV." : "Skipper didn't spot a game in the guide right now, so here are the sports channels. Tap one to try it."));
+    if (!has) out.push(noChannels());
     else {
       const by = new Map(guide.channels.map(c => [c.key, c])), sec = guide.sections, seen = new Set();
-      const list = sec.sports.concat(sec.favorites, sec.all).map(k => by.get(k)).filter(c => c && (c.url || c.join) && !seen.has(c.key) && seen.add(c.key)).slice(0, 8);
-      list.forEach(c => { const r = row(c); r.addEventListener("click", () => this.show("set")); out.push(r); });
+      const soon = new Set(games ? [] : sec.soon);
+      out.push(fresh());
+      const list = sec.sports.concat(games ? [] : sec.stations, sec.favorites, sec.all).map(k => by.get(k)).filter(c => c && (c.url || c.join) && !seen.has(c.key) && seen.add(c.key)).slice(0, 8);
+      list.forEach(c => { const r = row(c, soon.has(c.key)); r.addEventListener("click", () => this.show("set")); out.push(r); });
     }
     out.push(this.button("later", state && state.tv && state.tv.watch ? "Keep what's on" : "Later", () => this.show("set")));
     return out;

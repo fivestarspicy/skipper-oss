@@ -191,7 +191,7 @@ function render() {
       <li><span>Your phone or code app, because Google usually <b>checks it's you</b>.</span></li>
     </ol>
     <button class="btn" id="start">Start</button>
-    <p class="note">What you type is encrypted on its way to the TV. Skipper doesn't keep it.</p>`;
+    <p class="note">What you type is encrypted on its way to the TV, and Skipper doesn't keep it. Sharing this Wi-Fi with people you don't trust? Use a USB keyboard on the Pi instead.</p>`;
     $("#start").onclick = async () => { $("#start").disabled = true; $("#start").textContent = "Opening YouTube TV…"; await post("/api/signin"); poll(true); }; return; }
   if (p === "signin") { step(2); page = {kind: "loading"}; app.innerHTML = `
     <div id="ask"></div>
@@ -230,6 +230,8 @@ function update() {
   }
 }
 
+const says = t => t ? "Google says: " + t : "";
+
 // ---------- signing in: one thing at a time, in the words of the page on the tv
 function drawPage() {
   const ask = $("#ask");
@@ -237,22 +239,22 @@ function drawPage() {
   const k = page.kind, key = [k, page.heading, page.label].join("|");
   if (ask.dataset.key === key) {                         // same question: only what google says about the answer changes
     if (page.said && page.said !== ask.dataset.said && Date.now() - sentAt > 1500) {     // not the last try's complaint
-      ask.dataset.said = page.said; $("#err").textContent = page.said; ready(); }
+      ask.dataset.said = page.said; $("#err").textContent = says(page.said); ready(); }
     return;
   }
   ask.dataset.key = key; ask.dataset.said = page.said || "";
-  $("#tv").className = ["picture", "passkey"].includes(k) ? "tapme" : "";
+  $("#tv").className = ["picture", "passkey", "blocked"].includes(k) ? "tapme" : "";
   $(".cap").textContent = $("#tv").className ? "Tap the picture. It clicks on the TV." : "Your TV, live. You can tap it too.";
-  const err = `<div class="err" id="err">${esc(page.said)}</div>`;
+  const err = `<div class="err" id="err" role="alert">${esc(says(page.said))}</div>`;
   if (k === "loading") ask.innerHTML = `<h1>Opening YouTube TV</h1><p class="lead">The first time can take half a minute. The next step shows up here by itself.</p>`;
   else if (k === "welcome") {
     ask.innerHTML = `<h1>Sign in to YouTube TV</h1><p class="lead">This opens Google's sign-in page on your TV.</p>${err}<button class="btn" id="go" style="margin:0 0 18px">Go to sign-in</button>`;
     $("#go").onclick = () => sendIt("/api/press", {}, "Opening…");
-  } else if (["text", "secret", "code"].includes(k)) {
+  } else if (["text", "secret", "code", "captcha"].includes(k)) {
     const secret = k === "secret";
     ask.innerHTML = `
-      <h1>${k === "code" ? "Google wants to check it's you" : secret ? "Now your password" : "Your Google account"}</h1>
-      <p class="lead">${k === "code" ? "Type the code from your text message or code app. This is Google's own second step." : secret ? "The one for your Google account." : "The one that has YouTube TV."}</p>
+      <h1>${k === "captcha" ? "Type the letters you see" : k === "code" ? "Google wants to check it's you" : secret ? "Now your password" : "Your Google account"}</h1>
+      <p class="lead">${k === "captcha" ? "They're in the picture of your TV below, and bigger on the TV." : k === "code" ? "Type the code from your text message or code app. This is Google's own second step." : secret ? "The one for your Google account." : "The one that has YouTube TV."}</p>
       <form id="f" autocomplete="off" novalidate style="margin-bottom:20px">
         <label for="pw">${esc(page.label || page.heading || "Type it here")}</label>
         <div class="field"><input id="pw" type="${secret ? "password" : page.type === "email" ? "email" : "text"}" ${page.type === "tel" || page.type === "number" ? `inputmode="numeric"` : ""}
@@ -269,6 +271,8 @@ function drawPage() {
     };
   } else if (k === "approve") ask.innerHTML = `<h1>Google is asking your phone</h1>
     <p class="lead">Open the notification, or your Gmail or YouTube app, and tap <b>Yes</b>. If the picture below shows a <b>number</b>, tap that number. Then come back here.</p>`;
+  else if (k === "blocked") ask.innerHTML = `<h1>Google won't sign in here</h1>
+    <p class="lead">Google says: ${esc(page.heading || "couldn't sign you in")}. It does this when a browser looks new to it. Your account is fine. Tap <b>Try again</b> on the picture. If it keeps happening, wait an hour, or sign in with a USB keyboard on the Pi.</p>`;
   else if (k === "passkey") ask.innerHTML = `<h1>Skip the passkey</h1><p class="lead">It can't be used on the TV. On the picture, tap <b>Try another way</b>, then choose your password.</p>`;
   else ask.innerHTML = `<h1>${esc(page.heading || "One more thing on the TV")}</h1><p class="lead">Tap what you want on the picture of your TV, just like a touch screen.</p>`;
 }

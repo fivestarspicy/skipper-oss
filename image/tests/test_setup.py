@@ -198,13 +198,27 @@ class FakeNet:
 
 class FakeUnits:
     def __init__(self):
-        self.signin = 0
+        self.signin, self.restarts = 0, 0
+
+    def restart_browser(self):
+        self.restarts += 1
 
     def to_signin(self):
         self.signin += 1
 
 
 class FakeTv:
+    plays = True
+
+    def can_play(self):
+        return self.plays
+
+    def page(self):
+        return {"kind": "secret", "label": "Enter your password", "type": "password", "heading": "", "said": ""}
+
+    def answer(self, text, label, type_):
+        self.typed.append((text, label, type_))
+
     def __init__(self, url=""):
         self.u = url
         self.typed = []
@@ -762,3 +776,101 @@ def test_the_pages_server_opens_and_closes(care):
     assert not web.is_open
     with pytest.raises(OSError):
         req(port, "GET", "/api/tv")
+
+
+# ---------------------------------------------------------------- signing in, one question at a time
+
+G = "https://accounts.google.com/v3/signin/"
+
+
+@pytest.mark.parametrize("url,field,want", [
+    ("", None, "loading"), ("about:blank", None, "loading"), ("https://tv.youtube.com/welcome/", None, "welcome"),
+    (G + "identifier", {"type": "email", "label": "Email or phone"}, "text"), (G + "identifier", None, "picture"),
+    (G + "identifier", {"type": "text", "label": "Type the text you hear or see"}, "captcha"),
+    (G + "challenge/pwd", {"type": "password", "label": "Enter your password"}, "secret"),
+    (G + "challenge/totp", {"type": "tel", "label": "Enter code"}, "code"), (G + "challenge/dp", None, "approve"),
+    (G + "challenge/pk", None, "passkey"), (G + "challenge/selection", None, "picture"), (G + "rejected", None, "blocked"),
+    ("https://accounts.google.com.evil.example/", {"type": "password", "label": ""}, "loading"),
+])
+def test_page_kind(url, field, want):
+    assert ss.page_kind({"url": url, "field": field, "ready": True}) == want
+
+
+def test_a_browser_that_is_not_up_yet_is_loading():
+    def down(url):
+        raise OSError("refused")
+    assert ss.Tv(fetch=down).page()["kind"] == "loading"
+
+
+def test_an_answer_only_goes_in_the_box_it_was_meant_for(monkeypatch):
+    tv, sent, same = ss.Tv(), [], [False]
+
+    def call(method, **params):
+        sent.append((method, params))
+        return {"result": {"value": same[0]}}
+    monkeypatch.setattr(tv, "call", call)
+    with pytest.raises(ss.NothingToTypeIn):
+        tv.answer("hunter2", "Enter your password", "password")
+    assert "hunter2" not in repr(sent)
+    same[0] = True
+    tv.answer("hunter2", "Enter your password", "password")
+    assert [m for m, _ in sent[1:]] == ["Runtime.evaluate", "Input.insertText", "Input.dispatchKeyEvent", "Input.dispatchKeyEvent"]
+
+
+def test_answers_need_the_code_and_are_never_logged(server, monkeypatch, caplog):
+    caplog.set_level(0)
+    s, port = server
+    monkeypatch.setattr(ss, "client_kind", lambda ip: "lan")
+    s.start_signin()
+    ask = {"text": "hunter2", "label": "Enter your password", "type": "password"}
+    assert req(port, "POST", "/api/answer", ask, POST_H)[0] == 403 and not s.tv.typed
+    p = Phone(port, s.secret)
+    assert json.loads(p.call("/api/page")[1])["kind"] == "secret"
+    assert p.call("/api/answer", ask)[0] == 200 and s.tv.typed == [("hunter2", "Enter your password", "password")]
+    assert "hunter2" not in caplog.text
+
+
+def first_time(tmp_path, url):
+    s, now = make(tmp_path, FakeNet(online_at_boot=True), FakeTv(url))
+    s.remote_up = lambda: True
+    s.went_online()
+    s.start_signin()
+    return s, now
+
+
+def test_the_tv_says_which_step_it_is_until_a_game_is_on(tmp_path):
+    s, now = first_time(tmp_path, "https://tv.youtube.com/live")
+    assert "url" in s.card_now() and s.card_now()["title"] == "Step 2 of 4: sign in" and s.card_now()["url"] == s.setup_url()
+    s.phone_view()
+    assert s.card_now()["url"] == ""                      # their phone is on it: no code to scan
+    s.finish("signed in")
+    assert s.card_now()["title"].startswith("Step 3 of 4") and s.card_now()["url"].endswith(":8080/")
+    now[0] += ss.CARD_S
+    assert s.card_now()["title"].startswith("Step 4 of 4")
+    s.tv.u = "https://tv.youtube.com/watch/abc?vpp=1"     # a recording counts
+    assert s.card_now()["title"] == "You're all set"
+    now[0] += ss.TOLD_S
+    assert s.card_now() is None
+
+
+def test_the_remotes_code_comes_first_even_if_a_channel_is_already_on(tmp_path):
+    s, now = first_time(tmp_path, "https://tv.youtube.com/watch/abc")
+    s.finish("signed in")
+    assert s.card_now()["title"].startswith("Step 3 of 4")
+    now[0] += ss.CARD_MIN_S
+    assert s.card_now()["title"] == "You're all set"
+
+
+def test_a_browser_that_cant_play_is_restarted_once(tmp_path):
+    s, now = first_time(tmp_path, "https://tv.youtube.com/live")
+    s.finish("signed in")
+    s.tv.plays = False
+    s.tick()
+    assert s.units.restarts == 0                          # its module may still be on its way
+    now[0] += ss.WIDEVINE_S
+    s.tv.plays = None
+    s.tick()
+    s.tv.plays = False
+    s.tick()
+    s.tick()
+    assert s.units.restarts == 1
