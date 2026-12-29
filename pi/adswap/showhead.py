@@ -97,10 +97,8 @@ class ClipEncoder:
     fp32 or the dynamic int8 from tools/quantize_clip.py: same names and shapes."""
 
     def __init__(self, onnx_path, threads=2):
-        import onnxruntime as ort
-        opts = ort.SessionOptions()
-        opts.intra_op_num_threads = threads
-        self.sess = ort.InferenceSession(str(onnx_path), opts, providers=["CPUExecutionProvider"])
+        from adswap.live import ort_session   # here, not on top: live imports this module
+        self.sess = ort_session(onnx_path, threads)
         self.input = self.sess.get_inputs()[0].name
 
     def __call__(self, x):

@@ -372,6 +372,14 @@ def cut(img, rect):
     return img[y0:y1, x0:x1] if x1 - x0 >= 32 and y1 - y0 >= 32 else None
 
 
+def devtools_socket(url, timeout):
+    """a websocket to chromium. skip_utf8_validation: websocket-client otherwise walks every byte of every message in
+    plain python, and a picture of the page is half a million of them (most of live.py's cpu). nothing is lost: the
+    text is still decoded, so bytes that are not utf-8 still raise."""
+    import websocket
+    return websocket.create_connection(url, timeout=timeout, suppress_origin=True, skip_utf8_validation=True)
+
+
 class Browser:
     """minimal chromium devtools client for one tab (needs `websocket-client`)."""
 
@@ -381,11 +389,9 @@ class Browser:
         self._ids = itertools.count(1)
 
     def _connect(self):
-        import websocket
         tabs = json.load(urllib.request.urlopen(f"http://localhost:{self.port}/json/list", timeout=5))
         tab = pick_tab([t for t in tabs if t.get("type") == "page"], self.match)
-        self._ws = websocket.create_connection(tab["webSocketDebuggerUrl"], timeout=self.timeout,
-                                               suppress_origin=True)
+        self._ws = devtools_socket(tab["webSocketDebuggerUrl"], self.timeout)
         log.info("devtools: attached to %s", tab.get("url", "?")[:80])
 
     def call(self, method, **params):
@@ -418,12 +424,20 @@ class Browser:
 
     def frame(self, width=640):
         """BGR picture of the video element (None if no video is playing), scaled to ~`width` px wide."""
-        import cv2
         rect = self.eval(_VIDEO_RECT_JS)
         if not rect or rect["w"] < 32 or rect["h"] < 32:
             return None
         if not is_watch_url(rect["url"]):   # the previews on the home and welcome pages are nobody's game
             return None
+        img = self._light_frame(rect, width) if self.light_capture else None
+        if img is None:
+            img = self._full_frame(rect, width)
+        if img is not None and getattr(self, "peek", None):
+            write_peek(self.peek, img)
+        return img
+
+    def _full_frame(self, rect, width):
+        import cv2
         # always the whole page, cut to the video here: with a clip smaller than the page chromium redraws the page at
         # that size, and the tv flashes white at every picture (measured on a pi 5, 2026-12-29)
         r = self.call("Page.captureScreenshot", format="jpeg", quality=int(getattr(self, "capture_quality", 95)), captureBeyondViewport=False)
@@ -432,9 +446,58 @@ class Browser:
             img = cut(img, rect)
         if img is not None and img.shape[1] > width:  # scaled here: chromium's own rescale flickered the tv white
             img = cv2.resize(img, (width, round(img.shape[0] * width / img.shape[1])), interpolation=cv2.INTER_AREA)
-        if img is not None and getattr(self, "peek", None):
-            write_peek(self.peek, img)
         return img
+
+    light_capture = False      # live.py --light-capture: small pictures from the compositor while the game is showing
+    covered = staticmethod(lambda: False)   # live.py: is our cover up right now
+    LIGHT_WAIT_S = 0.5         # a picture normally takes a few hundredths of a second
+    LIGHT_REST_S = 60.0        # after a failure: full-size pictures for this long
+    LIGHT_AFTER_COVER_S = 3.0  # chromium needs a moment to draw at full speed again
+    _light_rest_until = 0.0
+
+    def _light_frame(self, rect, width):
+        """the page as chromium's compositor scales it down itself, so nobody reads back and encodes 1920x1080 every
+        second (that costs a 60 fps game some of its frames). None = take the full-size picture instead:
+          - under our cover: chromium hardly draws there, so a small picture can come up to a second late, and the
+            game would come back late. the full-size one makes chromium draw, and there is no game to disturb.
+          - the video is not as wide as the page (it would be cut from too small a picture), or no picture came."""
+        import cv2
+        now = time.monotonic()
+        if self.covered():
+            self._light_rest_until = max(self._light_rest_until, now + self.LIGHT_AFTER_COVER_S)
+        if now < self._light_rest_until or rect["w"] < 0.95 * rect["vw"]:
+            return None
+        try:
+            data = self._screencast_frame(int(width), round(width * rect["vh"] / rect["vw"]))
+            img = cv2.imdecode(np.frombuffer(base64.b64decode(data), np.uint8), cv2.IMREAD_COLOR)
+        except Exception as e:
+            self._light_rest_until = time.monotonic() + self.LIGHT_REST_S
+            log.warning("light capture failed (%s: %s): full-size pictures for %.0fs", type(e).__name__, e, self.LIGHT_REST_S)
+            return None
+        return None if img is None else cut(img, rect)
+
+    def _screencast_frame(self, w, h):
+        """start a screencast, take its first picture (sent at once, of a still page too), stop it."""
+        if self._ws is None:
+            self._connect()
+        i, ws = next(self._ids), self._ws
+        ws.send(json.dumps({"id": i, "method": "Page.startScreencast", "params": {
+            "format": "jpeg", "quality": 95, "maxWidth": w, "maxHeight": h}}))
+        try:
+            end = time.monotonic() + self.LIGHT_WAIT_S
+            while True:
+                left = end - time.monotonic()
+                if left <= 0:
+                    raise TimeoutError("no picture came")
+                ws.settimeout(left)
+                msg = json.loads(ws.recv())
+                if msg.get("id") == i and "error" in msg:
+                    raise RuntimeError(f"Page.startScreencast: {msg['error']}")
+                if msg.get("method") == "Page.screencastFrame":
+                    return msg["params"]["data"]
+        finally:
+            ws.settimeout(self.timeout)
+            self.call("Page.stopScreencast")   # also skips pictures still on their way
 
     fade_in_s = 0.0   # live.py --fade-in-s: unmute by ramping the volume up over this many seconds (0 = at once)
 

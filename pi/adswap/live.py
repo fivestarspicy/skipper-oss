@@ -245,12 +245,19 @@ def preprocess_clip(frame_bgr) -> np.ndarray:
     return clip_input(squash(frame_bgr))
 
 
+def ort_session(onnx_path, threads):
+    """an onnxruntime session that sleeps between frames. by default its threads busy-wait for more work after every
+    run (measured: ~33 ms of cpu each second for a 2 ms model, on some builds). same numbers out either way."""
+    import onnxruntime as ort
+    opts = ort.SessionOptions()
+    opts.intra_op_num_threads = threads
+    opts.add_session_config_entry("session.intra_op.allow_spinning", "0")
+    return ort.InferenceSession(str(onnx_path), opts, providers=["CPUExecutionProvider"])
+
+
 class Extractor:
     def __init__(self, onnx_path: str, threads: int = 2, crop=None):
-        import onnxruntime as ort
-        opts = ort.SessionOptions()
-        opts.intra_op_num_threads = threads
-        self.sess = ort.InferenceSession(onnx_path, opts, providers=["CPUExecutionProvider"])
+        self.sess = ort_session(onnx_path, threads)
         self.input = self.sess.get_inputs()[0].name
         self.crop = crop  # (x, y, w, h) in source pixels: for window / screen sources with borders
 
@@ -266,11 +273,8 @@ class FusedExtractor:
     squashed once and shared. `timings` = (mobilenet ms, clip ms) of the last frame, each with its own preprocessing."""
 
     def __init__(self, mobilenet: Extractor, clip_path: str, threads: int = 2):
-        import onnxruntime as ort
-        opts = ort.SessionOptions()
-        opts.intra_op_num_threads = threads
         self.mob = mobilenet
-        self.clip = ort.InferenceSession(clip_path, opts, providers=["CPUExecutionProvider"])
+        self.clip = ort_session(clip_path, threads)
         self.clip_input = self.clip.get_inputs()[0].name
         self.timings = (0.0, 0.0)
 
@@ -697,6 +701,10 @@ def main(argv=None):
     ap.add_argument("--show-threads", type=int, help="--show-head: onnxruntime threads for clip (default --threads)")
     ap.add_argument("--capture-quality", type=int, default=95,
                     help="--player: jpeg quality of the per-second screen grab (lower = cheaper for chromium)")
+    ap.add_argument("--light-capture", action="store_true",
+                    help="--player, opt-in: while no cover is up, take the per-second picture small from chromium's "
+                         "compositor instead of a full-size screenshot (fewer dropped frames on a 60 fps game). under "
+                         "a cover, or if it fails, the full-size one is used")
     ap.add_argument("--show-jump-s", type=float, default=0.0,
                     help="--show-head, opt-in (0 = off): watching on a delay, once the show head covers a break "
                          "jump ahead this many seconds at a time until the show is back (then back --show-jump-back-s)")
@@ -775,6 +783,9 @@ def main(argv=None):
         cover = RespawningCover(lambda: player.Cover(a.cover, browser, **extra), max_fails=a.cover_respawn_max)
         on_tick = lambda t: cover.watch()  # noqa: E731
         actuator = Actuator(cover.to_pi, cover.to_tv)
+        if getattr(a, "light_capture", False):
+            browser.light_capture, browser.covered = True, lambda: actuator.tv_shows == BREAK
+            log.info("light capture: small pictures while no cover is up")
         dog = player.Watchdog(browser, frozen_s=a.frozen, muted=lambda: actuator.tv_shows == BREAK)
         guard = CoverGuard(actuator, a.cover_timeout)
         hooks = make_hooks(a, pipe, actuator, cover, browser)

@@ -215,9 +215,7 @@ class TvTab(player.Browser):
         if tab is None:
             raise ConnectionError("no youtube tv tab in chromium")
         if self.connect is None:
-            import websocket
-            self._ws = websocket.create_connection(tab["webSocketDebuggerUrl"], timeout=self.timeout,
-                                                   suppress_origin=True)
+            self._ws = player.devtools_socket(tab["webSocketDebuggerUrl"], self.timeout)
         else:
             self._ws = self.connect(tab["webSocketDebuggerUrl"])
         self.target = tab.get("id")
@@ -262,9 +260,8 @@ class Cdp:
 
 def open_cdp(port=player.PORT, fetch=fetch_json, timeout=60):
     # a small pi can take most of a minute to answer while it lays out the whole guide
-    import websocket
     url = fetch(f"http://localhost:{port}/json/version")["webSocketDebuggerUrl"]
-    return Cdp(websocket.create_connection(url, timeout=timeout, suppress_origin=True))
+    return Cdp(player.devtools_socket(url, timeout))
 
 
 class Scratch:
