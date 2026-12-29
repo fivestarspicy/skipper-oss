@@ -277,7 +277,7 @@ class FastDetector(CtxDetector):
     1. the ctx head + filter as above, with one change: a second's evidence counts by how NEW the picture is. a new camera shot is a fresh
        opinion (beta up to nov_hi), the tenth second of the same shot is mostly a repeat (beta down to nov_lo). the plain filter counts both the same (.25).
     2. a small gradient-boosted tree model (fast_* arrays, numpy only) reads causal summaries of stage 1 (NAMES below) and gives P(ad).
-    p_ad is stage 2's; the cover rule is still enter / leave on it. the service runs it at enter .6 / leave .18 with --exit-delay 0.
+    p_ad is stage 2's; the cover rule is still enter / leave on it. the service runs it at enter .6 / leave .4 with --exit-delay 0.
     weights come from adswap-data research/speed/sp09_export.py (model_fast.npz). training calls features_now() itself, so the two cannot drift apart."""
     WIN = (1, 2, 3, 5, 8, 15, 30, 60)
     NAMES = ("nov", "nov3", "nov8", "nov30", *(f"ad{w}" for w in WIN), "st1", "st5", "st30", "mx5", "mn5", "sim", "pf", "pb", "since", "on")
