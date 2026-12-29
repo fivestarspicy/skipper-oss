@@ -508,6 +508,14 @@ class Tv:
         self.call("Input.insertText", text=text)
         self.key("Enter")
 
+    def loaded(self):
+        """the page is there, not just its address: a slow first start sits on tv.youtube.com for a while before it is
+        sent on to the signed-out page."""
+        try:
+            return self.call("Runtime.evaluate", expression="document.readyState", returnByValue=True)["result"].get("value") == "complete"
+        except Exception:
+            return False
+
     def can_play(self):
         """False if chromium says it can't play protected video (youtube tv: "this video format is not supported").
         None if it can't be asked right now."""
@@ -591,8 +599,8 @@ def page_kind(p):
     u = urllib.parse.urlsplit(p.get("url") or "")
     if u.hostname == "tv.youtube.com":
         return ("welcome" if p.get("ready") else "loading") if u.path.startswith("/welcome") else "picture"
-    if u.hostname != "accounts.google.com":
-        return "loading"
+    if u.hostname != "accounts.google.com":     # google's "add a recovery phone" and the like live elsewhere: show them
+        return "picture" if u.scheme == "https" and p.get("ready") else "loading"
     f, second = p.get("field"), re.search(r"/challenge/(\w+)", u.path)
     if "/rejected" in u.path or "/deniedsigninrejected" in u.path:
         return "blocked"
@@ -719,6 +727,7 @@ class Setup:
         self.remote_card = "off"  # "due" -> the clock when it went up -> "off"
         self.phone_seen = float("-inf")
         self.plays = False        # chromium has said it can play youtube tv, or was restarted because it couldn't
+        self.out_since = None     # how long the tv has been on the signed-out page
         self.told_at = None       # when the tv said "you're all set"
         self.tv_seen = self.clock() + TV_GRACE_S - TV_SEEN_S   # last time the tv page asked for its state
         self.text_at = 0.0
@@ -801,6 +810,7 @@ class Setup:
             self.stop.set()
         elif self.phase == "done":
             self.check_plays()
+            self.check_still_in()
 
     def tv_text(self):
         """the tv page as plain text, for when the graphical one didn't start. "" = nothing to show."""
@@ -885,9 +895,18 @@ class Setup:
             return
         if self.clock() - self.signin_since < 20:
             return
-        self._streak = self._streak + 1 if signed_in(self.tv.url()) else 0
+        self._streak = self._streak + 1 if signed_in(self.tv.url()) and self.tv.loaded() else 0
         if self._streak >= 3:
             self.finish("signed in to youtube tv")
+
+    def check_still_in(self):
+        """not signed in after all ("i'm already signed in" by mistake, or signed out again): back to that step."""
+        now = self.clock()
+        self.out_since = (self.out_since or now) if signed_out(self.tv.url()) else None
+        if self.out_since and now - self.out_since >= SIGNED_OUT_S:
+            log.info("setup: the tv is on the signed-out page: back to the sign-in step")
+            self.out_since, self._streak, self.told_at = None, 0, None
+            self.set(phase="signin", signin_since=now)
 
     def finish(self, why):
         log.info("setup done: %s", why)
@@ -999,7 +1018,6 @@ class Care(Setup):
     def __init__(self, *a, web, **kw):
         super().__init__(*a, **kw)
         self.web = web
-        self.out_since = None
 
     def run(self, just_started=True):
         was = self.saved_phase()
@@ -1072,7 +1090,7 @@ class Care(Setup):
             elif self.web.is_open and now - self.done_at > LINGER_S:
                 self.web.close()
         elif self.phase == "signin":
-            self._streak = self._streak + 1 if signed_in(self.tv.url()) else 0
+            self._streak = self._streak + 1 if signed_in(self.tv.url()) and self.tv.loaded() else 0
             if self._streak >= 3:
                 self.finish("signed in to youtube tv again")
         self.update_card()

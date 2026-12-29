@@ -121,7 +121,7 @@ const post = (path, body) => call(path, body).then(r => asJson(r.data)).catch(()
 const LOCK = `<svg class="lock" viewBox="0 0 16 16"><path fill="currentColor" d="M4 7V5a4 4 0 1 1 8 0v2h1v8H3V7h1zm2 0h4V5a2 2 0 1 0-4 0v2z"/></svg>`;
 const bars = s => { const n = s > 75 ? 4 : s > 50 ? 3 : s > 25 ? 2 : 1; return `<span class="bars">${[5,8,11,14].map((h, i) => `<i style="height:${h}px" class="${i < n ? "f" : ""}"></i>`).join("")}</span>`; };
 
-let st = {}, page = {kind: "loading"}, shown = "", picked = null, sent = false, shotTimer = null;
+let didPassword = false, atWelcome = 0, st = {}, page = {kind: "loading"}, shown = "", picked = null, sent = false, shotTimer = null;
 
 // "you are here", the same four steps the tv shows
 function step(n) {
@@ -236,7 +236,9 @@ const says = t => t ? "Google says: " + t : "";
 function drawPage() {
   const ask = $("#ask");
   if (!ask) return;
-  const k = page.kind, key = [k, page.heading, page.label].join("|");
+  const k = page.kind, back = didPassword && k === "welcome";
+  atWelcome = back ? atWelcome || Date.now() : 0;          // on the way in it can pass by this page for a moment
+  const noTv = back && Date.now() - atWelcome > 6000, key = [k, noTv, page.heading, page.label].join("|");
   if (ask.dataset.key === key) {                         // same question: only what google says about the answer changes
     if (page.said && page.said !== ask.dataset.said && Date.now() - sentAt > 1500) {     // not the last try's complaint
       ask.dataset.said = page.said; $("#err").textContent = says(page.said); ready(); }
@@ -248,7 +250,7 @@ function drawPage() {
   const err = `<div class="err" id="err" role="alert">${esc(says(page.said))}</div>`;
   if (k === "loading") ask.innerHTML = `<h1>Opening YouTube TV</h1><p class="lead">The first time can take half a minute. The next step shows up here by itself.</p>`;
   else if (k === "welcome") {
-    ask.innerHTML = `<h1>Sign in to YouTube TV</h1><p class="lead">This opens Google's sign-in page on your TV.</p>${err}<button class="btn" id="go" style="margin:0 0 18px">Go to sign-in</button>`;
+    ask.innerHTML = `${noTv ? `<h1>Is YouTube TV on this account?</h1><p class="lead">You signed in to Google, but YouTube TV still shows its welcome page. That usually means this Google account doesn't have YouTube TV. Try the account that pays for it, or one in its family group.</p>` : `<h1>Sign in to YouTube TV</h1><p class="lead">This opens Google's sign-in page on your TV.</p>`}${err}<button class="btn" id="go" style="margin:0 0 18px">Go to sign-in</button>`;
     $("#go").onclick = () => sendIt("/api/press", {}, "Opening…");
   } else if (["text", "secret", "code", "captcha"].includes(k)) {
     const secret = k === "secret";
@@ -267,6 +269,7 @@ function drawPage() {
       const i = $("#pw"), text = i.value;
       if (!text) return i.focus();
       i.blur();
+      if (secret) didPassword = true;
       if (await sendIt("/api/answer", {text, label: page.label, type: page.type}, "Checking with Google…") && i.isConnected) i.value = "";
     };
   } else if (k === "approve") ask.innerHTML = `<h1>Google is asking your phone</h1>

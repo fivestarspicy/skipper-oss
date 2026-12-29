@@ -191,7 +191,10 @@ class FakeUnits:
 
 
 class FakeTv:
-    plays = True
+    plays = up = True
+
+    def loaded(self):
+        return self.up
 
     def can_play(self):
         return self.plays
@@ -773,7 +776,8 @@ G = "https://accounts.google.com/v3/signin/"
     (G + "challenge/pwd", {"type": "password", "label": "Enter your password"}, "secret"),
     (G + "challenge/totp", {"type": "tel", "label": "Enter code"}, "code"), (G + "challenge/dp", None, "approve"),
     (G + "challenge/pk", None, "passkey"), (G + "challenge/selection", None, "picture"), (G + "rejected", None, "blocked"),
-    ("https://accounts.google.com.evil.example/", {"type": "password", "label": ""}, "loading"),
+    ("https://accounts.google.com.evil.example/", {"type": "password", "label": ""}, "picture"),
+    ("https://gds.google.com/web/recoveryoptions", {"type": "tel", "label": "Phone"}, "picture"), ("chrome-error://chromewebdata/", None, "loading"),
 ])
 def test_page_kind(url, field, want):
     assert ss.page_kind({"url": url, "field": field, "ready": True}) == want
@@ -880,3 +884,26 @@ def test_googles_language_menu_is_not_an_error(tmp_path, box, error, want):
     import html
     got = json.loads(html.unescape(out).split('id="out"><<')[1].split(">>")[0])
     assert (got["said"], got["field"]["label"], got["heading"]) == (want, "Email or phone", "Sign in")
+
+
+def test_a_slow_first_page_is_not_a_sign_in(tmp_path):
+    s, now = first_time(tmp_path, "https://tv.youtube.com/")
+    s.tv.up = False
+    now[0] += 60
+    for _ in range(5):
+        s.tick()
+    assert s.phase == "signin"
+    s.tv.up = True
+    for _ in range(3):
+        s.tick()
+    assert s.phase == "done"
+
+
+def test_not_signed_in_after_all_goes_back_to_that_step(tmp_path):
+    s, now = first_time(tmp_path, "https://tv.youtube.com/welcome/")
+    s.finish("i'm already signed in")
+    s.tick()
+    assert s.phase == "done"
+    now[0] += ss.SIGNED_OUT_S
+    s.tick()
+    assert s.phase == "signin" and s.card_now()["step"] == 2
