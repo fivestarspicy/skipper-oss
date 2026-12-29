@@ -30,7 +30,10 @@ PORT = 9222
 URL = "https://tv.youtube.com"
 
 # the largest playing <video>, as a css-pixel rect (devtools screenshot clips are in css pixels)
+# only on a channel or a recording: the home page, the guide and the signed-out page play previews, and the picture came
+# down over the menus because of them
 _VIDEO_RECT_JS = """(() => {
+  if (location.hostname === "tv.youtube.com" && !location.pathname.startsWith("/watch")) return null;
   let best = null, area = 0;
   for (const v of document.querySelectorAll('video')) {
     const r = v.getBoundingClientRect(), a = r.width * r.height;

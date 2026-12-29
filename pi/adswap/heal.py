@@ -171,6 +171,11 @@ class Healer:
         self._stop_healing("the tab left the watch page")
         self._down_at = None
         if self._noted != url:
+            if self._noted is None and self.good_url and self.on_unhealthy:
+                try:
+                    self.on_unhealthy()   # left a channel in the middle of a break: no picture over the menus
+                except Exception as e:
+                    log.error("heal: taking the cover down failed: %s", e)
             self._noted = url
             log.info("heal: tab is on %s (not a watch page): leaving it alone", url[:100] or "?")
 

@@ -79,6 +79,8 @@ RETRY_SAVED_S = 300       # while it does, and no phone is using the page: try t
 CARE_EVERY_S = 5
 SIGNED_OUT_S = 60         # the tv has to sit on the signed-out page this long before we say so
 CARD_S = 120              # how long the remote's qr code stays on the tv after a start
+CARD_MIN_S = 20           # at first setup it stays at least this long, even if a channel is on already
+TOLD_S = 30               # "you're all set", once a channel is on
 PHONE_QUIET_S = 20        # the phone page asks every 1.5 s; quiet for this long = nobody has it open
 PASSWORD_S = 60           # the admin password on the tv, after someone asks for it on the remote
 CARD_FILE = "/run/skipper/card.json"   # RuntimeDirectory= of skipper-setup.service
@@ -388,6 +390,10 @@ def signed_in(url):
     return u.hostname == "tv.youtube.com" and not u.path.startswith("/welcome") and "adswap-scratch" not in url
 
 
+def watching_url(url):
+    return (url or "").startswith("https://tv.youtube.com/watch")
+
+
 def signed_out(url):
     """only the pages that say so: a tab that is loading, crashed or elsewhere is not a signed-out one."""
     u = urllib.parse.urlsplit(url or "")
@@ -512,6 +518,31 @@ class Tv:
             raise NothingToTypeIn("Tap the box on the TV picture you want to type in, then Send again.")
         self.call("Input.insertText", text=text)
 
+    def page(self):
+        """what the tv's page wants next (page_kind). never raises: a browser that isn't up yet is "loading"."""
+        try:
+            p = self.call("Runtime.evaluate", expression=PAGE_JS, returnByValue=True)["result"].get("value") or {}
+        except Exception:
+            p = {}
+        f = p.get("field") or {}
+        return {"kind": page_kind(p), "heading": p.get("heading", ""), "label": f.get("label", ""),
+                "type": f.get("type", ""), "said": p.get("said", "")}
+
+    def answer(self, text, label, type_):
+        """type into the box the phone showed, and press enter."""
+        js = FOCUS_JS % (json.dumps(label), json.dumps(type_))
+        if not self.call("Runtime.evaluate", expression=js, returnByValue=True).get("result", {}).get("value"):
+            raise NothingToTypeIn("The TV has moved on. Look at the next step here.")
+        self.call("Input.insertText", text=text)
+        self.key("Enter")
+
+    def press_signin(self):
+        at = self.call("Runtime.evaluate", expression=SIGNIN_BUTTON_JS, returnByValue=True).get("result", {}).get("value")
+        if not at:
+            raise NothingToTypeIn("Tap “Sign in” on the picture of your TV.")
+        w, h = self.viewport()
+        self.tap(at[0] / w, at[1] / h)
+
     def key(self, name):
         key, code_, vk, text = KEYS[name]
         down = {"type": "keyDown" if text else "rawKeyDown", "key": key, "code": code_, "windowsVirtualKeyCode": vk}
@@ -523,6 +554,58 @@ class Tv:
 
 class NothingToTypeIn(Exception):
     pass
+
+
+# what the tv's page is asking for, in the page's own words. no values: what someone typed never leaves the page.
+# FIELD_JS finds the box to type in; google keeps hidden decoys next to the real one.
+FIELD_JS = """
+  const seen = e => { const r = e.getBoundingClientRect(), s = getComputedStyle(e);
+    return r.width > 20 && r.height > 8 && s.visibility !== "hidden" && s.opacity !== "0" && !e.closest('[aria-hidden="true"]'); };
+  const words = e => (e ? e.innerText || e.textContent || "" : "").replace(/\\s+/g, " ").trim();
+  const field = [...document.querySelectorAll("input")].find(e => /^(email|password|tel|text|number)$/.test(e.type)
+    && !e.disabled && !e.readOnly && e.tabIndex >= 0 && seen(e));
+  const label = field ? (field.getAttribute("aria-label") || words(field.labels && field.labels[0]) || field.placeholder || "").slice(0, 80) : "";
+"""
+PAGE_JS = "(() => {" + FIELD_JS + """
+  const said = !field ? "" : [...(field.getAttribute("aria-describedby") || "").split(" ").map(i => i && document.getElementById(i)),
+    ...document.querySelectorAll('[role="alert"], [aria-live="assertive"]')].filter(e => e && seen(e)).map(words).find(t => t) || "";
+  return {url: location.origin + location.pathname, ready: document.readyState === "complete",
+          heading: words([...document.querySelectorAll("h1")].find(seen)).slice(0, 120),
+          field: field ? {label, type: field.type} : null, said: said.slice(0, 200)};
+})()"""
+# put the cursor in the box, with what was in it selected, but only if it's still the box the phone showed: an answer
+# that comes late must not land in the next page's box.
+FOCUS_JS = "((want, type) => {" + FIELD_JS + """
+  if (!field || label !== want || field.type !== type) return false;
+  field.focus(); field.select(); return document.activeElement === field; })(%s, %s)"""
+# the middle of youtube tv's own "sign in" button
+SIGNIN_BUTTON_JS = "(() => {" + FIELD_JS + """
+  const b = [...document.querySelectorAll('a, button, [role="button"]')].find(e => /^sign in$/i.test(words(e)) && seen(e));
+  if (!b) return null;
+  b.scrollIntoView({block: "center"});
+  const r = b.getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]; })()"""
+
+
+def page_kind(p):
+    """what the phone should show for a PAGE_JS answer:
+    loading   nothing on the tv yet
+    welcome   youtube tv's signed-out page, with its "sign in" button
+    field     google wants something typed: "secret" (a password), "code" (the second step) or "text"
+    approve   google asked their phone, or wants to
+    passkey   can't work from here: "try another way"
+    picture   anything else: they tap the picture of the tv
+    """
+    u = urllib.parse.urlsplit(p.get("url") or "")
+    if u.hostname == "tv.youtube.com":
+        return ("welcome" if p.get("ready") else "loading") if u.path.startswith("/welcome") else "picture"
+    if u.hostname != "accounts.google.com":
+        return "loading"
+    f, second = p.get("field"), re.search(r"/challenge/(\w+)", u.path)
+    if f:
+        return "secret" if f["type"] == "password" else "code" if second else "text"
+    if not second:
+        return "picture" if p.get("ready") else "loading"
+    return {"dp": "approve", "az": "approve", "pk": "passkey"}.get(second.group(1), "picture")
 
 
 # true when the tv's page has a text box in use. an iframe counts: we can't see into another site's.
@@ -638,6 +721,7 @@ class Setup:
         self.ask_file = Path(ask_file)
         self.remote_card = "off"  # "due" -> the clock when it went up -> "off"
         self.phone_seen = float("-inf")
+        self.told_at = None       # when the tv said "you're all set"
         self.tv_seen = self.clock() + TV_GRACE_S - TV_SEEN_S   # last time the tv page asked for its state
         self.text_at = 0.0
         self.stop = threading.Event()
@@ -815,10 +899,15 @@ class Setup:
             return {"title": "Admin password", "url": "",
                     "lines": [self.password() or "not on this box any more", f"for: ssh {USER}@{self.hostname}.local",
                               "This goes away in a minute."]}
-        if self.phase == "signin" and now - self.phone_seen > PHONE_QUIET_S:
-            return {"title": "Sign in to YouTube TV", "url": self.setup_url(),
+        step = "" if self.again else "Step 2 of 4: "
+        if self.phase == "signin" and now - self.phone_seen <= PHONE_QUIET_S:
+            return None if self.again else {"title": "Step 2 of 4: sign in", "url": "", "lines": ["Your phone shows what to do."]}
+        if self.phase == "signin":
+            return {"title": step + "sign in" if step else "Sign in to YouTube TV", "url": self.setup_url(),
                     "lines": ["Scan this with your phone. It becomes", "the keyboard for this TV.",
                               f"Your phone has to be on {self.wifi_name()}."]}
+        if self.phase == "done" and not self.again:
+            return self.first_time_card(now)
         if self.phase == "done" and self.remote_card != "off":
             if self.remote_card == "due" and self.remote_up():
                 self.remote_card = now
@@ -830,6 +919,30 @@ class Setup:
                                       "it back in, and this comes back."]}
                 self.remote_card = "off"
         return None
+
+    def first_time_card(self, now):
+        """after the first sign-in: get the remote, then pick a game, then what the lake is."""
+        if self.remote_card == "due":
+            if not self.remote_up():
+                return None
+            self.remote_card = now
+        if self.remote_card != "off" and now - self.remote_card < CARD_MIN_S:
+            watching = False                   # youtube tv may open on a channel: the remote's code still comes first
+        else:
+            watching = watching_url(self.tv.url())
+        if watching or self.told_at:
+            self.told_at = self.told_at or now
+            if now - self.told_at >= TOLD_S:
+                return None
+            return {"title": "You're all set", "url": "",
+                    "lines": ["When an ad break starts, a quiet picture", "covers it and the sound goes off.",
+                              "Your game comes back by itself."]}
+        if self.remote_card != "off" and now - self.remote_card < CARD_S:
+            return {"title": "Step 3 of 4: save your remote", "url": self.remote_url(),
+                    "lines": ["Your phone is the remote. Open it there,", "scan this, or type in your browser:",
+                              f"{self.hostname}.local:{REMOTE_PORT}"]}
+        return {"title": "Step 4 of 4: pick a game", "url": self.remote_url(),
+                "lines": ["Tap one on your phone.", "No remote on your phone yet? Scan this."]}
 
     def wifi_name(self):
         return f"the Wi-Fi “{self.via[1]}”" if self.via[0] == "wifi" and self.via[1] else "your home Wi-Fi"
@@ -1094,6 +1207,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
         s = self.app
         if path == "/api/state":
             return js(s.phone_view())
+        if path == "/api/page":
+            return js(s.tv.page() if s.phase == "signin" else {"kind": "loading"})
         if path == "/api/screen":
             if s.phase not in ("signin", "done"):
                 return js({"ok": False, "error": "not signing in"}, 409)
@@ -1117,7 +1232,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
             if s.phase == "signin":
                 s.finish("they said they're signed in")
             return js({"ok": True})
-        if path in ("/api/tap", "/api/type", "/api/key", "/api/scroll"):
+        if path in ("/api/tap", "/api/type", "/api/key", "/api/scroll", "/api/answer", "/api/press"):
             if s.phase not in ("signin", "done"):
                 return js({"ok": False, "error": "not signing in"}, 409)
             try:
@@ -1125,6 +1240,10 @@ class Handler(http.server.BaseHTTPRequestHandler):
                     s.tv.tap(float(b.get("x", 0)), float(b.get("y", 0)))
                 elif path == "/api/type":
                     s.tv.type(str(b.get("text", ""))[:512])
+                elif path == "/api/answer":
+                    s.tv.answer(str(b.get("text", ""))[:512], str(b.get("label", "")), str(b.get("type", "")))
+                elif path == "/api/press":
+                    s.tv.press_signin()
                 elif path == "/api/scroll":
                     s.tv.scroll(max(-2000, min(2000, int(b.get("dy", 0)))))
                 else:

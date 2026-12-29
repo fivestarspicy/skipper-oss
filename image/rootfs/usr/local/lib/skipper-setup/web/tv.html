@@ -7,7 +7,7 @@
 <style>
   /* designed for a 1920x1080 tv seen from the couch: everything in vw, big type, high contrast */
   html,body{height:100%;overflow:hidden;cursor:default}
-  body{background:#121212;color:#f3f1ea;font-size:1.25vw}
+  body{background:#0c0c0b;color:#f3f1ea;font-size:1.25vw}
   p{color:#c9c6bc}
   .frame{position:absolute;inset:0;padding:4vw 5.5vw;display:flex;flex-direction:column}
   header{display:flex;justify-content:space-between;align-items:center}
@@ -51,7 +51,7 @@
   <header>
     <div class="logo">Skipper<b>.</b></div>
     <div class="steps" id="steps">
-      <span data-s="1"><i>1</i>Wi-Fi</span><span data-s="2"><i>2</i>Sign in</span><span data-s="3"><i>3</i>Watch</span>
+      <span data-s="1"><i>1</i>Wi-Fi</span><span data-s="2"><i>2</i>Sign in</span><span data-s="3"><i>3</i>Remote</span><span data-s="4"><i>4</i>Game</span>
     </div>
   </header>
   <main id="main" class="solo"><div class="center"><div><span class="spin"></span><span class="big">Getting ready…</span></div></div></main>
@@ -96,11 +96,11 @@ function view(v) {
     case "online": steps(2); return `
       <div class="fade">
         <div class="eyebrow ok">✓ Online${v.via === "ethernet" ? " with a network cable" : v.ssid ? ` on ${esc(v.ssid)}` : ""}</div>
-        <h1>Now, sign in to YouTube TV.</h1>
+        <h1>Sign in to YouTube TV.</h1>
         <ol>
           <li><span>Make sure your phone is on <b>${v.via === "ethernet" ? "your home Wi-Fi" : esc(v.ssid || "your home Wi-Fi")}</b> again.</span></li>
-          <li><span>Scan the code. Your phone becomes a remote and keyboard for this TV.</span></li>
-          <li><span>Sign in to YouTube TV like you normally would. Skipper takes it from there.</span></li>
+          <li><span>Scan the code. You type on your phone, and it goes to this TV.</span></li>
+          <li><span>Your phone takes you through it, one step at a time.</span></li>
         </ol>
         <div class="kbd"><span>Have a USB keyboard and mouse plugged in?</span><button id="kbd" type="button">Sign in with them instead</button></div>
       </div>
@@ -108,8 +108,8 @@ function view(v) {
     case "no-network": steps(1); return `
       <div class="center fade"><div class="eyebrow">No Wi-Fi on this box</div><h1>Plug in a network cable.</h1>
       <p class="big">This Raspberry Pi has no Wi-Fi we can use. Connect it to your router with a cable and it carries on by itself.</p></div>`;
-    case "signin": case "done": steps(3); return `
-      <div class="center fade"><div><span class="spin"></span><span class="big">Opening YouTube TV…</span></div></div>`;
+    case "signin": case "done": steps(2); return `
+      <div class="center fade"><div><span class="spin"></span><span class="big">Opening YouTube TV…</span></div><p class="big" style="margin-top:2vw">The next step is on your phone.</p></div>`;
     default: steps(1); return `<div class="center"><div><span class="spin"></span><span class="big">Getting ready…</span></div><p class="big" style="margin-top:2vw">This takes a few seconds.</p></div>`;
   }
 }

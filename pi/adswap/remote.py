@@ -792,7 +792,7 @@ class Remote:
                            "detector": c["mode"], "show": show_line(s.get("show")) if s.get("alive") else None,
                            "has_modes": isinstance(s.get("show"), dict)},   # live.py --show-head: the choice does something
                 "guide": {"fetched_at": self.guide.fetched_at, "age_s": self.guide.age_s(),
-                          "refreshing": self.guide.refreshing, "error": self.guide.error,
+                          "refreshing": self.guide.refreshing, "signed_out": self.signed_out(), "error": self.guide.error,
                           "count": len(self.guide.listed())}}
 
     def peek_ok(self, max_age_s=6.0):
@@ -1142,12 +1142,19 @@ class Remote:
             log.warning("nudge failed: %s", e)
         return False
 
+    def signed_out(self):
+        """on youtube tv's welcome page or google's sign-in: there is no guide to read yet."""
+        url = str((self.now_playing()[0] or {}).get("url") or "")
+        return url.startswith(TV_HOST + "welcome") or url.startswith("https://accounts.google.com/")
+
     def guide_loop(self, stop, every_s=GUIDE_EVERY_S, check_s=30.0):
-        """background: refresh when the guide is older than every_s (and once at start)."""
+        """background: refresh when the guide is older than every_s, and as soon as someone has signed in. not before:
+        it can only fail, takes minutes to, and opens a second youtube tv tab behind the sign-in page."""
         while not stop.is_set():
-            if self.guide.due(every_s):
+            out = self.signed_out()
+            if not out and self.guide.due(every_s):
                 self.guide.refresh()
-            stop.wait(check_s)
+            stop.wait(3.0 if out else check_s)
 
 
 # ---------- http ----------

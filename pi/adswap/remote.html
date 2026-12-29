@@ -219,6 +219,27 @@ button.item:active { background: var(--fill); }
 #diag { margin-top: 24px; font-size: 13px; color: var(--dim); -webkit-user-select: text; user-select: text; overflow-wrap: anywhere; }
 #diag summary { min-height: 44px; line-height: 44px; cursor: pointer; }
 
+/* the first time on this phone: save it, pick a game, what the picture is. the card's setup page ends here, so it has the same steps */
+#first { position: fixed; inset: 0; z-index: 8; background: var(--bg); overflow-y: auto; padding: max(16px, env(safe-area-inset-top)) 20px calc(32px + env(safe-area-inset-bottom)); }
+#first > div { max-width: 480px; margin: 0 auto; }
+#first ol { list-style: none; margin: 0; padding: 0; }
+#firstSteps { display: flex; gap: 6px; margin-bottom: 26px !important; }
+#firstSteps li { flex: 1; font-size: 13px; font-weight: 600; text-align: center; }
+#firstSteps li::before { content: ""; display: block; height: 4px; border-radius: 2px; background: var(--good); margin-bottom: 7px; }
+#firstSteps li.on::before { background: var(--acc); }
+#firstSteps li.on ~ li { color: var(--dim); font-weight: 500; opacity: .7; }
+#firstSteps li.on ~ li::before { background: var(--fill2); }
+#first h1 { font-size: 30px; line-height: 1.12; letter-spacing: -.022em; margin-bottom: 8px; }
+#first p { color: var(--dim); margin: 0 0 18px; }
+#first b { font-weight: 600; color: var(--text); }
+#firstHow { counter-reset: s; display: grid; gap: 14px; }
+#firstHow li { counter-increment: s; display: grid; grid-template-columns: 30px 1fr; gap: 12px; color: var(--dim); }
+#firstHow li::before { content: counter(s); width: 30px; height: 30px; border-radius: 50%; background: var(--fill2); color: var(--text); display: grid; place-items: center; font-size: 15px; font-weight: 600; }
+#firstHow svg { display: inline-block; width: 19px; height: 19px; vertical-align: -3px; color: var(--text); }
+#first .go { display: block; width: 100%; min-height: 58px; margin-top: 20px; border-radius: 19px; background: var(--acc); color: #1d0d03; font-size: 18px; font-weight: 600; }
+#first .later { display: block; width: 100%; min-height: 48px; margin-top: 6px; color: var(--dim); font-weight: 500; }
+#firstPic { width: 100%; aspect-ratio: 16 / 9; border-radius: 20px; background: #24414a center / cover; margin: 4px 0 18px; }
+
 /* something went wrong, said once */
 #msg { position: fixed; z-index: 9; left: 50%; top: calc(max(10px, env(safe-area-inset-top)) + 2px); width: max-content; max-width: min(92vw, 440px); padding: 12px 18px; border-radius: 23px;
        background: var(--text); color: #151513; font-size: 15px; font-weight: 500; text-align: center; text-wrap: balance; opacity: 0; pointer-events: none;
@@ -348,6 +369,8 @@ button.item:active { background: var(--fill); }
   </div>
 </section>
 
+<section id="first" class="hide" role="dialog" aria-modal="true" aria-label="Getting started"><div>
+  <ol id="firstSteps"><li>Wi-Fi</li><li>Sign in</li><li>Remote</li><li>Game</li></ol><div id="firstBody"></div></div></section>
 <div id="msg" role="status"></div>
 <label id="tick" aria-hidden="true"><input type="checkbox" switch tabindex="-1"></label>
 
@@ -718,7 +741,8 @@ setTimeout(() => setInterval(peekIn, 1000), 1500);
 (async () => {
   try {
     const r = await fetch("/api/cover.jpg", {headers: HEADERS});
-    if (r.ok) $("cover").style.backgroundImage = "url(" + URL.createObjectURL(await r.blob()) + ")";
+    if (r.ok) $("cover").style.backgroundImage = coverPic = "url(" + URL.createObjectURL(await r.blob()) + ")";
+    if ($("firstPic")) $("firstPic").style.backgroundImage = coverPic;
   } catch (e) {}
 })();
 
@@ -856,6 +880,7 @@ twice("reload", "reloadText", async () => { if (await act("reload")) { settings.
 twice("pw", "pwText", async () => { if (await act("show_password")) { settings.open(false); say("Look at your TV"); } });
 
 // ---------- channels ----------
+let coverPic = "";
 let guide = null, guideAt, loadingGuide = false, guideShape = "";
 async function loadGuide() {
   if (loadingGuide) return;
@@ -891,7 +916,9 @@ function row(c) {
   return b;
 }
 function noChannels(where) {
-  const g = state && state.guide, busy = !g || g.refreshing || (!g.error && g.fetched_at == null);
+  const g = state && state.guide;
+  if (g && g.signed_out) return el("p", "", "Sign in to YouTube TV on the TV first. Your channels show up here right after.");
+  const busy = !g || g.refreshing || (!g.error && g.fetched_at == null);
   if (where === "strip") return el("p", "", busy ? "Reading your channels from YouTube TV" : "Your channels aren't here yet. Skipper keeps trying.");
   const box = el("div");
   if (busy) {
@@ -910,10 +937,11 @@ function noChannels(where) {
 function drawGuide() {
   const q = $("search").value.trim().toLowerCase(), list = $("list"), strip = $("strip");
   if (!guide || !guide.channels.length) {
-    const g = state && state.guide || {}, shape = "none" + !!g.refreshing + !!g.error;
+    const g = state && state.guide || {}, shape = "none" + !!g.refreshing + !!g.error + !!g.signed_out;
     if (shape === guideShape) return;                    // don't rebuild what is under someone's finger
     guideShape = shape;
     list.replaceChildren(noChannels()); strip.replaceChildren(noChannels("strip"));
+    if (first.at === "game") first.show("game");
     return;
   }
   const by = new Map(guide.channels.map(c => [c.key, c])), sec = guide.sections;
@@ -929,6 +957,7 @@ function drawGuide() {
   list.replaceChildren(...out);
   const seen = new Set(), quick = pick(sec.sports.concat(sec.favorites)).filter(c => (c.url || c.join) && !seen.has(c.key) && seen.add(c.key)).slice(0, 12);
   strip.replaceChildren(...(quick.length ? quick : pick(sec.all).filter(c => c.url).slice(0, 12)).map(card));
+  if (first.at === "game") first.show("game");
   markCurrent();
 }
 function markCurrent() { document.querySelectorAll("[data-key]").forEach(b => b.classList.toggle("on", !!curKey && b.dataset.key === curKey)); }
@@ -1101,6 +1130,57 @@ $("revOpen").addEventListener("click", () => {
 $("revMore").addEventListener("click", () => revLoad(true));
 
 light("");
+// ---------- the first time on this phone ----------
+const store = (k, v) => { try { if (v === undefined) return localStorage.getItem(k); localStorage.setItem(k, v); } catch (e) {} return null; };
+const SAVED = navigator.standalone === true || matchMedia("(display-mode: standalone)").matches;    // opened from the home screen
+const first = {
+  at: null,
+  start() {
+    const was = store("skipper-first");
+    if (was === "done") return;
+    this.show(was === "game" || SAVED ? "game" : "save");
+  },
+  end() { this.at = null; store("skipper-first", "done"); $("first").classList.add("hide"); $("main").inert = $("chan").inert = false; },
+  button(cls, text, then) { const b = el("button", cls, text); b.addEventListener("click", () => { buzz(); then(); }); return b; },
+  show(at) {
+    const box = $("firstBody"), next = at !== this.at;
+    this.at = at;
+    $("first").classList.remove("hide"); $("main").inert = $("chan").inert = true;
+    document.querySelectorAll("#firstSteps li").forEach((e, i) => { e.className = i === (at === "save" ? 2 : 3) ? "on" : ""; });
+    box.replaceChildren(...this[at]());
+    if (next) { $("first").scrollTop = 0; if (at !== "save") store("skipper-first", "game"); }
+  },
+  save() {
+    const apple = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1), droid = /Android/.test(navigator.userAgent);
+    const how = el("ol"); how.id = "firstHow";
+    const line = (...parts) => { const li = el("li"), s = el("span"); s.append(...parts); li.append(s); how.append(li); };
+    const icon = document.createElementNS("http://www.w3.org/2000/svg", "svg"), path = document.createElementNS("http://www.w3.org/2000/svg", "path");
+    icon.setAttribute("viewBox", "0 0 24 24"); path.setAttribute("d", "M12 15V3M8 7l4-4 4 4M6 11H5v10h14V11h-1"); icon.append(path);
+    if (apple) { line("Tap ", el("b", "", "Share"), " ", icon, " in your browser. No Share button? Tap ", el("b", "", "•••"), " first."); line("Choose ", el("b", "", "Add to Home Screen"), ", then ", el("b", "", "Add"), "."); }
+    else if (droid) { line("Tap ", el("b", "", "⋮"), " at the top right of your browser."); line("Choose ", el("b", "", "Add to Home screen"), "."); }
+    else line("Bookmark this page, or open it on your phone and add it to the home screen.");
+    const lost = el("p", "", "Lost it some day? Unplug Skipper and plug it back in. The TV shows the code for it again."); lost.style.margin = "20px 0 0";
+    return [el("h1", "", "Save your remote"), el("p", "", "This page is your remote. Put it on your home screen so it's one tap away."), how,
+      this.button("go press", "I saved it", () => this.show("game")), this.button("later", "Not now", () => this.show("game")), lost];
+  },
+  game() {
+    const out = [el("h1", "", "Pick a game"), el("p", "", "Tap one and it opens on your TV.")];
+    if (!guide || !guide.channels.length) out.push(noChannels());
+    else {
+      const by = new Map(guide.channels.map(c => [c.key, c])), sec = guide.sections, seen = new Set();
+      const list = sec.sports.concat(sec.favorites, sec.all).map(k => by.get(k)).filter(c => c && (c.url || c.join) && !seen.has(c.key) && seen.add(c.key)).slice(0, 8);
+      list.forEach(c => { const r = row(c); r.addEventListener("click", () => this.show("set")); out.push(r); });
+    }
+    out.push(this.button("later", state && state.tv && state.tv.watch ? "Keep what's on" : "Later", () => this.show("set")));
+    return out;
+  },
+  set() {
+    const pic = el("div"); pic.id = "firstPic"; if (coverPic) pic.style.backgroundImage = coverPic;
+    return [el("h1", "", "You're all set"), el("p", "", "When an ad break starts, this picture covers it and the sound goes off. Your game comes back by itself."), pic,
+      el("p", "", "If it ever covers the game, tap Show the game on this remote."), this.button("go press", "Got it", () => this.end())];
+  },
+};
+first.start();
 drawGuide();
 health();
 poll();
