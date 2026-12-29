@@ -74,3 +74,5 @@ a live debug page, served by the phone remote at `http://<pi>:8080/nerd`: what t
 ## optional: phone remote
 
 `adswap-remote.service` serves a remote control page on `http://<pi>:8080/` on the home network (channels, play/pause, skipper on/off, "that's not an ad"). copy it with the others and `systemctl --user enable --now adswap-remote.service` if you want it. only devices on the home network (private / loopback addresses) can use it; on a shared network add `--token SOME-LONG-RANDOM-STRING` to its `ExecStart` and open `http://<pi>:8080/?token=...` once on each phone. the channel list starts with national sports channels: add your local stations with `--favorites "ESPN,FS1,<your local CBS>,..."` (names as the youtube tv guide spells them).
+
+"get help" in its settings shows a short report about the box (version, pi model, services, errors of the last day) and opens github's bug form with it filled in. `python -m adswap.helpreport` prints the same. the pi sends nothing itself. code: `adswap/helpreport.py`.

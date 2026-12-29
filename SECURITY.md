@@ -54,6 +54,7 @@ Skipper looks at the picture on the Pi itself. We have no server, so there's now
 | --- | --- | --- |
 | Google and YouTube | while it's open | it's a normal Chromium window playing YouTube TV, and Google sees what you watch, as on any device |
 | GitHub | once a night | to look for a new version. Turn it off with `touch ~/.config/skipper/no-auto-update` |
+| GitHub, from your phone | only if you tap "Get help" in the phone remote and open the form | a short report: version, Pi model, services and recent errors. You read it first, and it's only posted if you post it. Errors are shown in the words of Skipper's own code with the values taken out, so channels, accounts, addresses and Wi-Fi names can't be in it ([`helpreport.py`](pi/adswap/helpreport.py)) |
 | PyPI | when installing or updating | to download the Python packages |
 
 **Fixed after v0.2.0:** ONNX Runtime, the Microsoft library that runs Skipper's image model, sends usage events and a random device ID to Microsoft by default. v0.2.0 left that on without us noticing. Newer versions turn it off everywhere ([`pi/adswap/__init__.py`](pi/adswap/__init__.py)), and a test fails if that's ever undone. Microsoft describes what it collects in [ONNX Runtime's privacy notes](https://github.com/microsoft/onnxruntime/blob/main/docs/Privacy.md).
