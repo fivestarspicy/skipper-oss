@@ -216,7 +216,7 @@ function wire() {
       if (!img.isConnected) return;
       if (r.status === 200) {
         const old = img.src;
-        img.src = URL.createObjectURL(new Blob([r.data], {type: "image/jpeg"}));
+        img.src = URL.createObjectURL(new Blob([r.data], {type: "image/png"}));
         if (old) URL.revokeObjectURL(old);
         wait = 700;
       }
