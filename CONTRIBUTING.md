@@ -2,7 +2,7 @@
 
 Pull requests are welcome. For anything big, open an issue first so you don't build something we can't take.
 
-Before you send one, run the tests: `cd pi && python3 -m pytest -q tests`. The README's [Tests](README.md#tests) section has the setup. If you tried it on a real Pi, say which one.
+Before you send one, run the tests: `cd pi && python3 -m pytest -q tests`. The README's [Tests](README.md#tests) section has the setup. If you changed something people use, update its page in [docs](docs/README.md) too. `python3 tools/check_docs.py` finds most of what you'd miss. If you tried it on a real Pi, say which one.
 
 ## Who owns your code
 

@@ -3,7 +3,7 @@
 what runs on the box: `adswap/live.py` reads frames from the capture card, scores them with mobilenet_v3_small (onnxruntime) and the numpy detector (`adswap/detector.py`, a port of `methods/best.py` in the private adswap-data repo; opt-in variants: `FusedDetector`, `CtxDetector`), runs the result through `adswap/state.py`, and calls `cec.to_pi()` / `cec.to_tv()` when the state changes. runtime dependencies: numpy, opencv, onnxruntime. no torch, no sklearn, no gpu.
 
 ## 1. model files
-the trained files are in `model/` (`install.sh` puts them in `~/adswap-box/model/`): `model.npz` (default detector), `model_ctx.npz` (`--ctx` variant), `model_fast.npz` (`--ctx`, what the box runs) and `mobilenet_v3_small.onnx` (feature extractor, used by all). `install.sh` builds the onnx once with `tools/export_onnx.py` (see the top-level README).
+the trained files are in `model/` (`install.sh` puts them in `~/adswap-box/model/`): `model.npz` (default detector), `model_ctx.npz` (`--ctx` variant), `model_fast.npz` (`--ctx`, what the box runs) and `mobilenet_v3_small.onnx` (feature extractor, used by all). all of them ship in the repo; `tools/export_onnx.py` makes the onnx again if you'd rather build your own.
 
 ## 2. install on the pi 5 (debian 13 trixie, python 3.13, aarch64)
 debian's python is "externally managed", so use a venv. onnxruntime and opencv publish aarch64 wheels (manylinux, cp313), so no compiling:
@@ -66,7 +66,7 @@ enable on the pi (dry-run first, then live; add `--player` as usual):
 .venv/bin/python -m adswap.live --model model/mobilenet_v3_small.onnx --detector model/model_ctx.npz --ctx --dry-run ~/game.mp4
 .venv/bin/python -m adswap.live --model model/mobilenet_v3_small.onnx --detector model/model_ctx.npz --ctx
 ```
-the start line logs `ctx detector on`. `--ctx` cannot be combined with `--clip-model`. the centroid starts empty at every program start and needs ~5 s of confident game frames before it does anything; it is never reset while running. to go back, drop `--ctx` and point `--detector` at `model.npz`. systemd units: add `--ctx` and the new `--detector` to the `ExecStart` line yourself; the shipped units still run the plain detector.
+the start line logs `ctx detector on`. `--ctx` cannot be combined with `--clip-model`. the centroid starts empty at every program start and needs ~5 s of confident game frames before it does anything; it is never reset while running. to go back, drop `--ctx` and point `--detector` at `model.npz`. systemd units: add `--ctx` and the new `--detector` to the `ExecStart` line yourself; the shipped unit runs the fast detector below.
 
 ### fast detector (what the box runs)
 `model_fast.npz` is the ctx detector plus two steps: a new camera shot counts for more than another second of the same shot, and a small tree model reads the result. it needs no second encoder and adds a fraction of a millisecond per second on a desktop cpu. it is what `adswap-live.service` uses, and it has run on one pi 5 at 1 check a second.
@@ -111,7 +111,7 @@ things to know:
 - the filter is never reset while the program runs; it keeps its sense of "how long has this segment lasted" across hours. restart the program and it starts from a blank prior.
 - a failed cec call is retried every 5 s until it takes. nothing is sent at startup (it assumes the tv is on the firestick).
 - if the capture card disappears, the program keeps reopening it and the tv stays in whatever state it was in (there is no card-missing watchdog yet).
-- the first run on the pi should be a dry-run on a recording, then live with the tv on a quiet channel; none of this has been run on the pi yet.
+- the first run on the pi should be a dry-run on a recording, then live with the tv on a quiet channel.
 
 ## replay a recorded game offline (`tools/replay_live.py`)
 runs the exact live path (`live.Extractor`/`FusedExtractor` -> `Pipeline`: ticker, detector, state machine) over saved frames, so a change (clip on/off, int8 clip, `--enter`/`--leave`, delays) can be judged on a whole game before it goes near the tv. same flags as `adswap.live`. the filter runs once through the folder, never reset, chunks laid end to end.

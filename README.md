@@ -26,6 +26,10 @@ Measured offline on 49 recorded broadcasts (NFL, college football, NBA, WNBA, ML
 
 **Fixed:** in player mode, YouTube TV gives each new ad an unmuted video element, which used to leak 1-3 s of ad sound. The systemd unit now also mutes the Pi's audio output while covered (`--os-mute`). It also heals a stream that died overnight, pins the TV output to 1080p, and caps a cover at 9 minutes: see [pi/systemd/README.md](pi/systemd/README.md).
 
+## Guides
+
+[What to buy](docs/what-to-buy.md) · [Set it up](#install) · [Everyday use](docs/everyday.md) · [When something goes wrong](docs/troubleshooting.md) · [How it works](docs/how-it-works.md) · [Make it your own](docs/make-it-yours.md) · [Remove it or give the Pi away](docs/removing.md)
+
 ## Two ways to run it
 
 1. **Pi as the player (recommended).** The Pi plays YouTube TV in Chromium, reads the video frames over Chromium's local DevTools port, and puts a full-screen overlay plus a tab mute over the breaks. No capture card needed.
@@ -116,7 +120,8 @@ The trained detector ships in `pi/model/` (trained on 49 games' worth of per-sec
 - `tools/export_onnx.py`: makes `mobilenet_v3_small.onnx`
 - `tools/replay_live.py`: run the exact live decision path over saved frames to judge a change before it goes near the TV
 - `tools/pi_bench.py`: CPU / temperature / memory benchmark on the Pi
-- `docs/`: live-readiness review and benchmark notes
+- `docs/`: the [guides](docs/README.md), plus the live-readiness review and benchmark notes
+- `tools/check_docs.py`: fails when the docs and the code disagree
 
 ## Tests
 
