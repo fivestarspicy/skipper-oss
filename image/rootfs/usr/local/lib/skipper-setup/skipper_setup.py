@@ -422,29 +422,11 @@ KEYS = {   # name -> (key, code, windows virtual key code, text)
 }
 
 
-def grab_screen(user=USER, run=subprocess.run):
-    """a png of the screen from the desktop (grim), 1280 wide on a 1920 screen. straight to memory: it can show what
-    someone is typing, so it never touches a file."""
-    import pwd
-    env = {"PATH": "/usr/bin:/bin", "WAYLAND_DISPLAY": "wayland-0"}
-    argv = ["grim", "-s", "0.6667", "-l", "1", "-"]
-    pw = pwd.getpwnam(user)
-    env["XDG_RUNTIME_DIR"] = f"/run/user/{pw.pw_uid}"
-    who = {"user": pw.pw_uid, "group": pw.pw_gid, "extra_groups": []} if os.geteuid() == 0 else {}
-    p = run(argv, capture_output=True, timeout=8, env=env, **who)
-    if p.returncode != 0 or not p.stdout.startswith(b"\x89PNG"):
-        raise RuntimeError("no picture of the tv: " + p.stderr.decode(errors="replace").strip()[:160])
-    return p.stdout
-
-
 class Tv:
     """chromium's devtools on localhost:9222 (adswap-chromium.service). one short connection per call."""
 
-    def __init__(self, base=DEVTOOLS, fetch=None, connect=None, grab=None):
+    def __init__(self, base=DEVTOOLS, fetch=None, connect=None):
         self.base = base
-        self.grab = grab or grab_screen
-        self.grab_lock = threading.Lock()
-        self.grabbed = (float("-inf"), b"")
         self.fetch = fetch or (lambda url: json.loads(urllib.request.urlopen(url, timeout=3).read()))
         self.connect = connect
 
@@ -484,26 +466,12 @@ class Tv:
         return max(1, int(w)), max(1, int(h))
 
     def screenshot(self):
-        """what is on the tv, as a png. from the desktop, never from chromium: on a pi 5 every picture chromium takes
-        of its own page flashes the tv white. one at a time, and phones that ask together share it."""
-        with self.grab_lock:
-            if time.monotonic() - self.grabbed[0] > 0.5:
-                png = self.grab()
-                self.grabbed = (time.monotonic(), png)
-            return self.grabbed[1]
-
-    def fill_screen(self):
-        """the picture is the whole screen, so a tap only lands right when the page fills it too."""
-        win = self.call("Browser.getWindowForTarget")
-        state = win.get("bounds", {}).get("windowState")
-        if state in (None, "fullscreen"):
-            return
-        for want in (["normal"] if state != "normal" else []) + ["fullscreen"]:
-            self.call("Browser.setWindowBounds", windowId=win["windowId"], bounds={"windowState": want})
-        time.sleep(1.0)
+        # never a scaled clip: chromium shrinks the page on the tv while it takes one, and two at once (a phone and a
+        # laptop both open) leave it stuck at half size. the phone scales the picture down instead.
+        r = self.call("Page.captureScreenshot", format="jpeg", quality=50, captureBeyondViewport=False)
+        return base64.b64decode(r["data"])
 
     def tap(self, fx, fy):
-        self.fill_screen()
         w, h = self.viewport()
         x, y = max(0.0, min(1.0, fx)) * w, max(0.0, min(1.0, fy)) * h
         self.call("Page.bringToFront")
@@ -1253,7 +1221,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
             if s.phase not in ("signin", "done"):
                 return js({"ok": False, "error": "not signing in"}, 409)
             try:
-                return 200, s.tv.screenshot(), "image/png"
+                return 200, s.tv.screenshot(), "image/jpeg"
             except Exception as e:
                 return js({"ok": False, "error": str(e)}, 503)
         if path == "/api/wifi":

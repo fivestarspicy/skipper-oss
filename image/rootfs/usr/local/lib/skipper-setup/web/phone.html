@@ -337,7 +337,7 @@ function shots() {
       if (!img.isConnected) return;
       if (r.status === 200) {
         const old = img.src;
-        img.src = URL.createObjectURL(new Blob([r.data], {type: "image/png"}));
+        img.src = URL.createObjectURL(new Blob([r.data], {type: "image/jpeg"}));
         if (old) URL.revokeObjectURL(old);
         again = 700;
       }

@@ -108,39 +108,22 @@ def test_pick_target_prefers_the_sign_in_page_and_skips_the_remotes_scratch_tab(
     assert ss.pick_target([]) is None
 
 
-def test_the_picture_never_comes_from_chromium(monkeypatch):
-    sent, grabs, now = [], [], [100.0]
-    monkeypatch.setattr(ss.time, "monotonic", lambda: now[0])
-    tv = ss.Tv(grab=lambda: grabs.append(1) or b"\x89PNG%d" % len(grabs))
-    monkeypatch.setattr(tv, "call", lambda method, **kw: sent.append(method))
-    assert tv.screenshot() == tv.screenshot() == b"\x89PNG1"      # two phones at once share one
-    now[0] += 1
-    assert tv.screenshot() == b"\x89PNG2" and not sent
+def test_screenshot_never_scales_the_page_on_the_tv():
+    sent = []
 
+    class Ws:
+        def send(self, m):
+            sent.append(json.loads(m))
 
-def test_the_picture_goes_to_memory_only():
-    import types
-    seen = []
-    me = ss.os.environ.get("USER") or "root"
+        def recv(self):
+            return json.dumps({"id": 1, "result": {"data": "/9g="}})
 
-    def run(argv, **kw):
-        seen.append(argv)
-        return types.SimpleNamespace(returncode=0, stdout=b"\x89PNGx", stderr=b"")
-    assert ss.grab_screen(user=me, run=run) == b"\x89PNGx" and seen[0][-1] == "-"
-    with pytest.raises(RuntimeError):
-        ss.grab_screen(user=me, run=lambda argv, **kw: types.SimpleNamespace(returncode=1, stdout=b"", stderr=b"no output"))
-
-
-def test_a_tap_fills_the_screen_first(monkeypatch):
-    tv, sent = ss.Tv(), []
-
-    def call(method, **kw):
-        sent.append((method, kw.get("bounds", {}).get("windowState")))
-        return {"windowId": 1, "bounds": {"windowState": "maximized"}} if method.endswith("ForTarget") else {}
-    monkeypatch.setattr(tv, "call", call)
-    monkeypatch.setattr(tv, "viewport", lambda: (1920, 1080))
-    tv.tap(.5, .5)
-    assert [x[1] for x in sent if x[0] == "Browser.setWindowBounds"] == ["normal", "fullscreen"]
+        def close(self):
+            pass
+    page = {"type": "page", "url": "https://tv.youtube.com/", "webSocketDebuggerUrl": "ws://x"}
+    tv = ss.Tv(fetch=lambda url: [page], connect=lambda url: Ws())
+    assert tv.screenshot() == b"\xff\xd8"
+    assert [m["method"] for m in sent] == ["Page.captureScreenshot"] and "clip" not in sent[0]["params"]
 
 
 @pytest.mark.skipif(not shutil.which("node"), reason="needs node")
@@ -230,7 +213,7 @@ class FakeTv:
         self.typed.append(text)
 
     def screenshot(self):
-        return b"\x89PNGpicture"
+        return b"\xff\xd8jpeg"
 
 
 @pytest.fixture(autouse=True)
@@ -466,7 +449,7 @@ def test_sealed_typing_is_unreadable_and_cant_be_replayed(server, monkeypatch):
     assert req(port, "POST", "/api/sealed", {"s": wire}, POST_H)[0] == 403
     assert s.tv.typed == ["hunter2"]
     st, h, body = req(port, "POST", "/api/sealed", {"s": p.seal("/api/screen")}, POST_H)
-    assert st == 200 and not body.startswith(b"\x89PNG") and p.down.decrypt(body).startswith(b"\x89PNG")
+    assert st == 200 and not body.startswith(b"\xff\xd8") and p.down.decrypt(body).startswith(b"\xff\xd8")
     assert p.call("/api/key", {"key": "F13"})[0] == 400
 
 
@@ -513,7 +496,7 @@ def test_helper_types_on_the_tv_only_while_signing_in(server):
     st, _, _ = req(port, "POST", "/api/type", {"text": "me@example.com"}, POST_H)
     assert st == 200 and s.tv.typed == ["me@example.com"]
     st, h, body = req(port, "GET", "/api/screen")
-    assert st == 200 and h["Content-Type"] == "image/png" and body.startswith(b"\x89PNG")
+    assert st == 200 and h["Content-Type"] == "image/jpeg" and body.startswith(b"\xff\xd8")
     st, _, _ = req(port, "POST", "/api/key", {"key": "F13"}, POST_H)
     assert st == 400
 
