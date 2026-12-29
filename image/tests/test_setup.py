@@ -823,13 +823,13 @@ def first_time(tmp_path, url):
 
 def test_the_tv_says_which_step_it_is_until_a_game_is_on(tmp_path):
     s, now = first_time(tmp_path, "https://tv.youtube.com/live")
-    assert "url" in s.card_now() and s.card_now()["title"] == "Step 2 of 4: sign in" and s.card_now()["url"] == s.setup_url()
+    assert "url" in s.card_now() and s.card_now()["step"] == 2 and s.card_now()["url"] == s.setup_url()
     s.phone_view()
     assert s.card_now()["url"] == ""                      # their phone is on it: no code to scan
     s.finish("signed in")
-    assert s.card_now()["title"].startswith("Step 3 of 4") and s.card_now()["url"].endswith(":8080/")
+    assert s.card_now()["step"] == 3 and s.card_now()["url"].endswith(":8080/")
     now[0] += ss.CARD_S
-    assert s.card_now()["title"].startswith("Step 4 of 4")
+    assert s.card_now()["step"] == 4
     s.tv.u = "https://tv.youtube.com/watch/abc?vpp=1"     # a recording counts
     assert s.card_now()["title"] == "You're all set"
     now[0] += ss.TOLD_S
@@ -839,7 +839,7 @@ def test_the_tv_says_which_step_it_is_until_a_game_is_on(tmp_path):
 def test_the_remotes_code_comes_first_even_if_a_channel_is_already_on(tmp_path):
     s, now = first_time(tmp_path, "https://tv.youtube.com/watch/abc")
     s.finish("signed in")
-    assert s.card_now()["title"].startswith("Step 3 of 4")
+    assert s.card_now()["step"] == 3
     now[0] += ss.CARD_MIN_S
     assert s.card_now()["title"] == "You're all set"
 

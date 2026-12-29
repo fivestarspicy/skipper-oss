@@ -62,10 +62,10 @@ rm -f /etc/sudoers.d/010_pi-nopasswd
 
 say "packages"
 apt-get update
-# player mode (what install.sh --player installs too), the setup page's qr codes and devtools client,
+# player mode (what install.sh --player installs too), the setup page's qr codes and devtools client, the tv card's font,
 # networkmanager's hotspot (dnsmasq-base), mdns (skipper-xxxx.local), ssh
 apt-get install -y --no-install-recommends \
-  python3-venv python3-gi gir1.2-gtklayershell-0.1 chromium wlr-randr wireplumber \
+  python3-venv python3-gi gir1.2-gtklayershell-0.1 fonts-inter chromium wlr-randr wireplumber \
   python3-qrcode python3-websocket python3-nacl network-manager dnsmasq-base avahi-daemon openssh-server rfkill iw
 
 say "skipper ($(tar -xzOf $IMG/skipper.tar.gz --wildcards '*/VERSION' 2>/dev/null || echo 'no VERSION file'))"

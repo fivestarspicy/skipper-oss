@@ -81,7 +81,7 @@ SIGNED_OUT_S = 60         # the tv has to sit on the signed-out page this long b
 CARD_S = 120              # how long the remote's qr code stays on the tv after a start
 WIDEVINE_S = 120          # how long a fresh chromium gets to download its copy protection module
 CARD_MIN_S = 20           # at first setup it stays at least this long, even if a channel is on already
-TOLD_S = 30               # "you're all set", once a channel is on
+TOLD_S = 10               # "you're all set", once a channel is on
 PHONE_QUIET_S = 20        # the phone page asks every 1.5 s; quiet for this long = nobody has it open
 PASSWORD_S = 60           # the admin password on the tv, after someone asks for it on the remote
 CARD_FILE = "/run/skipper/card.json"   # RuntimeDirectory= of skipper-setup.service
@@ -357,7 +357,7 @@ class Card:
         self.now = None
 
     def show(self, what):
-        """what: {"title", "lines", "url"}, or None for no card. only acts on a change."""
+        """what: {"title", "lines", "url", maybe "step"}, or None for no card. only acts on a change."""
         if what == self.now:
             return
         try:
@@ -912,13 +912,12 @@ class Setup:
             return {"title": "Admin password", "url": "",
                     "lines": [self.password() or "not on this box any more", f"for: ssh {USER}@{self.hostname}.local",
                               "This goes away in a minute."]}
-        step = "" if self.again else "Step 2 of 4: "
+        step = {} if self.again else {"step": 2}
         if self.phase == "signin" and now - self.phone_seen <= PHONE_QUIET_S:
-            return None if self.again else {"title": "Step 2 of 4: sign in", "url": "", "lines": ["Your phone shows what to do."]}
+            return None if self.again else {"title": "Follow your phone", "url": "", "lines": [], **step}
         if self.phase == "signin":
-            return {"title": step + "sign in" if step else "Sign in to YouTube TV", "url": self.setup_url(),
-                    "lines": ["Scan this with your phone. It becomes", "the keyboard for this TV.",
-                              f"Your phone has to be on {self.wifi_name()}."]}
+            return {"title": "Sign in to YouTube TV", "url": self.setup_url(), **step,
+                    "lines": ["Scan this, and type on your phone.", "It has to be on " + self.wifi_name() + "."]}
         if self.phase == "done" and not self.again:
             return self.first_time_card(now)
         if self.phase == "done" and self.remote_card != "off":
@@ -927,7 +926,7 @@ class Setup:
             if self.remote_card != "due":
                 if now - self.remote_card < CARD_S:
                     return {"title": "Your phone is the remote", "url": self.remote_url(),
-                            "lines": ["Scan this, or type in your browser:", f"{self.hostname}.local:{REMOTE_PORT}",
+                            "lines": ["Scan this, or open on your phone:", f"{self.hostname}.local:{REMOTE_PORT}",
                                       "Lost it later? Unplug Skipper and plug",
                                       "it back in, and this comes back."]}
                 self.remote_card = "off"
@@ -948,14 +947,12 @@ class Setup:
             if now - self.told_at >= TOLD_S:
                 return None
             return {"title": "You're all set", "url": "",
-                    "lines": ["When an ad break starts, a quiet picture", "covers it and the sound goes off.",
-                              "Your game comes back by itself."]}
+                    "lines": ["Skipper covers the ads from here."]}
         if self.remote_card != "off" and now - self.remote_card < CARD_S:
-            return {"title": "Step 3 of 4: save your remote", "url": self.remote_url(),
-                    "lines": ["Your phone is the remote. Open it there,", "scan this, or type in your browser:",
-                              f"{self.hostname}.local:{REMOTE_PORT}"]}
-        return {"title": "Step 4 of 4: pick a game", "url": self.remote_url(),
-                "lines": ["Tap one on your phone.", "No remote on your phone yet? Scan this."]}
+            return {"title": "Save your remote", "url": self.remote_url(), "step": 3,
+                    "lines": ["Scan this, or open on your phone:", f"{self.hostname}.local:{REMOTE_PORT}"]}
+        return {"title": "Pick a game", "url": self.remote_url(), "step": 4,
+                "lines": ["Tap one on your phone.", "No remote there yet? Scan this."]}
 
     def wifi_name(self):
         return f"the Wi-Fi “{self.via[1]}”" if self.via[0] == "wifi" and self.via[1] else "your home Wi-Fi"
