@@ -41,3 +41,26 @@ def test_quiet_profile_keeps_the_rest_of_the_settings(tmp_path):
     assert p["mine"] == 1 and p["profile"]["name"] == "x" and p["profile"]["password_manager_enabled"] is False
     prefs.write_text("not json")
     assert not player.quiet_profile(str(tmp_path)) and prefs.read_text() == "not json"
+
+
+def test_a_picture_never_flashes_the_tv_and_only_judges_channels(monkeypatch):
+    import base64
+
+    import cv2
+    import numpy as np
+
+    from adswap import player
+    page = np.zeros((1080, 1920, 3), np.uint8)
+    page[200:740, 100:1060] = 255
+    jpg = base64.b64encode(cv2.imencode(".jpg", page)[1].tobytes()).decode()
+    b, sent = player.Browser.__new__(player.Browser), []
+    rect = {"x": 100, "y": 200, "w": 960, "h": 540, "vw": 1920, "vh": 1080, "url": player.WATCH_PREFIX + "abc"}
+    monkeypatch.setattr(b, "eval", lambda js: rect)
+    monkeypatch.setattr(b, "call", lambda m, **kw: sent.append(kw) or {"data": jpg})
+    img = b.frame()
+    assert "clip" not in sent[0] and img.shape[:2] == (360, 640) and img.mean() > 250
+    rect["y"] = 1070                                                     # scrolled off the screen
+    assert b.frame() is None
+    rect.update(y=200, url="https://tv.youtube.com/welcome/")
+    n = len(sent)
+    assert b.frame() is None and len(sent) == n                          # not even a picture

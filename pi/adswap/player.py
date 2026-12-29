@@ -36,7 +36,8 @@ _VIDEO_RECT_JS = """(() => {
     const r = v.getBoundingClientRect(), a = r.width * r.height;
     if (a > area && v.readyState >= 2) { best = r; area = a; }
   }
-  return best && {x: best.x + scrollX, y: best.y + scrollY, w: best.width, h: best.height};
+  return best && {x: best.x, y: best.y, w: best.width, h: best.height, vw: innerWidth, vh: innerHeight,
+                  url: location.href};
 })()"""
 
 
@@ -362,6 +363,15 @@ def pick_tab(pages, match="youtube.com"):
     return next((t for t in hits if is_watch_url(t.get("url"))), (hits or pages)[0])
 
 
+def cut(img, rect):
+    """the part of a picture of the whole page where the video is. None if (almost) none of it is on screen."""
+    h, w = img.shape[:2]
+    sx, sy = w / rect["vw"], h / rect["vh"]
+    x0, y0 = max(0, round(rect["x"] * sx)), max(0, round(rect["y"] * sy))
+    x1, y1 = min(w, round((rect["x"] + rect["w"]) * sx)), min(h, round((rect["y"] + rect["h"]) * sy))
+    return img[y0:y1, x0:x1] if x1 - x0 >= 32 and y1 - y0 >= 32 else None
+
+
 class Browser:
     """minimal chromium devtools client for one tab (needs `websocket-client`)."""
 
@@ -412,10 +422,14 @@ class Browser:
         rect = self.eval(_VIDEO_RECT_JS)
         if not rect or rect["w"] < 32 or rect["h"] < 32:
             return None
-        clip = {"x": rect["x"], "y": rect["y"], "width": rect["w"], "height": rect["h"],
-                "scale": 1.0}
-        r = self.call("Page.captureScreenshot", format="jpeg", quality=int(getattr(self, "capture_quality", 95)), clip=clip, captureBeyondViewport=False)
+        if not is_watch_url(rect["url"]):   # the previews on the home and welcome pages are nobody's game
+            return None
+        # always the whole page, cut to the video here: with a clip smaller than the page chromium redraws the page at
+        # that size, and the tv flashes white at every picture (measured on a pi 5, 2026-12-29)
+        r = self.call("Page.captureScreenshot", format="jpeg", quality=int(getattr(self, "capture_quality", 95)), captureBeyondViewport=False)
         img = cv2.imdecode(np.frombuffer(base64.b64decode(r["data"]), np.uint8), cv2.IMREAD_COLOR)
+        if img is not None:
+            img = cut(img, rect)
         if img is not None and img.shape[1] > width:  # scaled here: chromium's own rescale flickered the tv white
             img = cv2.resize(img, (width, round(img.shape[0] * width / img.shape[1])), interpolation=cv2.INTER_AREA)
         if img is not None and getattr(self, "peek", None):
