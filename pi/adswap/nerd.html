@@ -49,37 +49,47 @@ th, td { padding: 4px 8px; text-align: right; white-space: nowrap; border-bottom
 #events td + td { text-align: left; white-space: normal; }
 .none { color: var(--dim); margin: 0; }
 pre { margin: 10px 0 0; font: 12.5px/1.5 ui-monospace, Menlo, Consolas, monospace; white-space: pre-wrap; overflow-wrap: anywhere; color: var(--dim); } summary { cursor: pointer; min-height: 32px; }
+/* a phone opens on three things: the verdict, the line, the last move. one tap shows the rest. a laptop has room for all of it */
+.phone { display: none; }
+@media (max-width: 760px) {
+  body:not(.all) .deep { display: none; }
+  section.phone, button.phone { display: block; } button.phone { width: 100%; min-height: 50px; margin-top: 14px; }
+  #lastMove { margin: 4px 0 0; font-size: 19px; line-height: 1.3; } #lastWhy { margin: 2px 0 0; color: var(--dim); }
+  #why { font-size: 17px; }
+}
 </style>
 </head>
 <body>
-<header><a href="/">‹ Remote</a><span></span><button id="hold" aria-pressed="false">Freeze</button><button id="save">Save data</button></header>
+<header><a href="/">‹ Remote</a><span></span><button class="deep" id="hold" aria-pressed="false">Freeze</button><button class="deep" id="save">Save data</button></header>
 <h1 id="now">Connecting</h1>
 <p id="why"></p>
 <div class="grid">
   <section class="wide">
     <div class="head"><h2>How sure it is that this is an ad</h2><div id="range"><button data-s="180" aria-pressed="true">3 min</button> <button data-s="900" aria-pressed="false">15 min</button></div></div>
     <div class="plot"><canvas id="c1" height="240" role="img" aria-label="P(ad) over time. The same numbers are in the frame table below."></canvas><div class="tip"></div></div>
-    <div class="key"><div><i style="background:var(--ad)"></i>P(ad), after the filter</div><div><i class="dot" style="background:var(--dim)"></i>each frame on its own</div><div><i class="dash"></i>cover above, uncover below</div><div><i class="block" style="background:rgba(217,89,38,.28)"></i>cover is up</div></div>
+    <div class="key"><div><i style="background:var(--ad)"></i>how sure, P(ad)</div><div class="deep"><i class="dot" style="background:var(--dim)"></i>each frame on its own</div><div><i class="dash"></i>cover above, uncover below</div><div><i class="block" style="background:rgba(217,89,38,.28)"></i>cover is up</div></div>
   </section>
-  <section>
+  <section class="phone"><h2>Last move</h2><p id="lastMove"></p><p id="lastWhy"></p></section>
+  <section class="deep">
     <div class="head"><h2>What it believes</h2></div>
     <div class="mix" id="mix"></div>
     <dl class="facts" id="det"></dl>
   </section>
-  <section>
+  <section class="deep">
     <div class="head"><h2>The Pi</h2></div>
     <div id="cores"></div>
     <dl id="pi"></dl>
   </section>
-  <section class="wide">
+  <section class="wide deep">
     <div class="head"><h2>Work per frame, in milliseconds</h2></div>
     <div class="plot"><canvas id="c2" height="150" role="img" aria-label="Milliseconds per frame. The same numbers are in the frame table below."></canvas><div class="tip"></div></div>
     <div class="key"><div><i style="background:var(--grab)"></i>grabbing the picture</div><div><i style="background:var(--model)"></i>running the model</div><div id="msNow"></div></div>
   </section>
-  <section><div class="head"><h2>What changed</h2></div><div class="scroll"><table id="events"></table></div><p class="none" id="noEvents">Nothing yet. Covers, restarts and stream trouble show up here.</p></section>
-  <section><div class="head"><h2>Last frames</h2></div><div class="scroll"><table id="frames"></table></div></section>
-  <section class="wide"><details><summary>Raw status</summary><pre id="raw"></pre></details></section>
+  <section class="deep"><div class="head"><h2>What changed</h2></div><div class="scroll"><table id="events"></table></div><p class="none" id="noEvents">Nothing yet. Covers, restarts and stream trouble show up here.</p></section>
+  <section class="deep"><div class="head"><h2>Last frames</h2></div><div class="scroll"><table id="frames"></table></div></section>
+  <section class="wide deep"><details><summary>Raw status</summary><pre id="raw"></pre></details></section>
 </div>
+<button class="phone" id="more" aria-expanded="false">Show all the numbers</button>
 <script>
 "use strict";
 const $ = id => document.getElementById(id), css = n => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
@@ -94,6 +104,7 @@ let rows = [], last = null, span = 180, frozen = false, skew = 0;
 const put = (id, t) => { if ($(id).textContent !== t) $(id).textContent = t; };
 const el = (tag, text, cls) => { const e = document.createElement(tag); if (text != null) e.textContent = text; if (cls) e.className = cls; return e; };
 const f2 = v => v == null ? "–" : v.toFixed(2), ms = v => v == null ? "–" : v < 10 ? v.toFixed(1) : String(Math.round(v));
+const pct = v => v == null ? "–" : Math.round(v * 100) + "%";
 const clock = ts => new Date(ts * 1000).toLocaleTimeString([], {hour: "numeric", minute: "2-digit", second: "2-digit"});
 const dur = s => s < 90 ? Math.round(s) + " s" : s < 5400 ? Math.round(s / 60) + " min" : s < 172800 ? (s / 3600).toFixed(1) + " h" : Math.round(s / 86400) + " days";
 const WHY = {detector: "the detector's call", off: "ad covering is switched off", healing: "the stream is being fixed, so no cover", "override tv": "someone said it's not an ad", "override cover": "someone said it's an ad"};
@@ -108,9 +119,15 @@ function draw() {
   if (!s.alive) { put("now", "Skipper isn't running"); put("why", "The detector has stopped reporting. The charts show the last numbers it sent."); }
   else {
     put("now", s.covered ? "Covering an ad" : p == null ? "Waiting for a picture" : "Showing the TV");
-    const line = p == null ? "" : s.covered ? `P(ad) is ${f2(p)}. The cover comes down once it has fallen to ${f2(s.leave)}.` : `P(ad) is ${f2(p)}. The cover goes up at ${f2(s.enter)}.`;
+    const line = p == null ? "" : s.covered ? `${pct(p)} sure it's an ad. The cover comes down once that falls to ${pct(s.leave)}.` : `${pct(p)} sure it's an ad. The cover goes up at ${pct(s.enter)}.`;
     put("why", [line, s.why && s.why !== "detector" ? "Right now: " + (WHY[s.why] || s.why) + "." : "", s.health !== "ok" ? "Stream: " + s.health + (s.detail ? ", " + s.detail : "") + "." : ""].filter(Boolean).join(" "));
   }
+  const move = last.events.filter(e => e[1].startsWith("Cover ")).pop();
+  if (move) {
+    const [what, why, sure] = move[1].split(", ");
+    put("lastMove", `${what === "Cover up" ? "Covered" : "Uncovered"} ${dur(Math.max(0, last.now - move[0]))} ago`);
+    put("lastWhy", ((w => w[0].toUpperCase() + w.slice(1))(WHY[why] || why)) + (sure ? `, ${pct(+sure.slice(6))} sure it's an ad` : ""));
+  } else { put("lastMove", "None yet"); put("lastWhy", "The next cover shows up here."); }
   const mix = [el("span"), el("small", "This frame"), el("span"), el("small", "After the filter"), el("span")];
   NAMES.forEach((n, i) => {
     const a = (s.p_frame || [])[i], b = (d.belief || [])[i];
@@ -146,8 +163,11 @@ function draw() {
 
 // ---------- charts ----------
 const hover = {c1: null, c2: null};
+const phone = matchMedia("(max-width: 760px)"), full = () => !phone.matches || document.body.classList.contains("all");
 function plot(id, top, ticks, paint, tip) {
-  const c = $(id), box = c.parentNode, W = c.clientWidth, H = +(c.dataset.h = c.dataset.h || c.getAttribute("height")), k = devicePixelRatio || 1;
+  const c = $(id), box = c.parentNode, W = c.clientWidth;
+  if (!W) return;                                        // behind the tap
+  const H = +(c.dataset.h = c.dataset.h || c.getAttribute("height")), k = devicePixelRatio || 1;
   c.style.height = H + "px"; c.width = W * k; c.height = H * k;
   const g = c.getContext("2d"); g.scale(k, k);
   const L = 38, R = W - 8, T = 8, B = H - 22, end = frozen && rows.length ? rows[rows.length - 1][0] : Date.now() / 1000 - skew;
@@ -186,7 +206,7 @@ function charts() {
     [s.enter, s.leave].forEach(v => { if (v != null) { g.beginPath(); g.moveTo(L, y(v)); g.lineTo(R, y(v)); g.stroke(); } });
     g.setLineDash([]); g.fillStyle = "rgba(163,161,153,.75)";
     const size = span > 300 ? 1.2 : 2.2;
-    seen.forEach(r => { if (r[4] != null) { g.beginPath(); g.arc(x(r[0]), y(r[4]), size, 0, 7); g.fill(); } });
+    if (full()) seen.forEach(r => { if (r[4] != null) { g.beginPath(); g.arc(x(r[0]), y(r[4]), size, 0, 7); g.fill(); } });
     line(1, css("--ad"));
   }, r => `P(ad) ${f2(r[1])}\nthis frame: game ${f2(r[2])}, studio ${f2(r[3])}, ad ${f2(r[4])}\ncover ${r[5] ? "up" : "down"}`);
   const peak = Math.max(100, ...rows.flatMap(r => [r[6] || 0, r[7] || 0])), unit = 10 ** Math.floor(Math.log10(peak)), top = [1, 2, 5, 10].find(m => m * unit >= peak) * unit;
@@ -199,6 +219,7 @@ function charts() {
   b.addEventListener("pointerleave", () => { hover[id] = null; charts(); });
 });
 addEventListener("resize", charts);
+$("more").addEventListener("click", () => { const all = document.body.classList.toggle("all"); $("more").setAttribute("aria-expanded", String(all)); put("more", all ? "Show less" : "Show all the numbers"); charts(); if (!all) { if (frozen) $("hold").click(); scrollTo(0, 0); } });
 document.querySelectorAll("#range button").forEach(b => b.addEventListener("click", () => {
   span = +b.dataset.s; document.querySelectorAll("#range button").forEach(o => o.setAttribute("aria-pressed", String(o === b))); charts(); }));
 $("hold").addEventListener("click", () => { frozen = !frozen; $("hold").setAttribute("aria-pressed", String(frozen)); put("hold", frozen ? "Resume" : "Freeze"); if (!frozen) poll(); });
