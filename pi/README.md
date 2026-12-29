@@ -36,6 +36,9 @@ one line per second, with timestamps:
 
 useful flags: `--fps 1|2` (default 1, which is what the model was tuned on; 2 averages the two frames of each second), `--source /dev/video2` (or a device index like `0` on a mac), `--res 1280x720`, `--crop x,y,w,h` (cut a window's borders off before scoring, for screen/window sources), `--enter` / `--leave` (override the model's 0.4 / 0.3), `--enter-delay` / `--exit-delay` (extra seconds in the state machine, default 0), `--threads 2`.
 
+### opt-in: small pictures (`--player --light-capture`)
+the detector looks at the tab once a second. by default that is a full-size screenshot, and making one costs chromium enough to drop some frames of a 60 fps game. with `--light-capture`, chromium's compositor hands over a 640 px picture instead while the game is showing. under a cover, for 3 s after one, and for a minute after any failure, it takes the full-size one (chromium hardly draws behind a cover, so a small picture can be a second late there). off by default until it has been checked on a real pi: that the tv doesn't flash, and that the ad readings match.
+
 ### opt-in: clip fusion (mobilenet + clip ViT-B/32, `methods/r3_clipfuse.py`)
 round 3 found this hides less game (dev 98.3% ads / 0.9% game vs 97.9% / 1.4%). costs a second encoder per frame (~240 ms on the pi 5, fits the 1 frame/s budget). off by default: without `--clip-model` nothing changes.
 
