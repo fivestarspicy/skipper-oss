@@ -857,3 +857,26 @@ def test_a_browser_that_cant_play_is_restarted_once(tmp_path):
     s.tick()
     s.tick()
     assert s.units.restarts == 1
+
+
+CHROME = next((c for c in map(shutil.which, ("google-chrome", "chromium", "chromium-browser", "/opt/pw-browsers/chromium")) if c), None)
+LANGUAGES = """<div jsname="lang"><div role="combobox" aria-live="polite" aria-expanded="false" tabindex="0"><span>English (United States)</span></div>
+  <div aria-live="polite"><div role="listbox"><div role="option" aria-selected="true">English (United States)</div></div></div>
+  <div role="listbox"><div aria-live="polite">English (United States)</div></div></div>"""
+
+
+@pytest.mark.skipif(not CHROME, reason="needs chrome")
+@pytest.mark.parametrize("box,error,want", [
+    ("", "", ""), ('aria-invalid="true"', "Couldn't find your Google Account", "Couldn't find your Google Account"),
+    ('aria-invalid="false"', "Not your computer? Use Guest mode", ""),
+])
+def test_googles_language_menu_is_not_an_error(tmp_path, box, error, want):
+    page = tmp_path / "page.html"
+    page.write_text(f"""<!doctype html><h1>Sign in</h1><form><input type="email" aria-label="Email or phone" {box}>
+      <div aria-live="polite">{error}</div></form>{LANGUAGES}<pre id="out"></pre>
+      <script>const r = {ss.PAGE_JS}; document.getElementById("out").textContent = "<<" + JSON.stringify(r) + ">>";</script>""")
+    out = ss.subprocess.run([CHROME, "--headless", "--no-sandbox", "--disable-gpu", f"--user-data-dir={tmp_path}/p", "--dump-dom", page.as_uri()],
+                            capture_output=True, text=True, timeout=60).stdout
+    import html
+    got = json.loads(html.unescape(out).split('id="out"><<')[1].split(">>")[0])
+    assert (got["said"], got["field"]["label"], got["heading"]) == (want, "Email or phone", "Sign in")

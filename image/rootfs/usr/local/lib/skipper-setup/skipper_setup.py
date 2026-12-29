@@ -548,8 +548,13 @@ FIELD_JS = """
   const label = field ? (field.getAttribute("aria-label") || words(field.labels && field.labels[0]) || field.placeholder || "").slice(0, 80) : "";
 """
 PAGE_JS = "(() => {" + FIELD_JS + """
-  const said = !field ? "" : [...(field.getAttribute("aria-describedby") || "").split(" ").map(i => i && document.getElementById(i)),
-    ...document.querySelectorAll('[role="alert"], [aria-live="assertive"], [aria-live="polite"]')].filter(e => e && seen(e)).map(words).find(t => t) || "";
+  // what google says about the answer: text tied to the box, a live region in the same form, or an alert. never a menu:
+  // the language list at the bottom of its page is a live region too, and says "English (United States)"
+  const menu = '[role="listbox"], [role="combobox"], [role="option"], [role="menu"], select';
+  const said = !field || field.getAttribute("aria-invalid") === "false" ? "" :
+    [...(field.getAttribute("aria-describedby") || "").split(" ").map(i => i && document.getElementById(i)),
+     ...(field.form ? field.form.querySelectorAll('[aria-live="assertive"], [aria-live="polite"]') : []), ...document.querySelectorAll('[role="alert"]')]
+    .filter(e => e && seen(e) && !e.closest(menu) && !e.querySelector(menu)).map(words).find(t => t) || "";
   return {url: location.origin + location.pathname, ready: document.readyState === "complete",
           heading: words([...document.querySelectorAll("h1")].find(seen)).slice(0, 120),
           field: field ? {label, type: field.type} : null, said: said.slice(0, 200)};
