@@ -10,9 +10,9 @@
 
 ## Get it
 
-You need a Raspberry Pi 5, a TV and a YouTube TV subscription.
+You need a Raspberry Pi 5, a TV and a YouTube TV subscription, plus a computer with a microSD card reader or a USB keyboard and mouse for the Pi, depending on which way you go.
 
-- **No terminal:** put the [SD card image](https://github.com/fivestarspicy/skipper-oss/releases/latest/download/skipper-rpi.img.xz) on a microSD card with Raspberry Pi Imager (Use custom), put the card in the Pi and follow the TV.
+- **No terminal:** put the [SD card image](https://github.com/fivestarspicy/skipper-oss/releases/latest/download/skipper-rpi.img.xz) on a spare microSD card with [Raspberry Pi Imager](https://www.raspberrypi.com/software/) ("Use custom", at the bottom of the OS list; no need to unzip it). Put the card in the Pi and follow the TV.
 - **On the Raspberry Pi OS you already have:**
 
   ```
@@ -24,7 +24,7 @@ It's free and open source. The details are under [Install](#install), and if you
 ## What you get
 
 - **It works by itself.** Pick a game and watch. It covers every kind of ad, gambling ones included.
-- **A phone remote.** Cover an ad it missed, get the game back early, or change the channel. It's a web page on your own Wi-Fi, so there's no app. It's on with the SD card, and off until you turn it on if you added Skipper to your own Pi.
+- **A phone remote.** Cover an ad it missed, get the game back early, or change the channel. It's a web page on your own Wi-Fi, so there's no app. It's already on with the SD card. On your own Pi, turn it on with `systemctl --user enable --now adswap-remote`, then open `http://<your pi's name>.local:8080` on your phone.
 - **Nerd mode.** A live page of what the detector thinks of each frame, when and why the cover moved, and how hot the Pi is getting. Turn it on with `skipper nerd on`.
 - **Privacy.** What's on your TV never leaves the Pi.
 
@@ -100,7 +100,7 @@ curl -fsSL https://raw.githubusercontent.com/fivestarspicy/skipper-oss/main/get.
 
 ### On an SD card of its own
 
-Flash `skipper-rpi.img.xz` from the [latest release](https://github.com/fivestarspicy/skipper-oss/releases/latest) to a microSD card with Raspberry Pi Imager (Use custom, skip customisation), plug the Pi into the TV, and follow the screen: a QR code puts it on your Wi-Fi, a second one makes your phone the TV's keyboard for the YouTube TV sign-in. Details: [docs/sd-image.md](docs/sd-image.md).
+Flash `skipper-rpi.img.xz` from the [latest release](https://github.com/fivestarspicy/skipper-oss/releases/latest) to a microSD card with Raspberry Pi Imager ("Use custom", at the bottom of the OS list; if it offers customisation, skip it), plug the Pi into the TV, and follow the screen: a QR code puts it on your Wi-Fi, a second one makes your phone the TV's keyboard for the YouTube TV sign-in. Details: [docs/sd-image.md](docs/sd-image.md).
 
 Flashing erases that card and nothing else. If your Pi starts from an SSD, you can leave it plugged in: a Pi 5 tries the card first unless you changed its boot order. Take the card out to go back.
 

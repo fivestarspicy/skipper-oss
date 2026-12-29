@@ -159,7 +159,7 @@ h2{font:800 clamp(30px,5vw,42px)/1.1 var(--display);letter-spacing:-.025em;margi
 .safe a{color:inherit}
 .need{margin:26px 0 34px}
 .need h3{font-size:12px;font-weight:600;letter-spacing:.08em;text-transform:uppercase;color:var(--mute);margin:0 0 12px}
-.need ul{list-style:none;display:grid;grid-template-columns:repeat(5,1fr);gap:18px}
+.need ul{list-style:none;display:grid;grid-template-columns:repeat(3,1fr);gap:22px 26px}
 .need li{border-top:2px solid var(--ink);padding-top:10px}
 .need b{display:block;font:700 15px Inter;margin-bottom:3px}
 .need span{display:block;color:var(--body);font-size:14px;line-height:1.5}
@@ -205,6 +205,7 @@ html:not(.js) .waitlist{display:none}
 .phone{position:absolute;right:0;bottom:0;width:64%;padding:7px;border-radius:36px;background:#111;box-shadow:0 0 0 1px #000,0 30px 50px -26px rgba(0,0,0,.6)}
 .phone img{display:block;width:100%;height:auto;border-radius:29px}
 .phone.back{right:auto;left:0;top:0;bottom:auto;width:56%}
+.cmdline{overflow-wrap:anywhere}
 .modes{margin-top:18px}.modes+.aside{margin-top:24px}
 @media (max-width:760px){.remote{grid-template-columns:1fr;gap:36px}.phones{width:100%;max-width:360px;margin:0 auto}}
 

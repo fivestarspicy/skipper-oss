@@ -98,7 +98,7 @@
         <li><b>Change the channel.</b> Live games are at the top of the list.</li>
         <li><b>Pause, rewind, jump to live.</b> Your TV's own remote keeps the volume.</li>
       </ul>
-      <p class="aside">It's a web page the Pi serves on your Wi-Fi, so there's no app to install. The SD card version has it on from the start. If you added Skipper to your own Pi, it's off until you turn it on.</p>
+      <p class="aside">It's a web page the Pi serves on your Wi-Fi, so there's no app to install. The SD card version has it on from the start. If you added Skipper to your own Pi, turn it on with <span class="mono cmdline">systemctl --user enable --now adswap-remote</span>, then open <span class="mono">http://your-pi's-name.local:8080</span> on your phone.</p>
     </div>
     <div class="phones" data-nosnippet>
       <div class="phone back"><img src="/img/remote-channels.webp" width="600" height="1200" loading="lazy" alt="The remote's channel list, with live games first."></div>
@@ -126,7 +126,8 @@
       <li><b>microSD card</b><span>16&nbsp;GB or bigger. Just one: the Skipper image is Raspberry Pi OS with Skipper already on it.</span></li>
       <li><b>A TV with HDMI</b><span>And a micro-HDMI to HDMI cable, which is the plug a Pi 5 uses.</span></li>
       <li><b>YouTube TV</b><span>A subscription. Skipper plays it, it doesn't replace it.</span></li>
-      <li><b>A phone</b><span>Only for setup: Wi-Fi and the YouTube TV sign-in.</span></li>
+      <li><b>A phone</b><span>For setup. After that, it's the remote.</span></li>
+      <li><b>A computer</b><span>With a microSD card slot or reader, to put Skipper on the card.</span></li>
     </ul>
   </div>
   <p class="lead">Skipper runs on a Raspberry Pi. Where are you starting from?</p>
@@ -139,7 +140,7 @@
   <div class="panel" role="tabpanel" id="p-card" aria-labelledby="t-card">
     <h3>Put Skipper on an SD card, and the card in your Pi.</h3>
     <ol class="steps">
-      <li><b class="mono">01 · FLASH</b><span>Put the Skipper image on a 16&nbsp;GB+ microSD card with <a href="https://www.raspberrypi.com/software/">Raspberry Pi Imager</a> (Choose OS → Use custom). This erases the card, so use a spare. Skip its customisation step.</span></li>
+      <li><b class="mono">01 · FLASH</b><span>Download the image below and leave it zipped. In <a href="https://www.raspberrypi.com/software/">Raspberry Pi Imager</a>, pick your Pi, then "Use custom" at the bottom of the OS list, then the file and your card. If it offers customisation, skip it. This erases the card, so use a spare.</span></li>
       <li><b class="mono">02 · PLUG IN</b><span>The card into the Pi, the Pi into the TV, then power. The first start takes a minute or two.</span></li>
       <li><b class="mono">03 · YOUR TURN</b><span>Scan the code on the TV to put it on your Wi-Fi. Then sign in to YouTube TV, with your phone as the TV's keyboard or a USB one.</span></li>
       <li><b class="mono">04 · DONE</b><span>It starts with the Pi, covers the breaks, and updates itself overnight.</span></li>
@@ -163,7 +164,7 @@
       <li><b class="mono">03 · YOUR TURN</b><span>YouTube TV opens on the TV. Sign in once with the Pi's keyboard and mouse, and Skipper shows you your first covered break.</span></li>
       <li><b class="mono">04 · DONE</b><span>Pick a game. Want your screen back? <span class="mono">skipper quit</span>. Changed your mind? <span class="mono">skipper uninstall</span>.</span></li>
     </ol>
-    <p class="aside">Needs a Raspberry Pi 5 (a 4 GB Pi 4 might work) running Raspberry Pi OS (64-bit) with the desktop, plugged into the TV. No desktop, or a system like Home Assistant OS or LibreELEC? Pick "Start fresh" and use a spare card.</p>
+    <p class="aside">Needs a Raspberry Pi 5 (a 4 GB Pi 4 might work) running Raspberry Pi OS (64-bit) with the desktop, plugged into the TV, and a USB keyboard and mouse to sign in with. No desktop, or a system like Home Assistant OS or LibreELEC? Pick "Start fresh" and use a spare card.</p>
 
     <h4 class="sub" id="safe">Is it safe to paste that?</h4>
     <p class="aside">Good question to ask about any command from a stranger. Here's what it does, so you can decide:</p>
@@ -271,7 +272,7 @@ Only change files in the folders AGENTS.md lists. If you had to work around some
     <li>A cover that runs past nine minutes comes down on its own. Skipper assumes it got something wrong, which is usually right.</li>
     <li>Basketball is its weakest sport. NBA TV fills breaks with highlights of other games, which, fair.</li>
     <li>The Pi plays YouTube TV itself, so YouTube TV is the only service it works with for now.</li>
-    <li>Needs YouTube TV, a Raspberry Pi 5, and an afternoon. A Pi 4 with 4 GB probably works. A Pi 3? ¯\_(ツ)_/¯ Nobody's tried yet. Be our guest.</li>
+    <li>Needs YouTube TV, a Raspberry Pi 5, and an afternoon. A Pi 4 with 4 GB probably works. A Pi 3? ¯\_(ツ)_/¯ It has 1 GB of memory, so no.</li>
   </ul>
 </section>
 
