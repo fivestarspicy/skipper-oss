@@ -1,16 +1,42 @@
 # Skipper
 
-**Skipper covers the commercials when you watch live sports.** An ad comes on, a lake goes up and the sound goes off. The game comes back, and so does your TV.
-
 <p align="center">
-  <img src="docs/assets/skipper.webp" alt="A TV in a living room showing a football game. A betting ad cuts in, a picture of a mountain lake slides up over it, then the game comes back." width="800">
+  <img src="docs/assets/living-room.webp" alt="A real TV in a living room. A football game is on, a commercial starts, and about 2.5 seconds later a crackling fire covers it." width="800">
 </p>
 
-It runs on a Raspberry Pi 5 plugged into your TV, and it plays YouTube TV. I built it to keep gambling and junk-food ads away from kids watching football. What's on your TV never leaves the Pi.
+**Skipper is a Raspberry Pi that covers the commercials when you watch live sports.** The picture gets covered, the sound goes off, and both come back with the game.
 
-**[Set it up](#install)** · [skipper.ad](https://skipper.ad) · [Get help](https://github.com/fivestarspicy/skipper-oss/issues)
+<sub>That's my living room. The fire and the fantasy scores are extras I'm still working on. Yours comes with a mountain lake, or use your own picture.</sub>
+
+## Get it
+
+You need a Raspberry Pi 5, a TV and a YouTube TV subscription.
+
+- **No terminal:** put the [SD card image](https://github.com/fivestarspicy/skipper-oss/releases/latest/download/skipper-rpi.img.xz) on a microSD card with Raspberry Pi Imager (Use custom), put the card in the Pi and follow the TV.
+- **On the Raspberry Pi OS you already have:**
+
+  ```
+  curl -fsSL https://raw.githubusercontent.com/fivestarspicy/skipper-oss/main/get.sh | bash
+  ```
+
+It's free and open source. The details are under [Install](#install), and if you get stuck, [open an issue](https://github.com/fivestarspicy/skipper-oss/issues). There's more at [skipper.ad](https://skipper.ad).
+
+## What you get
+
+<img align="right" src="site/img/remote.webp" alt="The phone remote: one tap covers an ad, and the channel list slides up." width="200">
+
+- **It works by itself.** Pick a game and watch. It covers every kind of ad, and I built it for the gambling ones, because of my kids.
+- **A phone remote.** Cover an ad it missed, get the game back early, or change the channel. It's a web page on your own Wi-Fi, so there's no app. It's on with the SD card, and off until you turn it on if you added Skipper to your own Pi.
+- **Nerd mode.** A live page of what the detector thinks of each frame, when and why the cover moved, and how hot the Pi is getting. Turn it on with `skipper nerd on`.
+- **Privacy.** What's on your TV never leaves the Pi.
+
+<br clear="right">
 
 ## How it works
+
+<p align="center">
+  <img src="docs/assets/skipper.webp" alt="A drawn TV showing a 16-bit football game. A betting ad cuts in, a picture of a mountain lake slides up over it, then the game comes back." width="640">
+</p>
 
 Once a second, a small image model (MobileNetV3-Small, ONNX) looks at the picture. A tiny classifier calls it GAME, STUDIO or AD, and a duration-aware filter smooths those calls over time, so one odd frame doesn't flip the screen. All of it runs on the Pi.
 
