@@ -111,6 +111,24 @@ def unit_args(unit="adswap-live.service", unit_dir=UNIT_DIR):
     return []
 
 
+def known_pictures():
+    """[(name, picture, is it an ad)]: drawn ones every shipped detector is sure about. they look nothing like tv. they
+    show that the two model files fit together and still tell ads from the rest here, not how good the detector is."""
+    import numpy as np
+    y, x = np.mgrid[0:720, 0:1280]
+    card = np.empty((720, 1280, 3), np.uint8)
+    card[:] = (160, 80, 20)
+    card[180:540, 320:960] = (250, 220, 60)
+
+    def checks(a, b):
+        im = np.empty_like(card)
+        im[:] = a
+        im[(x // 80 + y // 80) % 2 == 0] = b
+        return im
+    return [("a drawn ad", card, True), ("red and white squares", checks((255, 255, 255), (200, 30, 30)), False),
+            ("black and white squares", checks((10, 10, 10), (240, 240, 240)), False)]
+
+
 def check_models(box=BOX, args=None):
     import numpy as np
     from adswap import live
@@ -125,7 +143,14 @@ def check_models(box=BOX, args=None):
     if not np.isfinite(feat).all():
         raise ValueError("the feature extractor gave non-finite numbers")
     det.step(feat)
-    return Result("models", PASS, f"{detector.name} scores a frame in {1000 * (time.monotonic() - t0):.0f} ms (incl. loading)")
+    ms = 1000 * (time.monotonic() - t0)
+    for name, im, is_ad in known_pictures():
+        det, feat = live.load_detector(str(detector), None, ctx), np.asarray(extract(im))
+        p = [det.step(feat).p_ad for _ in range(5)][-1]
+        if (p > 0.5) != is_ad:
+            return Result("models", FAIL, f"{detector.name} can't tell ads from the rest: it gives {name} {p:.0%} ad",
+                          "cd ~/skipper-src && ./install.sh --box (puts the shipped models back)")
+    return Result("models", PASS, f"{detector.name} scores a frame in {ms:.0f} ms (incl. loading) and knows an ad from the rest")
 
 
 def check_tools():
@@ -375,7 +400,12 @@ def main(argv=None):
     ap.add_argument("--wait-signin", nargs="?", type=float, const=540.0, metavar="SECS",
                     help="first wait until youtube tv is signed in (default 540 s, under a coding agent's 10 min tool limit)")
     ap.add_argument("--selftest-only", action="store_true", help=argparse.SUPPRESS)   # `skipper selftest`: just the table
+    ap.add_argument("--models-only", action="store_true", help=argparse.SUPPRESS)     # install.sh --update asks this
     a = ap.parse_args(argv)
+    if a.models_only:
+        r = safe("models", check_models)
+        print(f"{r.status}: {r.detail}")
+        return 0 if r.status == PASS else 1
     if a.selftest_only:
         r = run_selftest(echo=print)
         print(f"{r.status}: {r.detail}" + (f"\nfix: {r.fix}" if r.fix and r.status != PASS else ""))

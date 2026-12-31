@@ -43,7 +43,9 @@ channel looks the same as one someone is watching.) `skipper update` by hand nev
    user units the box already has. no apt, no sudo, no prompts. what you changed in a unit (a flag, a setting, a line)
    stays; the rest follows the release. it compares yours with the one it installed last, in
    `~/adswap-box/systemd/.installed`. to go back to the shipped unit: delete yours and run `./install.sh --box` again.
-5. checks the new code imports, restarts the skipper units that were running, and waits 45 s for them to stay up.
+   then the new models get three drawn pictures and have to tell the ad from the other two.
+5. checks the new code imports, restarts the skipper units that were running, waits 45 s for them to stay up, and
+   checks skipper is writing its status again.
 6. if 4 or 5 fails: puts the snapshot back, reinstalls the old requirements, restarts again, and remembers that
    release so it doesn't retry it every night. the next, newer release is tried as normal.
 7. if the power goes out partway, `~/adswap-box/.updates/in-progress.json` is still there. the next run (that night, or

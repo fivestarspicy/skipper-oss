@@ -204,6 +204,13 @@ class UpdateKeepsEdits(HomeCase):
             self.assertIn('--favorites "ESPN,KCBS 2"', remote.read_text())
         self.assertFalse((units / "adswap-chromium.service").exists())   # units it didn't have stay off
 
+    def test_a_version_that_does_not_recognize_ads_fails_the_update(self):
+        self.old_box()
+        (self.home / "adswap-box/.venv/bin/python").write_text('#!/bin/sh\ncase "$*" in *--models-only*) exit 1;; esac\n')
+        r = self.run_("bash", REPO / "install.sh", "--update")
+        self.assertEqual(r.returncode, 1)
+        self.assertIn("doesn't recognize ads", r.stderr)
+
     def test_untouched_units_become_the_shipped_ones(self):
         units = self.old_box()
         self.update()

@@ -360,6 +360,10 @@ if [ "$UPDATE" = 1 ] && [ -d "$HOME/.config/systemd/user" ]; then
   put_units --present
   systemctl --user daemon-reload || true
 fi
+if [ "$UPDATE" = 1 ]; then
+  # with the flags this box runs: do the new models still tell an ad from the rest? if not, the updater rolls back
+  PYTHONPATH="$DEST" "$DEST/.venv/bin/python" -m adswap.doctor --models-only || { echo "the new version doesn't recognize ads on this box" >&2; exit 1; }
+fi
 
 if [ "$HARDEN" = 1 ]; then
   echo "== hardening: persistent capped journal, hardware watchdog, units start without a login"

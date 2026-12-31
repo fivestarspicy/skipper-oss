@@ -2,10 +2,12 @@
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 from adswap import control, doctor
 from adswap.preflight import FAIL, PASS, WARN, Result
 
+PI = Path(__file__).resolve().parents[1]
 NOW = 1_800_000_000.0
 
 
@@ -157,6 +159,53 @@ class ServiceTests(unittest.TestCase):
         self.assertEqual(r.status, FAIL)
         autostart.write_text(doctor.AUTOSTART_LINE + "\n")
         self.assertEqual(doctor.check_reboot(inactive, autostart, root=self.d).status, WARN)   # no auto-login
+
+
+def have_models():
+    try:
+        import cv2  # noqa: F401
+        import onnxruntime  # noqa: F401
+    except ImportError:
+        return False
+    return (PI / "model/mobilenet_v3_small.onnx").exists()
+
+
+@unittest.skipUnless(have_models(), "opencv / onnxruntime not installed")
+class ModelTests(unittest.TestCase):
+    """an update rolls back when this fails, so every detector we ship has to pass it clearly."""
+
+    def args(self, detector, ctx):
+        return ["--model", "model/mobilenet_v3_small.onnx", "--detector", f"model/{detector}"] + (["--ctx"] if ctx else [])
+
+    def test_shipped_detectors_are_sure(self):
+        import numpy as np
+        from adswap import live
+        extract = live.Extractor(str(PI / "model/mobilenet_v3_small.onnx"), 2, None)
+        feats = [(n, np.asarray(extract(im)), ad) for n, im, ad in doctor.known_pictures()]
+        for name, ctx in (("model.npz", False), ("model_ctx.npz", True), ("model_fast.npz", True)):
+            self.assertEqual(doctor.check_models(PI, self.args(name, ctx)).status, PASS, name)
+            for pic, f, ad in feats:
+                with self.subTest(f"{name} {pic}"):
+                    det = live.load_detector(str(PI / "model" / name), None, ctx)
+                    p = [det.step(f).p_ad for _ in range(5)][-1]
+                    self.assertGreater(p if ad else 1 - p, 0.7)     # room to spare around the check's 0.5
+
+    def test_a_detector_that_stopped_telling_them_apart_fails(self):
+        from types import SimpleNamespace as NS
+        from adswap import live
+        for p in (0.02, 0.98):
+            with self.subTest(p), mock.patch.object(live, "load_detector", return_value=NS(step=lambda f: NS(p_ad=p))):
+                r = doctor.check_models(PI, self.args("model_fast.npz", True))
+                self.assertEqual(r.status, FAIL)
+                self.assertIn("can't tell ads", r.detail)
+
+    def test_a_feature_model_that_does_not_fit_the_detector_fails(self):
+        """the same shape, other numbers: it loads and scores, and means nothing."""
+        import numpy as np
+        from adswap import live
+        real = live.Extractor.__call__
+        with mock.patch.object(live.Extractor, "__call__", lambda s, im: np.roll(np.asarray(real(s, im)), 100)):
+            self.assertEqual(doctor.check_models(PI, self.args("model_fast.npz", True)).status, FAIL)
 
 
 class VerdictTests(unittest.TestCase):
