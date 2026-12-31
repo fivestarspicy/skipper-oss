@@ -386,7 +386,9 @@ class Pipeline:
         return self.sm.state
 
     def _cap(self, state: str, tt: float) -> str:
-        """max cover time: after max_cover_s of continuous BREAK force GAME and refuse BREAK for cooldown_s."""
+        """max cover time: after max_cover_s of continuous BREAK force GAME and refuse BREAK for cooldown_s.
+        only a refused BREAK resets the filter: while it is still in GAME, its --enter-delay count has to keep running."""
+        refused = state
         if state == BREAK and tt < self._lockout_until:
             state = GAME
         elif state == BREAK:
@@ -398,7 +400,8 @@ class Pipeline:
                 state, self._lockout_until = GAME, tt + self.cooldown_s
         if state == GAME:
             self._break_since = None
-            self.sm.state, self.sm._since = GAME, None
+            if refused != GAME:
+                self.sm.state, self.sm._since = GAME, None
         return state
 
     def force_game(self):

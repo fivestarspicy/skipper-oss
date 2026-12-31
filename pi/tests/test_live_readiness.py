@@ -8,6 +8,7 @@ no camera, no onnx, no cv2 needed: everything is mocked the way test_live.py / t
 import logging
 import re
 import subprocess
+import types
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -16,7 +17,7 @@ import numpy as np
 
 from adswap import cec, live, player
 from adswap.detector import Detector
-from adswap.live import Actuator, Pipeline, run
+from adswap.live import Actuator, Pipeline, make_state_machine, run
 from adswap.state import BREAK, GAME
 from tests.test_detector import AD, DIM, D, GAME as G, frame, make_detector
 from tests.test_watchdog import Clock, FakeBrowser
@@ -109,6 +110,21 @@ class DetectorFailureTests(unittest.TestCase):
             longest = max(longest, run_len)
         self.assertIn(GAME, states[60:])
         self.assertLessEqual(longest, 541)
+
+    def test_max_cover_leaves_the_enter_delay_running(self):
+        """with both set the cap restarted the delay on every tick, so nothing was ever covered."""
+        def states(hides, **kw):
+            pipe = Pipeline(make_detector(), 1.0, make_state_machine(3.0, 0.0), **kw)
+            pipe.detector.step = lambda f: types.SimpleNamespace(hide=f, probs=None, p_ad=None)
+            pipe.ticker.add = lambda t, f: [(t, f)]
+            return [pipe.add(float(i), h)[0].state for i, h in enumerate(hides)]
+        got = states([1] * 35, max_cover_s=180.0)
+        self.assertEqual(got, [GAME] * 3 + [BREAK] * 32)
+        self.assertEqual(got, states([1] * 35))
+        self.assertEqual(states([1, 1, 0, 1, 1, 1, 1], max_cover_s=180.0), [GAME] * 6 + [BREAK])   # a broken streak starts over
+        capped = states([1] * 40, max_cover_s=10.0, cooldown_s=5.0)
+        self.assertEqual((capped[3], capped[12], capped[13], capped[17]), (BREAK, BREAK, GAME, GAME))
+        self.assertIn(BREAK, capped[18:24])
 
     def test_max_cover_is_off_by_default(self):
         pipe = Pipeline(make_detector(), 1.0)
