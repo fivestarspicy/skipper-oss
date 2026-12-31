@@ -1,6 +1,8 @@
 """self-update: install the latest github release of skipper on this box, safely.
 
-run by adswap-update.timer once a night (04:00 + up to an hour, so a fleet doesn't all restart at once). one run:
+run by adswap-update.timer once a night (04:00 + up to an hour, so a fleet doesn't all restart at once). a box that was
+off then catches up when it's on again, but never while something is playing: it exits 75 and the unit tries again
+every 15 minutes (adswap/idle.py). by hand (`skipper update`) it doesn't wait. one run:
 
   1. asks github for the latest release. not newer than what is installed = nothing to do.
   2. downloads the release tarball and its SHA256SUMS, checks the hash, checks the tarball holds only plain files
@@ -44,6 +46,11 @@ import urllib.error
 import urllib.parse
 import urllib.request
 from pathlib import Path
+
+try:
+    from adswap import idle
+except ImportError:      # the copy kept in .updates runs on its own, only ever with --recover
+    idle = None
 
 log = logging.getLogger("adswap.update")
 
@@ -527,6 +534,11 @@ def main(argv=None):
         if a.recover:
             recover(box)
             return 0
+        if a.auto and idle and not _marker(box).exists():      # a half-done update can't wait
+            ok, why = idle.may_interrupt(STATE)
+            if not ok:
+                log.info("not updating now: %s. trying again in 15 minutes", why)
+                return idle.BUSY
         try:
             res = update(box, a.repo, token, force=a.force)
         except Exception as e:
