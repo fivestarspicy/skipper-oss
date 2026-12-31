@@ -25,7 +25,7 @@ import sys
 import time
 from pathlib import Path
 
-from adswap import player, toplevel
+from adswap import player
 
 log = logging.getLogger("adswap.display")
 FULLSCREEN_EVERY_S = 10.0  # outside full screen the window has a minimize button a stray click can hit
