@@ -60,6 +60,9 @@ if [ -d /etc/cloud ]; then touch /etc/cloud/cloud-init.disabled; echo "cloud-ini
 # raspberry pi os lets the first user sudo without a password. here sudo asks for this box's own password.
 rm -f /etc/sudoers.d/010_pi-nopasswd
 
+say "trim: desktop apps a tv box never opens"
+bash $IMG/trim.sh
+
 say "packages"
 apt-get update
 # player mode (what install.sh --player installs too), the setup page's qr codes and devtools client, the tv card's font,
