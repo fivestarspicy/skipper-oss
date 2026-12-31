@@ -81,6 +81,7 @@ def main(base="http://127.0.0.1:80"):
 
     state = {"shift": False, "symbols": False, "for": None, "hid": None}
     todo = queue.Queue()             # one at a time, so letters arrive in the order they were clicked
+    ticks = threading.Event()        # the pointer is on another key: the phone buzzes
     grid = Gtk.Grid(row_spacing=round(7 * px), column_spacing=round(7 * px), column_homogeneous=True)
     grid.set_name("keys")
     win.add(grid)
@@ -99,6 +100,7 @@ def main(base="http://127.0.0.1:80"):
                 if name == "Shift" and state["shift"]:
                     cls.add_class("on")
                 b.connect("clicked", press, act)
+                b.connect("enter-notify-event", lambda *_: ticks.set())
                 grid.attach(b, x, y, span, 1)
                 x += span
         grid.show_all()
@@ -125,6 +127,14 @@ def main(base="http://127.0.0.1:80"):
             except (OSError, ValueError) as e:
                 print("keys: a key didn't reach the page:", type(e).__name__, file=sys.stderr)
 
+    def ticker():
+        while ticks.wait():
+            ticks.clear()
+            try:
+                ask("/api/keys", {"over": True})
+            except (OSError, ValueError):
+                pass                         # only a buzz
+
     def show_for(what):
         if what != state["for"]:             # another box to type in
             state.update({"for": what, "hid": None, "shift": False, "symbols": False})
@@ -149,7 +159,7 @@ def main(base="http://127.0.0.1:80"):
             time.sleep(0.4)
         GLib.idle_add(Gtk.main_quit)
 
-    for f in (typist, watch):
+    for f in (typist, ticker, watch):
         threading.Thread(target=f, daemon=True).start()
     Gtk.main()
     return 0

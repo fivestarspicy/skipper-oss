@@ -17,9 +17,9 @@ work), a 16 GB or bigger microsd card, a tv with hdmi, a phone, and a youtube tv
       wi-fi, and a setup page opens. pick your home wi-fi and type its password. wrong password? the tv says so, and you
       can try again. (a network cable instead of wi-fi skips this step.)
    2. *sign in.* with your phone back on your home wi-fi, scan the second code. google's page is on the tv, and your
-      phone is the mouse: drag to move the pointer, tap to click, and pick letters on the keyboard on the tv. your phone
-      never has your password. slow for a long password? "type on my phone" asks for it there instead, encrypted on its
-      way to the pi. if your google account has a passkey, "try another way" on the tv may let you use that, and then
+      phone is the mouse: drag to move the pointer, tap to click. click in a box and your phone's keyboard comes up, and
+      what you type shows on the tv as you go, encrypted on its way to the pi. rather not type a password on the phone?
+      "pick letters on the tv" puts a keyboard there. if your google account has a passkey, "try another way" on the tv may let you use that, and then
       nobody types a password at all (the pi's bluetooth has to be on). a usb keyboard and mouse work too.
    3. *remote.* your phone is the remote. add it to your home screen, so it's one tap away.
    4. *pick a game.* the remote lists sports that are on now, or the sports channels when it doesn't spot a game. the

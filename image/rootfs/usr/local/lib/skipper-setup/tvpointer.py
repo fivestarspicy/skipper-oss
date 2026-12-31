@@ -112,6 +112,7 @@ class Pointer:
                 except OSError:
                     self._close()
                     raise
+            return self.x / W, self.y / H
 
     def park(self):
         """out of sight, in the last pixel, once they're done. the next sign-in starts in the middle again."""

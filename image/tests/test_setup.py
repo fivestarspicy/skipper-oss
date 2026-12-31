@@ -202,8 +202,8 @@ class FakeTv:
     def page(self):
         return {"kind": "secret", "label": "Enter your password", "type": "password", "heading": "", "said": ""}
 
-    def answer(self, text, label, type_):
-        self.typed.append((text, label, type_))
+    def answer(self, text, label, type_, enter=True):
+        self.typed.append((text, label, type_) if enter else (text, label, type_, "still typing"))
 
     def __init__(self, url=""):
         self.u = url
@@ -968,6 +968,7 @@ class FakePointer:
 
     def move(self, *a):
         self.moves.append(a)
+        return .25, .5
 
     def park(self):
         self.parked += 1
@@ -989,7 +990,8 @@ def test_the_phone_moves_the_pointer_only_with_the_code_and_only_while_signing_i
     p, move = Phone(port, s.secret), {"x": 12, "y": -3.5, "s": 0, "click": True}
     assert p.call("/api/pad", move)[0] == 409
     s.start_signin()
-    assert p.call("/api/pad", move)[0] == 200 and s.pointer.moves == [(12.0, -3.5, 0.0, True)]
+    st, body = p.call("/api/pad", move)
+    assert st == 200 and json.loads(body)["at"] == [.25, .5] and s.pointer.moves == [(12.0, -3.5, 0.0, True)]
     assert Phone(port, "abcd-efgh-jkmn-pqrs").call("/api/pad", move)[0] == 403
     assert req(port, "POST", "/api/pad", move, POST_H)[0] == 403
     assert p.call("/api/pad", {"x": float("nan"), "y": 1e9})[0] == 200 and s.pointer.moves[-1] == (0.0, 2000, 0.0, False)
@@ -1007,15 +1009,23 @@ def test_the_keyboard_is_there_when_a_box_wants_typing_and_leaves_after(server):
     s.start_signin()
     keys = lambda: json.loads(req(port, "POST", "/api/keys", {}, POST_H)[2])   # noqa: E731
     req(port, "POST", "/api/page", {}, POST_H)
-    assert keys() == {"for": None}                                # typing on the phone, or nobody there yet
+    req(port, "POST", "/api/pad", {"x": 1}, POST_H)
+    assert keys() == {"for": None} and s.units.keyboards == 0     # they type on the phone unless they ask for this
     s.keys_seen = float("-inf")
+    req(port, "POST", "/api/keyboard", {"on": True}, POST_H)
     for _ in range(3):
         req(port, "POST", "/api/pad", {"x": 1}, POST_H)
+    assert json.loads(req(port, "POST", "/api/pad", {"x": 1}, POST_H)[2])["tick"] == 0
+    req(port, "POST", "/api/keys", {"over": True}, POST_H)        # the pointer is on another key: the phone buzzes
+    assert json.loads(req(port, "POST", "/api/pad", {"x": 1}, POST_H)[2])["tick"] == 1
     assert s.units.keyboards == 1                                 # started once, not on every move
     first = keys()["for"]
     assert first
-    req(port, "POST", "/api/keyboard", {}, POST_H)
+    req(port, "POST", "/api/keyboard", {"on": True}, POST_H)
     assert keys()["for"] not in (None, first)                     # hidden, and asked for again
+    req(port, "POST", "/api/keyboard", {"on": False}, POST_H)
+    assert keys() == {"for": None}
+    req(port, "POST", "/api/keyboard", {"on": True}, POST_H)
     s.saw_page({"kind": "almost", "label": ""})
     assert keys() == {"for": None}
     s.saw_page({"kind": "secret", "label": "Enter your password"})
@@ -1124,3 +1134,19 @@ def test_a_desktop_without_a_virtual_pointer_says_so():
     import tvpointer
     with pytest.raises(OSError, match="virtual pointer"):
         tvpointer.Pointer(connect=desktop([], names=(b"wl_seat",))).move(1, 1)
+
+
+def test_typing_shows_on_the_tv_before_enter(server, monkeypatch):
+    s, port = signing_in(server)
+    s.start_signin()
+    ask = {"label": "Email", "type": "email"}
+    for body in ({"text": "a", "enter": False}, {"text": "ab"}):
+        assert req(port, "POST", "/api/answer", {**ask, **body}, POST_H)[0] == 200
+    assert s.tv.typed == [("a", "Email", "email", "still typing"), ("ab", "Email", "email")]
+    tv, sent = ss.Tv(), []
+    monkeypatch.setattr(tv, "call", lambda m, **p: sent.append(p.get("text") or p.get("key") or m) or {"result": {"value": True}})
+    tv.answer("a", "Email", "email", enter=False)
+    assert sent[1:] == ["a"]
+    sent.clear()
+    tv.answer("", "Email", "email", enter=False)                  # everything deleted again
+    assert sent[1:] == ["Backspace", "Backspace"]

@@ -10,9 +10,9 @@ what the person sees, with nothing but a tv, a phone and the box:
   2. the box leaves the hotspot and joins the home wi-fi. the tv says so, or says what went wrong and brings the
      hotspot back so the phone can try again.
   3. the tv shows a second qr code: the phone (now on the home wi-fi) opens the sign-in helper. the phone is the tv's
-     mouse (tvpointer.py): drag to move the pointer, tap to click, and type on a keyboard on the tv (tvkeys.py), so
-     what's typed is never on the phone. or, if they'd rather, type on the phone and tap a live picture of the tv. a
-     usb keyboard and mouse work too.
+     mouse (tvpointer.py): drag to move the pointer, tap to click. click in a box, and the phone's keyboard comes up:
+     what they type shows up on the tv letter by letter. or, if they'd rather, they pick the letters on a keyboard on
+     the tv (tvkeys.py), and it's never on the phone. or tap a live picture of the tv. a usb keyboard and mouse work too.
   4. once youtube tv is signed in, setup is done: skipper's own units are enabled and this server goes away.
 
 after that, nobody should need a keyboard, or a link they lost (class Care, on every start):
@@ -517,15 +517,20 @@ class Tv:
             p = {}
         f = p.get("field") or {}
         return {"kind": page_kind(p), "heading": p.get("heading", ""), "label": f.get("label", ""),
-                "type": f.get("type", ""), "said": p.get("said", "")}
+                "type": f.get("type", ""), "said": p.get("said", ""), "at": f.get("at"),
+                "spots": p.get("spots") or []}
 
-    def answer(self, text, label, type_):
-        """type into the box the phone showed, and press enter."""
+    def answer(self, text, label, type_, enter=True):
+        """put this in the box the phone showed, in place of what's there, and press enter unless they're still typing."""
         js = FOCUS_JS % (json.dumps(label), json.dumps(type_))
         if not self.call("Runtime.evaluate", expression=js, returnByValue=True).get("result", {}).get("value"):
             raise NothingToTypeIn("The TV has moved on. Look at the next step here.")
-        self.call("Input.insertText", text=text)
-        self.key("Enter")
+        if text:
+            self.call("Input.insertText", text=text)
+        else:
+            self.key("Backspace")
+        if enter:
+            self.key("Enter")
 
     def at_home(self):
         """True: youtube tv itself is there, a channel or a page with its menu. False: a page of its that asks something
@@ -583,9 +588,15 @@ PAGE_JS = "(() => {" + FIELD_JS + """
     [...(field.getAttribute("aria-describedby") || "").split(" ").map(i => i && document.getElementById(i)),
      ...(field.form ? field.form.querySelectorAll('[aria-live="assertive"], [aria-live="polite"]') : []), ...document.querySelectorAll('[role="alert"]')]
     .filter(e => e && seen(e) && !e.closest(menu) && !e.querySelector(menu)).map(words).find(t => t) || "";
+  // where the box is on the tv, 0 to 1, so the phone knows when the pointer is on it. anything above the page is the browser's
+  const top = outerHeight - innerHeight, spot = e => { const r = e.getBoundingClientRect();
+    return [r.left / outerWidth, (r.top + top) / outerHeight, r.right / outerWidth, (r.bottom + top) / outerHeight].map(v => +v.toFixed(4)); };
+  const at = field && spot(field);
+  // what can be clicked: the phone buzzes when the pointer gets there
+  const spots = [...document.querySelectorAll('a[href], button, [role="button"], [role="link"]')].filter(seen).slice(0, 40).map(spot);
   return {url: location.origin + location.pathname, ready: document.readyState === "complete",
           heading: words([...document.querySelectorAll("h1")].find(seen)).slice(0, 120),
-          field: field ? {label, type: field.type} : null, said: said.slice(0, 200)};
+          field: field ? {label, type: field.type, at} : null, spots, said: said.slice(0, 200)};
 })()"""
 # put the cursor in the box, with what was in it selected, but only if it's still the box the phone showed: an answer
 # that comes late must not land in the next page's box.
@@ -766,8 +777,10 @@ class Setup:
         self.remote_up = remote_up
         self.ask_file = Path(ask_file)
         self.pointer = pointer or Pointer()
-        self.on_tv = False        # they're using the phone as the tv's mouse, so they type on the tv
+        self.on_tv = False        # they're using the phone as the tv's mouse
+        self.tv_keys = False      # they'd rather pick the letters on the tv than type on the phone
         self.box = None           # the box on the tv's page that wants something typed, None = no keyboard needed
+        self.ticks = 0            # the pointer got to another key of the keyboard on the tv: counts up, the phone buzzes
         self.keys_asked = 0       # "show me the keyboard again": counts up
         self.keys_seen = self.keys_started = float("-inf")
         self.remote_card = "off"  # "due" -> the clock when it went up -> "off"
@@ -937,11 +950,19 @@ class Setup:
 
     # -------- the phone as the tv's mouse, and the keyboard on the tv
     def pad(self, dx, dy, scroll, click):
-        self.pointer.move(dx, dy, scroll, click)
+        at = self.pointer.move(dx, dy, scroll, click)
         self.on_tv = True
+        self.want_keys()
+        return at
+
+    def keyboard(self, on):
+        self.on_tv, self.tv_keys = True, on
+        self.keys_asked += 1               # they may have hidden it, and want it back
         self.want_keys()
 
     def want_keys(self):
+        if not self.tv_keys:
+            return
         now = self.clock()
         if now - max(self.keys_seen, self.keys_started) > KEYS_QUIET_S:
             self.keys_started = now
@@ -952,15 +973,16 @@ class Setup:
         typed = page["kind"] in ("text", "secret", "code", "ask", "captcha")
         self.box = f"{page['kind']}|{page['label']}" if typed else None
 
-    def keys_view(self):
+    def keys_view(self, over=False):
         """for tvkeys.py: which box to show the keyboard for. "over" = the sign-in is done, so is the keyboard."""
         self.keys_seen = self.clock()
+        self.ticks += bool(over)
         if self.phase != "signin":
             return {"over": True}
-        return {"for": f"{self.box}|{self.keys_asked}" if self.on_tv and self.box else None}
+        return {"for": f"{self.box}|{self.keys_asked}" if self.tv_keys and self.box else None}
 
     def off_tv(self):
-        self.on_tv, self.box = False, None
+        self.on_tv, self.tv_keys, self.box = False, False, None
         self.pointer.park()
 
     def check_plays(self):
@@ -1315,7 +1337,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
         if path in ("/api/keys", "/api/tvkey"):       # the keyboard on the tv: only from this box itself
             if client_kind(self.client_address[0]) != "tv":
                 return self.send(403, "tv only")
-            return self.send(*(self.app_json(self.app.keys_view()) if path == "/api/keys" else self.tv_key(b)))
+            return self.send(*(self.app_json(self.app.keys_view(b.get("over") is True)) if path == "/api/keys" else self.tv_key(b)))
         if path == "/api/sealed":
             m = self.app.seal.open(str(b.get("s", "")))
             if m is None:
@@ -1358,16 +1380,17 @@ class Handler(http.server.BaseHTTPRequestHandler):
         if path in ("/api/pad", "/api/keyboard", "/api/onphone"):
             if s.phase != "signin":
                 return js({"ok": False, "error": "not signing in"}, 409)
-            if path == "/api/keyboard":        # they hid it, and want it back
-                s.keys_asked += 1
-            elif path == "/api/onphone":       # they'd rather type on the phone
+            if path == "/api/keyboard":
+                s.keyboard(b.get("on") is True)
+            elif path == "/api/onphone":       # they'd rather tap a picture of the tv
                 s.off_tv()
             else:
                 def num(k, most):
                     v = float(b.get(k, 0))
                     return max(-most, min(most, v)) if v == v else 0.0
                 try:
-                    s.pad(num("x", 2000), num("y", 2000), num("s", 2000), b.get("click") is True)
+                    at = s.pad(num("x", 2000), num("y", 2000), num("s", 2000), b.get("click") is True)
+                    return js({"ok": True, "at": at, "tick": s.ticks})
                 except (TypeError, ValueError):
                     return js({"ok": False, "error": "bad move"}, 400)
                 except OSError as e:
@@ -1406,7 +1429,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 elif path == "/api/type":
                     s.tv.type(str(b.get("text", ""))[:512])
                 elif path == "/api/answer":
-                    s.tv.answer(str(b.get("text", ""))[:512], str(b.get("label", "")), str(b.get("type", "")))
+                    s.tv.answer(str(b.get("text", ""))[:512], str(b.get("label", "")), str(b.get("type", "")),
+                                b.get("enter") is not False)
                 elif path == "/api/press":
                     s.tv.press_signin()
                 elif path == "/api/scroll":
