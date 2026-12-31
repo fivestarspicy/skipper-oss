@@ -114,7 +114,8 @@ chown -R root:root /usr/local/lib/skipper-setup /etc/systemd/system/skipper-*.se
 systemctl enable skipper-firstboot.service skipper-setup.service ssh.service NetworkManager.service avahi-daemon.service
 systemctl set-default graphical.target
 python3 -c "import qrcode, websocket, nacl.secret; print('setup deps ok')"
-python3 -m py_compile /usr/local/lib/skipper-setup/skipper_setup.py /usr/local/lib/skipper-setup/card.py
+python3 -m py_compile /usr/local/lib/skipper-setup/skipper_setup.py /usr/local/lib/skipper-setup/card.py \
+  /usr/local/lib/skipper-setup/tvkeys.py /usr/local/lib/skipper-setup/tvpointer.py
 python3 -c "import gi; gi.require_version('GtkLayerShell', '0.1')"   # the tv card draws with the system python
 
 say "desktop: log in as $U by itself, wi-fi country US, no screen blanking"

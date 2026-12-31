@@ -55,6 +55,15 @@
   .spin{width:22px;height:22px;border:3px solid var(--fill2);border-top-color:var(--acc);border-radius:50%;animation:spin .9s linear infinite;display:inline-block;vertical-align:middle}
   @keyframes spin{to{transform:rotate(360deg)}}
   .center{text-align:center;padding:40px 0}.center .spin{width:36px;height:36px;border-width:4px;margin-bottom:18px}
+  /* the phone as the tv's mouse */
+  .pad{height:min(44vh,380px);border-radius:26px;background:var(--fill);box-shadow:inset 0 0 0 1px var(--line);display:grid;place-content:center;justify-items:center;gap:10px;
+    text-align:center;color:var(--dim);font-size:15px;touch-action:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;cursor:grab;transition:background .15s}
+  .pad.on{background:var(--fill2)}.pad.used span{opacity:0}.pad span{transition:opacity .4s;pointer-events:none}
+  .pad i{width:44px;height:44px;border-radius:50%;background:var(--acc);pointer-events:none;transition:transform .25s var(--pop)}
+  .pad.on i{transform:scale(1.15)}
+  .two{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:10px}.two .btn{margin:0;min-height:52px;font-size:16px;padding:8px}
+  .safe{margin-top:18px;padding:14px 16px;border-radius:18px;background:var(--fill);font-size:15px;color:var(--dim)}
+  .safe h2{font-size:16px;color:var(--text);font-weight:600;margin-bottom:4px}
   /* the tv */
   .screen{position:relative;border-radius:18px;overflow:hidden;background:#151513;aspect-ratio:16/9;touch-action:manipulation;box-shadow:inset 0 0 0 1px rgba(255,255,255,.08);margin-bottom:6px}
   .screen img{width:100%;height:100%;display:block;object-fit:contain}
@@ -121,7 +130,7 @@ const post = (path, body) => call(path, body).then(r => asJson(r.data)).catch(()
 const LOCK = `<svg class="lock" viewBox="0 0 16 16"><path fill="currentColor" d="M4 7V5a4 4 0 1 1 8 0v2h1v8H3V7h1zm2 0h4V5a2 2 0 1 0-4 0v2z"/></svg>`;
 const bars = s => { const n = s > 75 ? 4 : s > 50 ? 3 : s > 25 ? 2 : 1; return `<span class="bars">${[5,8,11,14].map((h, i) => `<i style="height:${h}px" class="${i < n ? "f" : ""}"></i>`).join("")}</span>`; };
 
-let didPassword = false, atWelcome = 0, st = {}, page = {kind: "loading"}, shown = "", picked = null, sent = false, shotTimer = null;
+let onTv = true, didPassword = false, atWelcome = 0, st = {}, page = {kind: "loading"}, shown = "", picked = null, sent = false, shotTimer = null;
 
 // "you are here", the same four steps the tv shows
 function step(n) {
@@ -185,20 +194,29 @@ function render() {
   if (p === "online") { step(2); app.innerHTML = `
     <p class="good">✓ Skipper is online</p>
     <h1>Sign in to YouTube TV</h1>
-    <p class="lead">You type here, and it goes to the TV. Have these ready:</p>
+    <p class="lead">You sign in on Google's own page, on your TV. Your phone is the mouse. Have these ready:</p>
     <ol class="todo">
-      <li><span>The <b>Google account</b> that has YouTube TV, and its password.</span></li>
+      <li><span>The <b>Google account</b> that has YouTube TV, and its password or passkey.</span></li>
       <li><span>Your phone or code app, because Google usually <b>checks it's you</b>.</span></li>
     </ol>
     <button class="btn" id="start">Start</button>
-    <p class="note">What you type is encrypted on its way to the TV, and Skipper doesn't keep it. Sharing this Wi-Fi with people you don't trust? Use a USB keyboard on the Pi instead.</p>`;
+    <p class="note">You type on the TV, not here. The Pi passes it to Google's page, and Skipper doesn't keep it.</p>`;
     $("#start").onclick = async () => { $("#start").disabled = true; $("#start").textContent = "Opening YouTube TV…"; await post("/api/signin"); poll(true); }; return; }
+  if (p === "signin" && onTv) { step(2); page = {kind: "loading"}; app.innerHTML = `
+    <div id="ask"></div>
+    <div class="pad" id="pad" role="application" aria-label="Trackpad for the TV. Drag to move, tap to click."><i></i><span>Drag to move. Tap to click.<br>Two fingers to scroll.</span></div>
+    <p id="err" class="err" role="alert"></p>
+    <div class="two"><button class="btn quiet" id="kb">Keyboard on TV</button><button class="btn quiet" id="phone">Type on my phone</button></div>
+    <div id="safe"></div>
+    <details id="more"><summary>Already see YouTube TV?</summary><button class="btn quiet" id="fin" style="margin-top:0">I'm already signed in</button></details>`;
+    drawPage(); wirePad(); $("#fin").onclick = async () => { await post("/api/finish"); poll(true); }; return; }
   if (p === "signin") { step(2); page = {kind: "loading"}; app.innerHTML = `
+    <button class="back" id="useTv">‹ Type on the TV instead</button>
     <div id="ask"></div>
     <div id="tv">${tvPicture()}</div>
     <details id="more"><summary>Something else on the TV?</summary>${byHand()}
       <button class="btn quiet" id="fin">I'm already signed in</button></details>`;
-    drawPage(); wire(); $("#fin").onclick = async () => { await post("/api/finish"); poll(true); }; return; }
+    drawPage(); wire(); $("#useTv").onclick = () => { onTv = true; shown = ""; render(); }; $("#fin").onclick = async () => { await post("/api/finish"); poll(true); }; return; }
   if (p === "done") { step(3); app.innerHTML = `
     <p class="good">✓ You're signed in</p>
     <h1>${st.again ? "That's it" : "Next: get your remote"}</h1>
@@ -233,9 +251,80 @@ function update() {
 const says = t => t ? "Google says: " + t : "";
 
 // ---------- signing in: one thing at a time, in the words of the page on the tv
+// typing on the tv: the phone only says what to do there
+const PASSKEY = `<div class="safe"><h2>Don't want to type it at all?</h2>If your Google account has a passkey, click <b>Try another way</b> on the TV and pick the passkey. If the TV then shows a code, scan it with your phone's camera, with Bluetooth on. Your password never goes near Skipper.</div>`;
+const TYPED = `<div class="safe"><h2>Where does my password go?</h2>To Google's page on your TV. Your phone only sends how your finger moves. The Pi passes on each letter you click, and Skipper doesn't keep it. People in the room can see which letters you pick.</div>`;
+function drawPad() {
+  const k = page.kind, ask = $("#ask"), key = [k, page.heading].join("|");
+  if (ask.dataset.key === key) return;
+  ask.dataset.key = key;
+  const [h, p] = {
+    loading: ["Opening YouTube TV", "The first time can take half a minute. Watch your TV."],
+    welcome: ["Click “Sign in” on your TV", "It opens Google's own page. If you already signed in, this account may not have YouTube TV."],
+    text: ["Now look at your TV", "Pick the letters of your email on the TV's keyboard, then Next."],
+    secret: ["Your password, on the TV", "Pick the letters on the TV's keyboard, then Next."],
+    code: ["Google wants to check it's you", "Type the code from your text message or code app on the TV's keyboard."],
+    ask: ["Google wants to check it's you", "Answer the question on the TV."],
+    captcha: ["Type the letters you see", "They're in the picture on the TV."],
+    approve: ["Google is asking your phone", "Open the notification, or your Gmail or YouTube app, and tap Yes. If the TV shows a number, tap that number. Then come back here."],
+    passkey: ["Use your passkey", "If the TV shows a code, scan it with your phone's camera, with Bluetooth on. No code? Click “Try another way” on the TV."],
+    blocked: ["Google won't sign in here", "It does this when a browser looks new to it. Your account is fine. Click “Try again” on the TV. If it keeps happening, wait an hour."],
+    almost: ["Almost there", "Does the TV ask where you are or who's watching? Click the answer. When YouTube TV is up, this page moves on by itself."],
+  }[k] || ["One more thing on the TV", "Click what you want there."];
+  ask.innerHTML = `<h1>${h}</h1><p class="lead">${p}</p>`;
+  $("#safe").innerHTML = k === "secret" ? PASSKEY + TYPED : k === "text" ? TYPED : "";
+}
+
+// a trackpad: moves add up while a message is on its way, so there is only ever one out, and clicks stay in order
+function wirePad() {
+  const pad = $("#pad"), fingers = new Map(), todo = [];
+  let busy = false, start = null;
+  const push = m => {
+    const last = todo[todo.length - 1];
+    if (last && !last.click) { last.x += m.x; last.y += m.y; last.s += m.s; last.click = m.click; } else todo.push(m);
+    pump();
+  };
+  const pump = async () => {
+    if (busy || !todo.length) return;
+    busy = true;
+    const r = await post("/api/pad", todo.shift()), e = $("#err");
+    if (e) e.textContent = r.ok ? "" : r.error || "That didn't reach the TV. Try again.";
+    busy = false;
+    pump();
+  };
+  pad.onpointerdown = e => {
+    pad.setPointerCapture(e.pointerId);
+    fingers.set(e.pointerId, {x: e.clientX, y: e.clientY, t: e.timeStamp});
+    pad.classList.add("on");
+    if (fingers.size === 1) start = {t: e.timeStamp, far: 0, two: false}; else if (start) start.two = true;
+  };
+  pad.onpointermove = e => {
+    const f = fingers.get(e.pointerId);
+    if (!f || !start) return;
+    const dx = e.clientX - f.x, dy = e.clientY - f.y, d = Math.hypot(dx, dy), ms = Math.max(1, e.timeStamp - f.t);
+    fingers.set(e.pointerId, {x: e.clientX, y: e.clientY, t: e.timeStamp});
+    start.far += d;
+    if (start.two) return push({x: 0, y: 0, s: -dy * 1.5, click: false});
+    if (start.far < 6) return;                                   // a tap wobbles a little: don't move off the key
+    const gain = 1.6 + Math.min(3.4, d / ms * 2.2);              // slow is exact, a flick crosses the tv
+    push({x: dx * gain, y: dy * gain, s: 0, click: false});
+  };
+  const up = e => {
+    if (!fingers.delete(e.pointerId) || fingers.size) return;
+    pad.classList.remove("on");
+    if (e.type === "pointerup" && start && !start.two && start.far < 6 && e.timeStamp - start.t < 500) push({x: 0, y: 0, s: 0, click: true});
+    else if (start && start.far > 40) pad.classList.add("used");
+    start = null;
+  };
+  pad.onpointerup = pad.onpointercancel = up;
+  $("#kb").onclick = () => post("/api/keyboard");
+  $("#phone").onclick = async () => { onTv = false; shown = ""; render(); await post("/api/onphone"); };
+}
+
 function drawPage() {
   const ask = $("#ask");
   if (!ask) return;
+  if (onTv) return drawPad();
   const k = page.kind, back = didPassword && k === "welcome";
   atWelcome = back ? atWelcome || Date.now() : 0;          // on the way in it can pass by this page for a moment
   const noTv = back && Date.now() - atWelcome > 6000, key = [k, noTv, page.heading, page.label].join("|");
@@ -277,7 +366,7 @@ function drawPage() {
     <p class="lead">Open the notification, or your Gmail or YouTube app, and tap <b>Yes</b>. If the picture below shows a <b>number</b>, tap that number. Then come back here.</p>`;
   else if (k === "blocked") ask.innerHTML = `<h1>Google won't sign in here</h1>
     <p class="lead">Google says: ${esc(page.heading || "couldn't sign you in")}. It does this when a browser looks new to it. Your account is fine. Tap <b>Try again</b> on the picture. If it keeps happening, wait an hour, or sign in with a USB keyboard on the Pi.</p>`;
-  else if (k === "passkey") ask.innerHTML = `<h1>Skip the passkey</h1><p class="lead">It can't be used on the TV. On the picture, tap <b>Try another way</b>, then choose your password.</p>`;
+  else if (k === "passkey") ask.innerHTML = `<h1>Use your passkey</h1><p class="lead">Look at your TV, not at the picture: if it shows a code, scan it with your phone's camera, with Bluetooth on. No code? On the picture, tap <b>Try another way</b>, then choose your password.</p>`;
   else if (k === "almost") { ask.innerHTML = `<h1>Almost there</h1>
     <p class="lead">Does the TV ask something, like where you are or who's watching? Tap the answer on the picture. If you can't see it there, open “Something else on the TV?” below. When YouTube TV is up, this page moves on by itself.</p>
     <button class="btn quiet" id="up" style="margin:0 0 18px">I can see YouTube TV</button>`;

@@ -16,10 +16,11 @@ work), a 16 GB or bigger microsd card, a tv with hdmi, a phone, and a youtube tv
    1. *wi-fi.* scan the code on the tv with your phone's camera. the phone joins `Skipper-xxxx`, the box's own temporary
       wi-fi, and a setup page opens. pick your home wi-fi and type its password. wrong password? the tv says so, and you
       can try again. (a network cable instead of wi-fi skips this step.)
-   2. *sign in.* with your phone back on your home wi-fi, scan the second code. the phone asks what google's page on the
-      tv asks, one question at a time: your email, your password, then google's own second step (a code, or "yes" on your
-      phone). below it is a live picture of the tv that you can tap, for anything else. (a usb keyboard and mouse
-      plugged into the pi work too.)
+   2. *sign in.* with your phone back on your home wi-fi, scan the second code. google's page is on the tv, and your
+      phone is the mouse: drag to move the pointer, tap to click, and pick letters on the keyboard on the tv. your phone
+      never has your password. slow for a long password? "type on my phone" asks for it there instead, encrypted on its
+      way to the pi. if your google account has a passkey, "try another way" on the tv may let you use that, and then
+      nobody types a password at all (the pi's bluetooth has to be on). a usb keyboard and mouse work too.
    3. *remote.* your phone is the remote. add it to your home screen, so it's one tap away.
    4. *pick a game.* the remote lists sports that are on now, or the sports channels when it doesn't spot a game. the
       first list can take a few minutes, and "refresh" reads it again.
@@ -75,6 +76,7 @@ the official raspberry pi os (64-bit, with desktop) at build time, plus:
 | 4 | after the wi-fi works and someone starts the sign-in: the setup screen goes, `adswap-chromium`, `adswap-live` and `adswap-remote` are enabled and started | `Units.to_signin` |
 | 5 | youtube tv is signed in (the tab stays on tv.youtube.com, off /welcome), they tap "I'm signed in", 3 hours pass, or the box restarts: `/var/lib/skipper/setup.done`. the server keeps the "done" page up 30 more minutes, then closes port 80 | `Setup.finish` |
 | later | on every start, the same service (`Care`) puts the remote's code on the tv, and opens port 80 again only while there is no network or youtube tv is signed out. `skipper-card.service` (user) draws the card | `Care`, `card.py` |
+| signing in | the phone moves a virtual mouse on the tv, and `skipper-keys.service` (user) draws the keyboard it clicks on, until the sign-in is over | `tvpointer.py`, `tvkeys.py` |
 
 ### no shared secrets
 

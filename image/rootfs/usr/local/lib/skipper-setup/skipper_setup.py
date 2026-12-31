@@ -9,8 +9,10 @@ what the person sees, with nothing but a tv, a phone and the box:
      (a network cable, or wi-fi set up in raspberry pi imager, skips this step.)
   2. the box leaves the hotspot and joins the home wi-fi. the tv says so, or says what went wrong and brings the
      hotspot back so the phone can try again.
-  3. the tv shows a second qr code: the phone (now on the home wi-fi) opens the sign-in helper. it shows a live
-     picture of the tv; tap it to click, type in a box to type on the tv. a usb keyboard and mouse work too.
+  3. the tv shows a second qr code: the phone (now on the home wi-fi) opens the sign-in helper. the phone is the tv's
+     mouse (tvpointer.py): drag to move the pointer, tap to click, and type on a keyboard on the tv (tvkeys.py), so
+     what's typed is never on the phone. or, if they'd rather, type on the phone and tap a live picture of the tv. a
+     usb keyboard and mouse work too.
   4. once youtube tv is signed in, setup is done: skipper's own units are enabled and this server goes away.
 
 after that, nobody should need a keyboard, or a link they lost (class Care, on every start):
@@ -57,6 +59,8 @@ import urllib.request
 import uuid
 from pathlib import Path
 
+from tvpointer import Pointer
+
 log = logging.getLogger("skipper-setup")
 
 HERE = Path(__file__).resolve().parent
@@ -84,6 +88,7 @@ WIDEVINE_S = 120          # how long a fresh chromium gets to download its copy 
 CARD_MIN_S = 20           # at first setup it stays at least this long, even if a channel is on already
 TOLD_S = 10               # "you're all set", once a channel is on
 PHONE_QUIET_S = 20        # the phone page asks every 1.5 s; quiet for this long = nobody has it open
+KEYS_QUIET_S = 5          # the keyboard on the tv asks twice a second; quiet for this long = it isn't running
 PASSWORD_S = 60           # the admin password on the tv, after someone asks for it on the remote
 CARD_FILE = "/run/skipper/card.json"   # RuntimeDirectory= of skipper-setup.service
 REMOTE_PORT = 8080
@@ -348,6 +353,10 @@ class Units:
     def card(self, on):
         self.user_ctl("restart" if on else "stop", "skipper-card.service")
 
+    def tv_keyboard(self):
+        """it leaves by itself when the sign-in is over."""
+        self.user_ctl("start", "skipper-keys.service")
+
 
 class Card:
     """the small card with a qr code in the corner of the tv: card.py draws what's in this file. only the box's own
@@ -491,6 +500,15 @@ class Tv:
             raise NothingToTypeIn("Tap the box on the TV picture you want to type in, then Send again.")
         self.call("Input.insertText", text=text)
 
+    def press_key(self, text="", key=""):
+        """from the keyboard on the tv. nothing clicked yet? then it goes in the page's own box, like its cursor would."""
+        if not self.call("Runtime.evaluate", expression=TYPING_JS, returnByValue=True).get("result", {}).get("value"):
+            self.call("Runtime.evaluate", expression=FOCUS_ANY_JS, returnByValue=True)
+        if text:
+            self.type(text)
+        else:
+            self.key(key)
+
     def page(self):
         """what the tv's page wants next (page_kind). never raises: a browser that isn't up yet is "loading"."""
         try:
@@ -574,6 +592,9 @@ PAGE_JS = "(() => {" + FIELD_JS + """
 FOCUS_JS = "((want, type) => {" + FIELD_JS + """
   if (!field || label !== want || field.type !== type) return false;
   field.focus(); field.select(); return document.activeElement === field; })(%s, %s)"""
+# put the cursor in the box, after what's there already
+FOCUS_ANY_JS = "(() => {" + FIELD_JS + """
+  if (field) field.focus(); })()"""
 # the middle of youtube tv's own "sign in" button
 SIGNIN_BUTTON_JS = "(() => {" + FIELD_JS + """
   const b = [...document.querySelectorAll('a, button, [role="button"]')].find(e => /^sign in$/i.test(words(e)) && seen(e));
@@ -607,7 +628,7 @@ def page_kind(p):
     approve   google asked their phone, or wants to
     captcha   the letters in a picture
     blocked   google won't let this browser sign in
-    passkey   can't work from here: "try another way"
+    passkey   the browser on the tv shows a code for the phone's camera (needs bluetooth), or "try another way"
     picture   anything else: they tap the picture of the tv
     """
     u = urllib.parse.urlsplit(p.get("url") or "")
@@ -718,7 +739,7 @@ class Setup:
 
     def __init__(self, net, units, tv, state_dir="/var/lib/skipper", hostname=None, clock=time.time,
                  console=write_console, card=None, remote_up=remote_up,
-                 ask_file=ASK_FILE):
+                 ask_file=ASK_FILE, pointer=None):
         self.net, self.units, self.tv = net, units, tv
         self.state_dir = Path(state_dir)
         self.clock = clock
@@ -744,6 +765,11 @@ class Setup:
         self.card = card
         self.remote_up = remote_up
         self.ask_file = Path(ask_file)
+        self.pointer = pointer or Pointer()
+        self.on_tv = False        # they're using the phone as the tv's mouse, so they type on the tv
+        self.box = None           # the box on the tv's page that wants something typed, None = no keyboard needed
+        self.keys_asked = 0       # "show me the keyboard again": counts up
+        self.keys_seen = self.keys_started = float("-inf")
         self.remote_card = "off"  # "due" -> the clock when it went up -> "off"
         self.phone_seen = float("-inf")
         self.plays = False        # chromium has said it can play youtube tv, or was restarted because it couldn't
@@ -909,6 +935,34 @@ class Setup:
             self.units.to_signin()
         return True
 
+    # -------- the phone as the tv's mouse, and the keyboard on the tv
+    def pad(self, dx, dy, scroll, click):
+        self.pointer.move(dx, dy, scroll, click)
+        self.on_tv = True
+        self.want_keys()
+
+    def want_keys(self):
+        now = self.clock()
+        if now - max(self.keys_seen, self.keys_started) > KEYS_QUIET_S:
+            self.keys_started = now
+            self.units.tv_keyboard()
+
+    def saw_page(self, page):
+        """only which box it is, never what's in it."""
+        typed = page["kind"] in ("text", "secret", "code", "ask", "captcha")
+        self.box = f"{page['kind']}|{page['label']}" if typed else None
+
+    def keys_view(self):
+        """for tvkeys.py: which box to show the keyboard for. "over" = the sign-in is done, so is the keyboard."""
+        self.keys_seen = self.clock()
+        if self.phase != "signin":
+            return {"over": True}
+        return {"for": f"{self.box}|{self.keys_asked}" if self.on_tv and self.box else None}
+
+    def off_tv(self):
+        self.on_tv, self.box = False, None
+        self.pointer.park()
+
     def check_plays(self):
         """chromium can download its copy protection module after it started, and only load it at the next start (see
         find_widevine in adswap/player.py). then every channel is an error until someone restarts it: do that, once."""
@@ -952,6 +1006,7 @@ class Setup:
         log.info("setup done: %s", why)
         (self.state_dir / "setup.done").write_text(why + "\n")
         self.remote_card = "due"
+        self.off_tv()
         self.set(phase="done", done_at=self.clock())
 
     # -------- the card in the corner of the tv
@@ -973,7 +1028,7 @@ class Setup:
                               "This goes away in a minute."]}
         step = {} if self.again else {"step": 2}
         if self.phase == "signin" and now - self.phone_seen <= PHONE_QUIET_S:
-            return None if self.again else {"title": "Follow your phone", "url": "", "lines": [], **step}
+            return None if self.again or self.on_tv else {"title": "Follow your phone", "url": "", "lines": [], **step}
         if self.phase == "signin":
             return {"title": "Sign in to YouTube TV", "url": self.setup_url(), **step,
                     "lines": ["Scan this, and type on your phone.", "It has to be on " + self.wifi_name() + "."]}
@@ -1257,6 +1312,10 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 or not (self.headers.get("Content-Type") or "").startswith("application/json")):
             return self.send(403, "no")
         path, b = self.path.partition("?")[0], self.body_json()
+        if path in ("/api/keys", "/api/tvkey"):       # the keyboard on the tv: only from this box itself
+            if client_kind(self.client_address[0]) != "tv":
+                return self.send(403, "tv only")
+            return self.send(*(self.app_json(self.app.keys_view()) if path == "/api/keys" else self.tv_key(b)))
         if path == "/api/sealed":
             m = self.app.seal.open(str(b.get("s", "")))
             if m is None:
@@ -1267,6 +1326,22 @@ class Handler(http.server.BaseHTTPRequestHandler):
             return self.send(403, "scan the code on your tv first")
         return self.send(*self.api(path, b))
 
+    @staticmethod
+    def app_json(obj, status=200):
+        return status, json.dumps(obj).encode(), "application/json"
+
+    def tv_key(self, b):
+        s, text_, key = self.app, str(b.get("text", ""))[:8], str(b.get("key", ""))
+        if s.phase != "signin":
+            return self.app_json({"ok": False, "error": "not signing in"}, 409)
+        if not text_ and key not in KEYS:
+            return self.app_json({"ok": False, "error": "unknown key"}, 400)
+        try:
+            s.tv.press_key(text_, key)
+        except Exception as e:
+            return self.app_json({"ok": False, "error": str(e)}, 503)
+        return self.app_json({"ok": True})
+
     # -------- the api, the same for plain and encrypted requests: (status, body, content type)
     def api(self, path, b):
         def js(obj, status=200):
@@ -1275,7 +1350,30 @@ class Handler(http.server.BaseHTTPRequestHandler):
         if path == "/api/state":
             return js(s.phone_view())
         if path == "/api/page":
-            return js(s.tv.page() if s.phase == "signin" else {"kind": "loading"})
+            if s.phase != "signin":
+                return js({"kind": "loading"})
+            page = s.tv.page()
+            s.saw_page(page)
+            return js(page)
+        if path in ("/api/pad", "/api/keyboard", "/api/onphone"):
+            if s.phase != "signin":
+                return js({"ok": False, "error": "not signing in"}, 409)
+            if path == "/api/keyboard":        # they hid it, and want it back
+                s.keys_asked += 1
+            elif path == "/api/onphone":       # they'd rather type on the phone
+                s.off_tv()
+            else:
+                def num(k, most):
+                    v = float(b.get(k, 0))
+                    return max(-most, min(most, v)) if v == v else 0.0
+                try:
+                    s.pad(num("x", 2000), num("y", 2000), num("s", 2000), b.get("click") is True)
+                except (TypeError, ValueError):
+                    return js({"ok": False, "error": "bad move"}, 400)
+                except OSError as e:
+                    log.warning("pointer: %s", e)
+                    return js({"ok": False, "error": "The TV's pointer isn't working. Type on your phone instead."}, 503)
+            return js({"ok": True})
         if path == "/api/screen":
             if s.phase not in ("signin", "done"):
                 return js({"ok": False, "error": "not signing in"}, 409)
