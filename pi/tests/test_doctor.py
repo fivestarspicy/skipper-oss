@@ -160,6 +160,15 @@ class ServiceTests(unittest.TestCase):
         autostart.write_text(doctor.AUTOSTART_LINE + "\n")
         self.assertEqual(doctor.check_reboot(inactive, autostart, root=self.d).status, WARN)   # no auto-login
 
+    def test_reboot_on_an_sd_card_box(self):
+        """the card starts skipper from its own xdg autostart file: no labwc line and no graphical-session.target needed."""
+        f = self.d / doctor.CARD_AUTOSTART
+        f.parent.mkdir(parents=True)
+        f.write_text("[Desktop Entry]\n")
+        self.assertTrue((PI.parent / "image/rootfs" / doctor.CARD_AUTOSTART).is_file())
+        with mock.patch.object(doctor.preflight, "autologin_user", return_value="skipper"), mock.patch.dict(doctor.os.environ, USER="skipper"):
+            self.assertEqual(doctor.check_reboot(lambda *a: (3, "inactive"), self.d / "autostart", root=self.d, by_hand=False).status, PASS)
+
 
 def have_models():
     try:

@@ -38,6 +38,7 @@ CORE_UNITS = ("adswap-chromium.service", "adswap-live.service")
 STATE_DIR = Path(os.environ.get("ADSWAP_STATE_DIR") or Path.home() / ".local/state/adswap")
 AUTOSTART = Path.home() / ".config/labwc/autostart"
 AUTOSTART_LINE = "systemctl --user start adswap-live.service &"
+CARD_AUTOSTART = "etc/xdg/autostart/skipper-session.desktop"     # sd card boxes: starts setup, then skipper, at every login
 # google's session cookies: any of these on youtube.com means a signed-in google account (names only, never values)
 SIGNED_IN_COOKIES = {"SID", "__Secure-1PSID", "__Secure-3PSID", "SAPISID", "__Secure-3PAPISID", "LOGIN_INFO"}
 COOKIE_URLS = ["https://tv.youtube.com", "https://www.youtube.com", "https://accounts.google.com"]
@@ -192,14 +193,16 @@ def check_reboot(sd=sysd, autostart=AUTOSTART, root="/", by_hand=None):
     who = preflight.autologin_user(root)
     me = os.environ.get("USER") or ""
     target = sd("is-active", "graphical-session.target")[1] == "active"
-    started = target or (autostart.exists() and AUTOSTART_LINE.split(" &")[0] in autostart.read_text())
+    card = (Path(root) / CARD_AUTOSTART).exists()
+    started = target or card or (autostart.exists() and AUTOSTART_LINE.split(" &")[0] in autostart.read_text())
     if not started:
         return Result("after a reboot", FAIL, "the desktop never starts graphical-session.target and there is no autostart line",
                       f"echo '{AUTOSTART_LINE}' >> ~/.config/labwc/autostart  (./install.sh --box does this)")
     if who != me:
         return Result("after a reboot", WARN, "the desktop does not log in by itself, so Skipper won't start after a reboot",
                       "sudo raspi-config nonint do_boot_behaviour B4  (desktop auto-login)")
-    return Result("after a reboot", PASS, "auto-login as " + me + (", units start with the desktop" if target else ", started from labwc autostart"))
+    return Result("after a reboot", PASS, "auto-login as " + me + (", units start with the desktop" if target
+                                                                     else ", started by the sd card's own autostart" if card else ", started from labwc autostart"))
 
 
 def check_updates(sd=sysd):
