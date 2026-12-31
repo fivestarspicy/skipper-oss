@@ -36,7 +36,7 @@ URL_FILE = Path.home() / ".config/skipper/heartbeat.url"
 BAD_S = 300.0          # unhealthy this long before the ping says down (the healer fixes most stalls in a minute or two)
 HOT_C = 80.0
 IDLE_DETAILS = ("not on a watch page", "paused by the user", "ended")
-BAD_HEALTH = ("no_video", "stalled", "error_page", "reloading")
+BAD_HEALTH = ("no_video", "stalled", "error_page", "reloading", "hidden")
 
 
 def classify(status, now, bad_since, bad_s=BAD_S):

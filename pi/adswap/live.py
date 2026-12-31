@@ -793,9 +793,11 @@ def main(argv=None):
         if show is not None:
             on_idle = _then(on_idle, show.idle)
         if getattr(a, "pin_output", None):   # opt-in: the tv flipping the pi to 4k (adswap/display.py)
+            from adswap import toplevel
             from adswap.display import DisplayGuard, park_pointer
             dguard = DisplayGuard(a.pin_output, output=a.pin_output_name, browser=browser, cover=cover,
-                                  every=a.pin_output_every, env=player.session_env(), park=park_pointer)
+                                  every=a.pin_output_every, env=player.session_env(), park=park_pointer, look=toplevel.look,
+                                  close_menus=toplevel.close_menus, restart=toplevel.restart_chromium)
             dguard.idle()   # at startup too, not only after the first frame
             on_idle = _then(on_idle, dguard.idle)
             log.info("display: pinning the tv output to %s", a.pin_output)

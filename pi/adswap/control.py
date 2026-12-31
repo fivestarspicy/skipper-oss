@@ -25,6 +25,7 @@ control.json
 status.json (live.py may add fields; readers must ignore ones they do not know)
   ts, pid      when it was written (epoch s) and by which process; read_status() adds alive = (ts is fresh)
   health       "starting" | "ok" | "no_video" | "stalled" | "error_page" | "reloading"
+               | "hidden" (the browser's window is minimized: the tv shows the desktop)
   state        "GAME" | "BREAK" (the state machine), p_ad (filtered, 0-1), covered (is the cover up right now)
   enabled, override   the control values live.py is acting on
   url, video_t, paused   the playing tab

@@ -282,6 +282,19 @@ def check_playback(b, sleep=time.sleep):
                   "press play on the TV; if it stays stuck, the self-healer reloads it within a minute")
 
 
+def check_window(b, look=None):
+    """the video can play in a window nobody sees. chromium itself doesn't always know, so this asks the desktop."""
+    from adswap import player, toplevel
+    try:
+        seen = (look or toplevel.look)(b.eval("document.title"), player.session_env())
+    except (OSError, LookupError) as e:
+        return Result("on the tv", PASS, f"can't tell on this desktop ({str(e)[:80]})")
+    if seen == "minimized":
+        return Result("on the tv", FAIL, "the browser's window is minimized: the TV shows the desktop",
+                      "Skipper brings it back within seconds. if not: systemctl --user restart adswap-chromium")
+    return Result("on the tv", PASS, "the browser's window is up" if seen else "can't tell which window is Skipper's")
+
+
 def check_live(state_dir=STATE_DIR, now=None):
     s = control.read_status(state_dir, now=now)
     if not s.get("alive"):
@@ -339,6 +352,7 @@ def run_all(selftest=False):
     dev = safe("chromium", check_devtools, b)
     rows.append(dev)
     if dev.status == PASS:
+        rows.append(safe("on the tv", check_window, b))
         rows.append(safe("youtube tv sign-in", check_signin, b))
         rows.append(safe("playback", check_playback, b))
     rows.append(safe("skipper", check_live))
