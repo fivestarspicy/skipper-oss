@@ -202,8 +202,8 @@ class FakeTv:
     def page(self):
         return {"kind": "secret", "label": "Enter your password", "type": "password", "heading": "", "said": ""}
 
-    def answer(self, text, label, type_):
-        self.typed.append((text, label, type_))
+    def answer(self, text, label, type_, enter=True):
+        self.typed.append((text, label, type_) if enter else (text, label, type_, "still typing"))
 
     def __init__(self, url=""):
         self.u = url
@@ -958,3 +958,195 @@ def test_what_counts_as_youtube_tv(tmp_path, body, want):
     out = ss.subprocess.run([CHROME, "--headless", "--no-sandbox", "--disable-gpu", f"--user-data-dir={tmp_path}/p", "--virtual-time-budget=2000",
                              "--dump-dom", page.as_uri()], capture_output=True, text=True, timeout=60).stdout
     assert out.split('id="out">&lt;&lt;')[1].split("&gt;&gt;")[0] == str(want).lower()
+
+
+# ---------------------------------------------------------------- the phone as the tv's mouse, the keyboard on the tv
+
+class FakePointer:
+    def __init__(self):
+        self.moves, self.parked = [], 0
+
+    def move(self, *a):
+        self.moves.append(a)
+        return .25, .5
+
+    def park(self):
+        self.parked += 1
+
+
+def signing_in(server):
+    s, port = server
+    s.pointer, s.units.keyboards = FakePointer(), 0
+
+    def tv_keyboard():
+        s.units.keyboards += 1
+    s.units.tv_keyboard = tv_keyboard
+    return s, port
+
+
+def test_the_phone_moves_the_pointer_only_with_the_code_and_only_while_signing_in(server, monkeypatch):
+    s, port = signing_in(server)
+    monkeypatch.setattr(ss, "client_kind", lambda ip: "lan")
+    p, move = Phone(port, s.secret), {"x": 12, "y": -3.5, "s": 0, "click": True}
+    assert p.call("/api/pad", move)[0] == 409
+    s.start_signin()
+    st, body = p.call("/api/pad", move)
+    assert st == 200 and json.loads(body)["at"] == [.25, .5] and s.pointer.moves == [(12.0, -3.5, 0.0, True)]
+    assert Phone(port, "abcd-efgh-jkmn-pqrs").call("/api/pad", move)[0] == 403
+    assert req(port, "POST", "/api/pad", move, POST_H)[0] == 403
+    assert p.call("/api/pad", {"x": float("nan"), "y": 1e9})[0] == 200 and s.pointer.moves[-1] == (0.0, 2000, 0.0, False)
+    assert p.call("/api/pad", {"x": "left"})[0] == 400
+
+    def broken(*a):
+        raise OSError("no desktop")
+    s.pointer.move = broken
+    st, body = p.call("/api/pad", move)
+    assert st == 503 and "Type on your phone" in json.loads(body)["error"]
+
+
+def test_the_keyboard_is_there_when_a_box_wants_typing_and_leaves_after(server):
+    s, port = signing_in(server)
+    s.start_signin()
+    keys = lambda: json.loads(req(port, "POST", "/api/keys", {}, POST_H)[2])   # noqa: E731
+    req(port, "POST", "/api/page", {}, POST_H)
+    req(port, "POST", "/api/pad", {"x": 1}, POST_H)
+    assert keys() == {"for": None} and s.units.keyboards == 0     # they type on the phone unless they ask for this
+    s.keys_seen = float("-inf")
+    req(port, "POST", "/api/keyboard", {"on": True}, POST_H)
+    for _ in range(3):
+        req(port, "POST", "/api/pad", {"x": 1}, POST_H)
+    assert json.loads(req(port, "POST", "/api/pad", {"x": 1}, POST_H)[2])["tick"] == 0
+    req(port, "POST", "/api/keys", {"over": True}, POST_H)        # the pointer is on another key: the phone buzzes
+    assert json.loads(req(port, "POST", "/api/pad", {"x": 1}, POST_H)[2])["tick"] == 1
+    assert s.units.keyboards == 1                                 # started once, not on every move
+    first = keys()["for"]
+    assert first
+    req(port, "POST", "/api/keyboard", {"on": True}, POST_H)
+    assert keys()["for"] not in (None, first)                     # hidden, and asked for again
+    req(port, "POST", "/api/keyboard", {"on": False}, POST_H)
+    assert keys() == {"for": None}
+    req(port, "POST", "/api/keyboard", {"on": True}, POST_H)
+    s.saw_page({"kind": "almost", "label": ""})
+    assert keys() == {"for": None}
+    s.saw_page({"kind": "secret", "label": "Enter your password"})
+    req(port, "POST", "/api/onphone", {}, POST_H)
+    assert keys() == {"for": None} and s.pointer.parked == 1
+    s.finish("test")
+    assert keys() == {"over": True} and s.pointer.parked == 2
+
+
+def test_only_the_tv_itself_has_the_keyboard_and_keys_are_never_logged(server, monkeypatch, caplog):
+    s, port = signing_in(server)
+    got = []
+    s.tv.press_key = lambda text, key: got.append((text, key))
+    caplog.set_level("DEBUG")
+    assert req(port, "POST", "/api/tvkey", {"text": "Q"}, POST_H)[0] == 409
+    s.start_signin()
+    assert req(port, "POST", "/api/tvkey", {"text": "Q"}, {"Content-Type": "application/json"})[0] == 403   # another site
+    assert req(port, "POST", "/api/tvkey", {"text": "Qzx9"}, POST_H)[0] == 200
+    assert req(port, "POST", "/api/tvkey", {"key": "Enter"}, POST_H)[0] == 200
+    assert req(port, "POST", "/api/tvkey", {"key": "F13"}, POST_H)[0] == 400
+    assert got == [("Qzx9", ""), ("", "Enter")] and "Qzx9" not in caplog.text
+    monkeypatch.setattr(ss, "client_kind", lambda ip: "lan")
+    assert req(port, "POST", "/api/tvkey", {"text": "Q"}, POST_H)[0] == 403
+    assert req(port, "POST", "/api/keys", {}, POST_H)[0] == 403
+    assert Phone(port, s.secret).call("/api/tvkey", {"text": "Q"})[0] == 404
+    assert len(got) == 2
+
+
+def test_the_keyboard_has_what_an_email_and_a_password_need():
+    import tvkeys
+    seen = set()
+    for shift, symbols in ((False, False), (True, False), (False, True)):
+        r = tvkeys.rows(shift, symbols)
+        assert all(sum(tvkeys.WIDE.get(name, 1) for name, _ in line) == 11 for line in r)
+        seen |= {what for line in r for _, (kind, what) in line if kind == "text"}
+        assert all(what in ss.KEYS for line in r for _, (kind, what) in line if kind == "key")
+    assert {chr(c) for c in range(32, 127)} <= seen
+
+
+def desktop(conns, names=(b"wl_seat", b"zwlr_virtual_pointer_manager_v1")):
+    """a wayland desktop with these globals. what it's told ends up in conns, one list of (object, opcode, bytes) each."""
+    import struct
+
+    def connect():
+        ours, theirs = socket.socketpair()
+        ours.settimeout(3)
+        heard = []
+        conns.append((heard, theirs))
+
+        def serve():
+            buf = b""
+            while True:
+                try:
+                    d = theirs.recv(65536)
+                except OSError:
+                    return
+                if not d:
+                    return
+                buf += d
+                while len(buf) >= 8:
+                    obj, so = struct.unpack("<II", buf[:8])
+                    if len(buf) < so >> 16:
+                        break
+                    heard.append((obj, so & 0xffff, buf[8:so >> 16]))
+                    buf = buf[so >> 16:]
+                    if heard[-1][:2] == (1, 0):
+                        out = b""
+                        for i, n in enumerate(names):
+                            n += b"\0" * (4 - len(n) % 4)
+                            p = struct.pack("<II", i + 1, len(n.rstrip(b"\0")) + 1) + n + struct.pack("<I", 1)
+                            out += struct.pack("<II", 2, (8 + len(p)) << 16) + p
+                        theirs.sendall(out + struct.pack("<III", 3, 12 << 16, 0))
+        threading.Thread(target=serve, daemon=True).start()
+        return ours
+    return connect
+
+
+def test_the_pointer_speaks_wayland_stays_on_screen_and_survives_a_desktop_restart():
+    import struct
+
+    import tvpointer
+    conns = []
+    p = tvpointer.Pointer(connect=desktop(conns))
+
+    def heard(n, count):
+        for _ in range(200):
+            if len(conns[n][0]) >= count:
+                break
+            threading.Event().wait(0.01)
+        return conns[n][0]
+    p.move(-5000, 10, click=True)
+    msgs = heard(0, 10)
+    assert msgs[2][:2] == (2, 0) and struct.unpack("<I", msgs[2][2][:4]) == (2,)          # the right global
+    at = [m for m in msgs if m[:2] == (5, 1)]
+    assert struct.unpack("<IIIII", at[0][2])[1:] == (0, 550, 1920, 1080)
+    assert [struct.unpack("<III", m[2])[1:] for m in msgs if m[:2] == (5, 2)] == [(272, 1), (272, 0)]
+    conns[0][1].shutdown(socket.SHUT_RDWR)
+    p.move(7, 0)
+    at = [m for m in heard(1, 6) if m[:2] == (5, 1)]
+    assert struct.unpack("<IIIII", at[-1][2])[1:3] == (7, 550)
+    p.park()
+    assert (p.x, p.y) == (960, 540) and p.sock is None
+
+
+def test_a_desktop_without_a_virtual_pointer_says_so():
+    import tvpointer
+    with pytest.raises(OSError, match="virtual pointer"):
+        tvpointer.Pointer(connect=desktop([], names=(b"wl_seat",))).move(1, 1)
+
+
+def test_typing_shows_on_the_tv_before_enter(server, monkeypatch):
+    s, port = signing_in(server)
+    s.start_signin()
+    ask = {"label": "Email", "type": "email"}
+    for body in ({"text": "a", "enter": False}, {"text": "ab"}):
+        assert req(port, "POST", "/api/answer", {**ask, **body}, POST_H)[0] == 200
+    assert s.tv.typed == [("a", "Email", "email", "still typing"), ("ab", "Email", "email")]
+    tv, sent = ss.Tv(), []
+    monkeypatch.setattr(tv, "call", lambda m, **p: sent.append(p.get("text") or p.get("key") or m) or {"result": {"value": True}})
+    tv.answer("a", "Email", "email", enter=False)
+    assert sent[1:] == ["a"]
+    sent.clear()
+    tv.answer("", "Email", "email", enter=False)                  # everything deleted again
+    assert sent[1:] == ["Backspace", "Backspace"]

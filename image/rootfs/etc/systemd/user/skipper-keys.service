@@ -1,0 +1,12 @@
+[Unit]
+Description=Skipper: the keyboard on the TV while signing in (skipper_setup.py starts it, it leaves by itself)
+After=graphical-session.target
+
+[Service]
+# a fallback for a unit started before the session exported its environment (session-start imports the real one)
+Environment=WAYLAND_DISPLAY=wayland-0
+# the same size pointer as over the browser (adswap-chromium.service.d)
+Environment=XCURSOR_SIZE=64
+ExecStart=/usr/bin/python3 /usr/local/lib/skipper-setup/tvkeys.py
+Restart=on-failure
+RestartSec=3
