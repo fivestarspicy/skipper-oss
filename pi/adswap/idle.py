@@ -4,23 +4,35 @@
 
 it reads live.py's status.json (adswap/control.py). a tab on a channel or a recording counts as watched, also while it
 is paused or being healed. it can't tell whether the tv itself is on, so a box left on a channel looks watched all
-night: from 3 to 6 am local time the answer is always yes, which is when the updater runs anyway.
+night: from 2 to 4 am pacific (5 to 7 eastern) the answer is always yes, which is when the updater runs anyway. that is
+a fixed zone and not the box's own, because skipper cards came with their clock on london time: 4 am there is prime
+time here, and an update can't change a box's time zone. youtube tv is only in the us.
 """
 import argparse
 import sys
 import time
+from datetime import datetime, timedelta, timezone
 
 from adswap import control
 
-NIGHT = (3, 6)       # hours, local time: from 3:00 until 6:00
+NIGHT = (2, 4)       # hours, pacific: from 2:00 until 4:00
 BUSY = 75            # EX_TEMPFAIL. adswap-update.service starts again later on this exit code
 FREE_DETAILS = ("not on a watch page", "ended")
+
+
+def pacific_hour(now):
+    try:
+        from zoneinfo import ZoneInfo
+        tz = ZoneInfo("America/Los_Angeles")
+    except Exception:      # no time zone data on this box: winter time is close enough
+        tz = timezone(timedelta(hours=-8))
+    return datetime.fromtimestamp(now, tz).hour
 
 
 def may_interrupt(state_dir, now=None, hour=None):
     """(yes/no, why). when it isn't sure, the answer is no: waiting costs less than a lost game."""
     now = time.time() if now is None else now
-    hour = time.localtime(now).tm_hour if hour is None else hour
+    hour = pacific_hour(now) if hour is None else hour
     if NIGHT[0] <= hour < NIGHT[1]:
         return True, "it's the middle of the night"
     s = control.read_status(state_dir, now=now)

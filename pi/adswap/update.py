@@ -1,6 +1,6 @@
 """self-update: install the latest github release of skipper on this box, safely.
 
-run by adswap-update.timer once a night (04:00 + up to an hour, so a fleet doesn't all restart at once). a box that was
+run by adswap-update.timer once a night (2 am pacific + up to an hour, so a fleet doesn't all restart at once). a box that was
 off then catches up when it's on again, but never while something is playing: it exits 75 and the unit tries again
 every 15 minutes (adswap/idle.py). by hand (`skipper update`) it doesn't wait. one run:
 

@@ -29,9 +29,9 @@ notes: the updater never uses sudo.
 
 ## what a box does (`adswap-update.timer`, on with `install.sh --systemd`)
 
-every night at 4 am plus a random 0-60 min, `python -m adswap.update --auto` does the steps below. a box that was off
+every night at 2 am Pacific (5 am Eastern) plus a random 0-60 min, `python -m adswap.update --auto` does the steps below. a box that was off
 at that time catches up within an hour of being turned on, but not while something is playing: then it asks again every
-15 minutes until nothing is, or until the next night. (between 3 and 6 am it goes ahead either way: a box left on a
+15 minutes until nothing is, or until the next night. (between 2 and 4 am Pacific it goes ahead either way: a box left on a
 channel looks the same as one someone is watching.) `skipper update` by hand never waits.
 
 1. asks github for the latest release. not newer than the box's `~/adswap-box/VERSION` = done.

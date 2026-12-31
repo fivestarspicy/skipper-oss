@@ -83,7 +83,7 @@ Flashing erases that card and nothing else. If your Pi starts from an SSD, you c
 
 **By hand:** `git clone https://github.com/fivestarspicy/skipper-oss ~/skipper-src && cd ~/skipper-src && ./install.sh --box`. `./install.sh --help` lists the separate flags (`--player`, `--systemd`, `--enable`, `--check`, ...). Leave them all out for a detector-only install.
 
-**Updates:** with `--box` (or `--systemd`) the box **updates itself**. Every night around 4 am it installs the newest release if there is one, checks the download's SHA-256, and goes back to the version it had if the new one doesn't start. Add `--no-auto-update` to leave this off. How it works, how to ship a release (`./release.sh`) and how to stop or roll back an update: [docs/updates.md](docs/updates.md).
+**Updates:** with `--box` (or `--systemd`) the box **updates itself**. Every night around 2 am Pacific (5 am Eastern) it installs the newest release if there is one, checks the download's SHA-256, and goes back to the version it had if the new one doesn't start. Add `--no-auto-update` to leave this off. How it works, how to ship a release (`./release.sh`) and how to stop or roll back an update: [docs/updates.md](docs/updates.md).
 
 [pi/README.md](pi/README.md) covers running it by hand, including a dry run on a recording. [pi/systemd/README.md](pi/systemd/README.md) covers the services. If you look after a friend's box (a health ping that never says what's on, optional remote access, `--harden`), see [docs/friends-boxes.md](docs/friends-boxes.md).
 

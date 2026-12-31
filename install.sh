@@ -315,7 +315,7 @@ if [ "$UNITS" = 1 ]; then
     put_units adswap-update.{service,timer}
     systemctl --user daemon-reload || true
     if systemctl --user enable --now adswap-update.timer 2>/dev/null; then
-      echo "  ok   automatic updates, around 4 am (turn off: touch ~/.config/skipper/no-auto-update)"
+      echo "  ok   automatic updates, around 2 am Pacific / 5 am Eastern (turn off: touch ~/.config/skipper/no-auto-update)"
     else
       echo "could not enable automatic updates: run 'systemctl --user enable --now adswap-update.timer' from the desktop" >&2
     fi
@@ -359,6 +359,7 @@ if [ "$UPDATE" = 1 ] && [ -d "$HOME/.config/systemd/user" ]; then
   # refresh the units this box already has (a release may change their flags). units it doesn't have stay off.
   put_units --present
   systemctl --user daemon-reload || true
+  systemctl --user try-restart adswap-update.timer || true    # a changed hour counts from tonight
 fi
 if [ "$UPDATE" = 1 ]; then
   # with the flags this box runs: do the new models still tell an ad from the rest? if not, the updater rolls back

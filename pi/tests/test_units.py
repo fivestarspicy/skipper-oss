@@ -66,8 +66,8 @@ class Merge(unittest.TestCase):
         self.assertEqual(sorted(kept), ["MINE", "RestartSec", "TimeoutStopSec", "WAYLAND_DISPLAY"])
 
     def test_another_time_of_day(self):
-        out, _ = units.merge(TIMER, edit(TIMER, ("04:00:00", "10:00:00")), edit(TIMER, ("=1h", "=30min")))
-        self.assertEqual(out, edit(TIMER, ("04:00:00", "10:00:00"), ("=1h", "=30min")))
+        out, _ = units.merge(TIMER, edit(TIMER, ("02:00:00", "10:00:00")), edit(TIMER, ("=1h", "=30min")))
+        self.assertEqual(out, edit(TIMER, ("02:00:00", "10:00:00"), ("=1h", "=30min")))
 
     def test_a_long_line_split_over_several(self):
         mine = edit(LIVE, (" --pin-output 1920x1080@60", " \\\n  --pin-output 3840x2160@60"))

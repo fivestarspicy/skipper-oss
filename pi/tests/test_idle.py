@@ -23,8 +23,8 @@ class MayInterrupt(unittest.TestCase):
 
     def test_a_game_is_never_interrupted(self):
         self.assertFalse(self.ask(health="ok", detail=""))
-        self.assertFalse(self.ask(health="ok", detail="", hour=2))
-        self.assertFalse(self.ask(health="ok", detail="", hour=6))
+        self.assertFalse(self.ask(health="ok", detail="", hour=1))
+        self.assertFalse(self.ask(health="ok", detail="", hour=4))
 
     def test_paused_starting_or_healing_counts_as_watching(self):
         for health, detail in (("ok", "paused by the user"), ("starting", ""), ("reloading", "not advancing at t=3.0 (readyState 2)"),
@@ -41,8 +41,23 @@ class MayInterrupt(unittest.TestCase):
         self.assertTrue(self.ask(health="ok", detail="", age=60))
 
     def test_a_box_left_on_a_channel_still_updates_at_night(self):
-        for h in (3, 4, 5):
+        for h in (2, 3):
             self.assertTrue(self.ask(health="ok", detail="", hour=h))
+
+    def test_the_night_is_american_whatever_the_box_thinks(self):
+        """skipper cards came with their clock on london time, where 4 am is 8 pm in los angeles."""
+        from datetime import datetime, timezone
+        at = lambda *a: datetime(*a, tzinfo=timezone.utc).timestamp()   # noqa: E731
+        with mock.patch.dict("os.environ", TZ="Europe/London"):
+            self.assertEqual(idle.pacific_hour(at(2027, 1, 3, 4, 30)), 20)
+            self.assertEqual(idle.pacific_hour(at(2027, 7, 3, 9, 30)), 2)
+            control.write_status(self.d, now=at(2027, 1, 3, 4, 30), health="ok", detail="")
+            self.assertFalse(idle.may_interrupt(self.d, now=at(2027, 1, 3, 4, 30))[0])
+
+    def test_the_timer_starts_in_that_window(self):
+        timer = (ROOT / "pi/systemd/adswap-update.timer").read_text()
+        self.assertIn(f"OnCalendar=*-*-* {idle.NIGHT[0]:02d}:00:00 America/Los_Angeles\n", timer)
+        self.assertIn("RandomizedDelaySec=1h\n", timer)
 
 
 class AutoUpdateWaits(unittest.TestCase):
