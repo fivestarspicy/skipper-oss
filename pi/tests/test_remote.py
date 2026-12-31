@@ -145,7 +145,7 @@ class Base(unittest.TestCase):
                         cache_s=0)
         self.r.guide.scrape = lambda: rows()
         self.r.guide.channels = remote.build_channels(rows())
-        self.r.guide.fetched_at = 1.0
+        self.r.guide.fetched_at = self.r.clock()
 
     def tearDown(self):
         self.tmp.cleanup()
@@ -539,6 +539,68 @@ class Actions(Base):
         self.assertEqual(tries, ["https://tv.youtube.com/live"])
         self.assertLessEqual(max(waits[:2]), 5)
 
+    def evening(self, phone=lambda t: False, hours=3.5, first=True, poll_s=1.0, playing=lambda t: True):
+        """guide_loop over a simulated evening on youtube tv; phone(t) says if a page is open. returns when the guide was read (s)."""
+        t, reads = [0.0], []
+        self.r.clock = self.r.mono = self.r.guide.clock = lambda: t[0]
+        self.r.guide.scrape = lambda: reads.append(t[0]) or rows()
+        self.r.guide.fetched_at = None if first else 0.0
+        self.r.guide.tried_at = None
+
+        class Stop:
+            def is_set(_):
+                return t[0] >= hours * 3600
+
+            def wait(_, s):
+                end = t[0] + s
+                while t[0] < end:
+                    t[0] += poll_s
+                    if phone(t[0]):
+                        self.r.phone_seen()
+        with mock.patch.object(self.r, "guide_ready", lambda: True), \
+                mock.patch.object(self.r, "playing", lambda: playing(t[0])):
+            self.r.guide_loop(Stop())
+        return reads
+
+    def test_no_phone_no_guide_page_next_to_the_game(self):
+        self.assertEqual(self.evening(), [0.0])                 # the first one, so the channels are there; then none
+        self.assertEqual(self.evening(first=False), [])         # guide.json has a list from before
+
+    def test_a_phone_that_opens_gets_a_fresh_guide_soon(self):
+        reads = self.evening(lambda t: 7200 <= t < 7500)
+        self.assertEqual(len(reads), 2)
+        self.assertLessEqual(reads[1] - 7200, 30)
+
+    def test_with_nothing_playing_the_guide_stays_fresh_without_a_phone(self):
+        reads = self.evening(playing=lambda t: t >= 3600)
+        self.assertIn(len(reads), (6, 7))
+        self.assertLess(reads[-1], 3600)
+
+    def test_playing_is_a_video_that_runs(self):
+        for n, want in (({"has_video": True, "paused": False}, True), ({"has_video": True, "paused": True}, False),
+                        ({"has_video": False}, False), (None, False)):
+            with mock.patch.object(self.r, "now_playing", lambda *a, **k: (n, None)):
+                self.assertEqual(self.r.playing(), want, n)
+
+    def test_a_12_hour_old_list_shows_channels_but_not_yesterdays_games(self):
+        g, now = self.r.guide, self.r.clock()
+        g.fetched_at = now - 60
+        fresh = self.r.guide_view()
+        self.assertTrue(fresh["sections"]["sports"])
+        control.write_json(g.path, {"fetched_at": now - 12 * 3600, "channels": remote.build_channels(rows())})
+        g._load()
+        old = self.r.guide_view()
+        self.assertLessEqual({c["key"] for c in fresh["channels"]}, {c["key"] for c in old["channels"]})
+        self.assertTrue(all(c["now"] is None and c["next"] is None for c in old["channels"]))
+        self.assertEqual([old["sections"][k] for k in ("sports", "games", "soon")], [[], [], []])
+        self.assertTrue(old["sections"]["favorites"] or old["sections"]["all"])
+        self.assertTrue(any(c["now"] for c in g.channels))            # the saved list itself is untouched
+
+    def test_a_phone_that_stays_open_keeps_the_guide_fresh(self):
+        gaps = (lambda r: [b - a for a, b in zip(r, r[1:])])(self.evening(lambda t: True))
+        self.assertGreater(len(gaps), 18)
+        self.assertLessEqual(max(gaps), 630)
+
     def test_the_guide_waits_for_chromium_and_a_failed_first_try_does_not_cost_minutes(self):
         self.tv.down = True
         self.assertFalse(self.r.guide_ready())
@@ -901,6 +963,15 @@ class Http(Base):
         (self.d / "nature.jpg").write_bytes(b"\xff\xd8dog")            # their own picture wins
         self.assertEqual(self.req("GET", "/api/cover.jpg"), (200, b"\xff\xd8dog"))
         self.assertEqual(self.req("GET", "/api/cover.jpg", headers={"X-Adswap": None})[0], 403)
+
+    def test_only_a_page_that_is_open_counts_as_a_phone(self):
+        for path, seen in (("/", False), ("/api/peek.jpg", False), ("/api/state", True), ("/api/guide", True)):
+            self.r.phone_at = None
+            self.req("GET", path)
+            self.assertEqual(self.r.phone_open(), seen, path)
+        self.r.phone_at = None
+        self.req("GET", "/api/state", headers={"X-Adswap": None})      # refused: not our page
+        self.assertFalse(self.r.phone_open())
 
     def test_state_and_guide(self):
         st, s = self.req("GET", "/api/state")

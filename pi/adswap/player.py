@@ -358,7 +358,7 @@ def pick_tab(pages, match="youtube.com"):
     after a reconnect would cover and capture a hidden guide page while the tv plays on unwatched)."""
     pages = [t for t in pages if SCRATCH_MARK not in t.get("url", "")]
     if not pages:
-        raise ConnectionError("no page tab in chromium")
+        raise NoTab("no page tab in chromium")
     hits = [t for t in pages if match in t.get("url", "")]
     return next((t for t in hits if is_watch_url(t.get("url"))), (hits or pages)[0])
 
@@ -370,6 +370,10 @@ def cut(img, rect):
     x0, y0 = max(0, round(rect["x"] * sx)), max(0, round(rect["y"] * sy))
     x1, y1 = min(w, round((rect["x"] + rect["w"]) * sx)), min(h, round((rect["y"] + rect["h"]) * sy))
     return img[y0:y1, x0:x1] if x1 - x0 >= 32 and y1 - y0 >= 32 else None
+
+
+class NoTab(ConnectionError):
+    """chromium answers but has no page open (it is starting)."""
 
 
 class Browser:
@@ -639,11 +643,16 @@ class Watchdog:
         return ev
 
 
+def not_up_yet(e):
+    """chromium is (re)starting: nothing listens on the port, or it has no tab yet. asking again costs next to nothing."""
+    return isinstance(e, NoTab) or isinstance(getattr(e, "reason", e), ConnectionRefusedError)
+
+
 def browser_frames(browser: Browser, fps: float, width=640, watchdog=None, on_idle=None, clock=time.monotonic,
                    sleep=time.sleep):
     """sample ~fps frames/s from the tab, forever. no video (menu, loading, signed out) = no ticks. the
     watchdog (if any) is stepped every ~2 s. a lost devtools connection is retried with growing waits (1 s
-    up to 15 s). `on_idle(t, secs_since_last_frame)` is called at least once a second, frames or not
+    up to 15 s), but once a second while chromium is only starting. `on_idle(t, secs_since_last_frame)` is called at least once a second, frames or not
     (live.py uses it to take the cover down when the frames stop)."""
     period, t0, next_t, last_err = 1.0 / fps, clock(), 0.0, ""
     last_frame, last_wd, backoff = 0.0, -1e9, Backoff()
@@ -675,6 +684,8 @@ def browser_frames(browser: Browser, fps: float, width=640, watchdog=None, on_id
         except Exception as e:  # chromium restarting, tab navigating, connection dropped, ...
             msg = f"{type(e).__name__}: {e}"
             delay = backoff.fail()
+            if not_up_yet(e):   # a long wait here is time with no covers after chromium is back
+                delay = backoff.base
             if msg != last_err:
                 log.error("devtools failed (%s), retrying in %.0fs", msg, delay)
                 last_err = msg

@@ -15,7 +15,7 @@ keeps working while live.py is down, and says so on the page.
               live channel adds it there as "channel <id>".
   guide       read from a hidden background tab (#adswap-scratch) with a tall emulated viewport, so all ~124 rows of
               the virtualized list render without scrolling; the tab is always closed after. refreshed every 10 min
-              (never two at once, never more than once a minute) and kept in <state dir>/guide.json.
+              while a phone has the remote open or nothing is playing (never two at once, never more than once a minute) and kept in <state dir>/guide.json.
   channel     a channel key from our own guide cache -> its watch url (must start with https://tv.youtube.com/watch/)
               -> location.href of the tv tab. live.py and the healer follow a url change by themselves. channels with
               no direct link go through the "Join live" dialog in a scratch tab (best effort).
@@ -60,8 +60,10 @@ SCRATCH_TAG = "#adswap-scratch"
 SCRATCH_URL = "https://tv.youtube.com/live" + SCRATCH_TAG
 # national sports channels only: local stations differ per city, add yours with --favorites "KXYZ 5,ESPN,..."
 DEFAULT_FAVORITES = ("ESPN", "ESPN2", "FS1", "NFL Network", "Big Ten Network")
-GUIDE_EVERY_S = 600.0     # background refresh
+GUIDE_EVERY_S = 600.0     # background refresh, while a phone has the remote open or nothing is playing
 GUIDE_MIN_GAP_S = 60.0    # never scrape more often than this, whoever asks
+GUIDE_NOW_S = 1800.0      # an older list says nothing about what is on now
+PHONE_S = 60.0            # a page asked for something this recently: a phone has the remote open (it polls about every second)
 # channels past the web guide's 128-row cap (measured 2026-11-21): tuned by watch id. ids are stable per channel;
 # this vp plays it live. channels_extra.json in the state dir overrides the default list.
 LIVE_VP = "?vp=0gEEEgIwAQ%3D%3D"
@@ -733,6 +735,7 @@ class Remote:
                            extra_path=self.dir / "channels_extra.json")
         self._now, self._now_at, self._now_err = None, None, None
         self.assets = Path(__file__).resolve().parents[1] / "assets"
+        self.phone_at = None   # when a page last asked for the state or the guide
         self.note = None   # (text, until): a short message for every page ("switching to ...")
 
     # ----- devtools plumbing -----
@@ -810,7 +813,7 @@ class Remote:
             self.guide.learn(n.get("url"), n.get("title") or "")
             ch = self.guide.by_url(n.get("url"))
             tv = {"channel": ch["name"] if ch else None, "key": ch["key"] if ch else None,
-                  "title": n.get("title") or (ch and ch["now"] and ch["now"]["title"]) or "",
+                  "title": n.get("title") or (ch and ch["now"] and not self.guide_old() and ch["now"]["title"]) or "",
                   "sub": n.get("sub") or "", "paused": n.get("paused"), "has_video": n.get("has_video"),
                   "watch": player.is_watch_url(n.get("url")), "captions": n.get("captions")}
         o = c.get("override")
@@ -899,9 +902,16 @@ class Remote:
         return self.nerd.view(s, since, {"total": self.label_count(), "checked_today": st["checked_today"],
                                          "right_today": st["right_today"], "fixed_today": st["fixed_today"]})
 
+    def guide_old(self):
+        return (self.guide.age_s() or 0) > GUIDE_NOW_S
+
     def guide_view(self):
+        """an old list is only channel names: yesterday's games must not be shown as on now while a new one loads."""
+        ch = self.guide.listed()
+        if self.guide_old():
+            ch = [{**c, "now": None, "next": None, "sports": False} for c in ch]
         return {"fetched_at": self.guide.fetched_at, "age_s": self.guide.age_s(), "error": self.guide.error,
-                "channels": self.guide.listed(), "sections": sections(self.guide.listed(), self.favorites)}
+                "channels": ch, "sections": sections(ch, self.favorites)}
 
     def _say(self, text, secs=8.0):
         self.note = (text, self.clock() + secs)
@@ -1188,15 +1198,31 @@ class Remote:
         url = str((self.now_playing()[0] or {}).get("url") or "")
         return url.startswith(TV_HOST + "welcome") or url.startswith("https://accounts.google.com/")
 
+    def phone_seen(self):
+        self.phone_at = self.mono()
+
+    def phone_open(self):
+        return self.phone_at is not None and self.mono() - self.phone_at < PHONE_S
+
+    def playing(self):
+        n = self.now_playing()[0] or {}
+        return bool(n.get("has_video")) and not n.get("paused")
+
     def guide_loop(self, stop, every_s=GUIDE_EVERY_S, check_s=30.0):
-        """background: refresh when the guide is older than every_s, and as soon as someone has signed in. not before,
-        and not before chromium is up: it can only fail, takes minutes to, and opens a second youtube tv tab behind the sign-in page."""
+        """background: refresh when the guide is older than every_s and a phone has the remote open or nothing is
+        playing. reading it loads a second youtube tv page, and with no phone it would do that next to the game for nobody. without a list, or after a sign-in
+        (maybe another account), at once. not before that, and not before chromium is up: it can only fail, takes minutes
+        to, and opens a second youtube tv tab behind the sign-in page."""
+        new_login = False
         while not stop.is_set():
             ready = self.guide_ready()
             if not ready:
+                new_login = new_login or self.signed_out()
                 self.guide.not_yet()
-            elif self.guide.due(every_s):
+            elif (new_login or self.guide.fetched_at is None or self.phone_open()
+                  or not self.playing()) and self.guide.due(every_s):
                 self.guide.refresh()
+                new_login = False
             stop.wait(check_s if ready and self.guide.fetched_at else 3.0)
 
 
@@ -1324,6 +1350,7 @@ def make_handler(remote, token=None, page=None):
             elif path in ("/icon.png", "/apple-touch-icon.png"):
                 self._send(200, icon, "image/png", cache="max-age=86400")
             elif path == "/api/state":
+                remote.phone_seen()
                 self._send(200, {"ok": True, **remote.state()})
             elif path == "/api/peek.jpg":
                 jpg = remote.peek_jpeg()
@@ -1342,6 +1369,7 @@ def make_handler(remote, token=None, page=None):
             elif path == "/api/nerd":
                 self._nerd_data()
             elif path == "/api/guide":
+                remote.phone_seen()
                 self._send(200, {"ok": True, **remote.guide_view()})
             elif path == "/api/review":
                 q = parse_qs(urlsplit(self.path).query)

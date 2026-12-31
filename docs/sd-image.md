@@ -6,7 +6,7 @@ work), a 16 GB or bigger microsd card, a tv with hdmi, a phone, and a youtube tv
 ## for the person setting up a box
 
 1. **download** `skipper-rpi.img.xz` from the [latest release](https://github.com/fivestarspicy/skipper-oss/releases/latest)
-   (about 1.5 GB). optional: check it against `skipper-rpi.img.xz.sha256` next to it.
+   (about 1.2 GB). optional: check it against `skipper-rpi.img.xz.sha256` next to it.
 2. **flash it** with [raspberry pi imager](https://www.raspberrypi.com/software/): choose device → your pi, choose os →
    **use custom** → the file you downloaded, choose storage → the card. when it asks about os customisation,
    say **no**: skipper sets up the wi-fi, the user and the password itself. (balenaetcher works too.)
@@ -126,6 +126,7 @@ next to it. to pin one: `BASE_URL=https://downloads.raspberrypi.com/raspios_arm6
 | --- | --- |
 | `image/build.sh` | download + verify the base image, grow it, mount it, run `provision.sh` in a chroot, shrink it to the files + 768 MB (the pi grows it to the card on first boot), xz, sha256 |
 | `image/provision.sh` | inside the image: the user, apt packages, skipper's `install.sh`, the setup files, autologin, clean-up |
+| `image/trim.sh` | inside the image: removes desktop apps a tv box never opens, and only those |
 | `image/rootfs/` | copied over the image as is: the setup server and pages, first-boot script, units |
 | `image/tests/` | the setup server's tests (no root, nmcli or chromium needed): `python -m pytest -q image/tests` |
 
