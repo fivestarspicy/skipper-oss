@@ -18,7 +18,8 @@ the result goes to ~/.local/state/adswap/update.json and the journal (journalctl
 
   python -m adswap.update --check      what's installed, what's out, would it update
   python -m adswap.update              update now if there is something newer (what the timer runs)
-  python -m adswap.update --rollback   put the previous version back by hand
+  python -m adswap.update --rollback   put the previous version back by hand. the version you left is skipped from then
+                                       on (.updates/skip.json); the next newer one is installed as usual
   python -m adswap.update --recover    undo an update that was cut off, nothing else (what the unit runs first)
   python -m adswap.update --force      install the latest release even if it isn't newer, or was rolled back before
 
@@ -260,14 +261,15 @@ def _marker(box):
     return Path(box) / ".updates" / "in-progress.json"
 
 
-def begin(box, snap, units, current, tag):
-    """note on disk that the box is about to change, and which snapshot undoes it. both are on the card before the
+def begin(box, snap, units, current, tag, **more):
+    """note on disk that the box is about to change, and which snapshot puts version `current` back. both are on the card before the
     first file is touched, so a power cut at any later point is seen by recover()."""
     m = _marker(box)
     tmp = m.with_suffix(".tmp")
-    tmp.write_text(json.dumps({"from": current, "to": tag, "snapshot": snap.name, "units": list(units)}))
+    tmp.write_text(json.dumps({"from": current, "to": tag, "snapshot": snap.name, "units": list(units), **more}))
     keep = m.parent / "update.py"       # this updater, out of the new release's way: --recover runs from here
-    shutil.copyfile(__file__, keep)
+    if Path(__file__).resolve() != keep.resolve():
+        shutil.copyfile(__file__, keep)
     for p in (snap, keep, tmp):
         _fsync(p)
     os.replace(tmp, m)
@@ -279,6 +281,51 @@ def finish(box):
     os.sync()
     _marker(box).unlink(missing_ok=True)
     _fsync(_marker(box).parent)
+
+
+def _skip_file(box):
+    return Path(box) / ".updates" / "skip.json"
+
+
+def write_skip(box, version, by, detail=""):
+    """don't install `version`, or anything older than it, again by itself: someone went back from it (by="you"), or it
+    didn't start here (by="failed"). after going back twice it's still the newest one left. on the card before it returns."""
+    old = _read_json(_skip_file(box))
+    ov, nv = parse_version(str(old.get("version"))), parse_version(version)
+    if nv is None or (ov and ov > nv):
+        return
+    f = _skip_file(box)
+    f.parent.mkdir(parents=True, exist_ok=True)
+    tmp = f.with_suffix(".tmp")
+    tmp.write_text(json.dumps({"version": version, "by": by, "detail": detail[:300]}))
+    _fsync(tmp)
+    os.replace(tmp, f)
+    _fsync(f.parent)
+
+
+def skipping(box, state_dir=STATE):
+    """{"version", "by", "detail"} while this box is staying behind a version on purpose, else None."""
+    s = _read_json(_skip_file(box))
+    if not s:                       # noted by an older updater, which only had update.json
+        last = _read_json(Path(state_dir) / "update.json")
+        if last.get("result") == "rolled_back":
+            s = {"version": last.get("latest"), "by": "failed", "detail": last.get("detail", "")}
+    sv, iv = parse_version(str(s.get("version"))), parse_version(installed_version(box))
+    return s if sv and (iv is None or iv < sv) else None
+
+
+def why_skipping(s, installed):
+    left = (f"you went back from {s['version']}" if s.get("by") == "you" else f"{s['version']} didn't work here")
+    return f"staying on {installed}: {left}, so that one is skipped. the next newer version is installed as usual"
+
+
+GET_IT_ANYWAY = "to install it anyway: skipper update --force"
+
+
+def held_back(box, tag, state_dir=STATE):
+    """the skipping() note, if it covers the release `tag`."""
+    s, tv = skipping(box, state_dir), parse_version(tag)
+    return s if s and tv and tv[:3] <= parse_version(s["version"])[:3] else None
 
 
 def prune(updates_dir, keep=KEEP_SNAPSHOTS):
@@ -385,7 +432,7 @@ def rollback(box, unit_dir, snap, units, run=subprocess.run, sleep=time.sleep, s
 
 def recover(box=BOX, unit_dir=UNIT_DIR, state_dir=STATE, run=subprocess.run, sleep=time.sleep, settle_s=SETTLE_S):
     """an earlier update that never finished (power cut, killed): put the version before it back. returns its note
-    ({"from", "to", "units", "restored"}), or None if there was nothing to do."""
+    ({"from", "to", "units", "restored", "back"}), or None if there was nothing to do."""
     if not _marker(box).exists():
         return None
     note = _read_json(_marker(box))
@@ -394,7 +441,11 @@ def recover(box=BOX, unit_dir=UNIT_DIR, state_dir=STATE, run=subprocess.run, sle
         shutil.rmtree(p, ignore_errors=True)
     units = [u for u in note.get("units") or [] if u in UNITS]
     snap = updates / Path(str(note.get("snapshot") or "missing")).name
-    log.warning("the update %s -> %s was cut off", note.get("from", "?"), note.get("to", "?"))
+    back = bool(note.get("back"))       # it was cut off while someone was going back: finish that
+    if back:
+        log.warning("going back from %s to %s was cut off; finishing it", note.get("to", "?"), note.get("from", "?"))
+    else:
+        log.warning("the update %s -> %s was cut off", note.get("from", "?"), note.get("to", "?"))
     try:
         rollback(box, unit_dir, snap, units, run, sleep, settle_s)
         restored = True
@@ -405,7 +456,7 @@ def recover(box=BOX, unit_dir=UNIT_DIR, state_dir=STATE, run=subprocess.run, sle
     if last.get("result") != "rolled_back" or last.get("latest") != note.get("to"):   # a bad release stays marked bad
         write_result(state_dir, result="interrupted", installed=installed_version(box), latest=note.get("to"),
                      detail="cut off partway" + ("; the version before it is back" if restored else ""))
-    return {"from": note.get("from"), "to": note.get("to"), "units": units, "restored": restored}
+    return {"from": note.get("from"), "to": note.get("to"), "units": units, "restored": restored, "back": back}
 
 
 def update(box=BOX, repo=REPO, token=None, unit_dir=UNIT_DIR, state_dir=STATE, force=False,
@@ -422,12 +473,14 @@ def update(box=BOX, repo=REPO, token=None, unit_dir=UNIT_DIR, state_dir=STATE, f
     if cut and not cut["restored"] and parse_version(tag):
         yes, why = True, f"a cut-off update left this box half {cut['to']}: installing {tag} again"
     last = _read_json(Path(state_dir) / "update.json")
-    if yes and not force and last.get("result") == "rolled_back" and last.get("latest") == tag:
-        yes, why = False, f"{tag} was rolled back here before ({last.get('detail', '?')}); waiting for a newer release"
+    held = held_back(box, tag, state_dir) if yes and not force and not (cut and not cut["restored"]) else None
+    if held:
+        log.info("%s. %s", why_skipping(held, current), GET_IT_ANYWAY)
+        if last.get("result") != "rolled_back" or last.get("latest") != held["version"]:   # older updaters read this one
+            write_result(state_dir, result="rolled_back", installed=current, latest=held["version"], detail=held.get("detail", ""))
+        return "skipped"
     log.info(why)
     if not yes:
-        if last.get("result") == "rolled_back" and last.get("latest") == tag:
-            return "skipped"     # keep the record of the failed release so the next night skips it too
         write_result(state_dir, result="up_to_date", installed=current, latest=tag, detail=why)
         return "up_to_date"
 
@@ -455,6 +508,7 @@ def update(box=BOX, repo=REPO, token=None, unit_dir=UNIT_DIR, state_dir=STATE, f
             smoke_test(box, run)
         except Exception as e:
             log.error("%s", e)
+            write_skip(box, tag, "failed", str(e))
             rollback(box, unit_dir, snap, units, run, sleep, settle_s)
             write_result(state_dir, result="rolled_back", installed=current, latest=tag, detail=str(e)[:300])
             return "rolled_back"
@@ -462,6 +516,7 @@ def update(box=BOX, repo=REPO, token=None, unit_dir=UNIT_DIR, state_dir=STATE, f
     if bad:
         detail = f"units not staying up on {tag}: {' '.join(bad)}"
         log.error(detail)
+        write_skip(box, tag, "failed", detail)
         rollback(box, unit_dir, snap, units, run, sleep, settle_s)
         write_result(state_dir, result="rolled_back", installed=current, latest=tag, detail=detail)
         return "rolled_back"
@@ -472,22 +527,43 @@ def update(box=BOX, repo=REPO, token=None, unit_dir=UNIT_DIR, state_dir=STATE, f
     return "updated"
 
 
+def _older_snapshots(box, now):
+    """newest first. never a version newer than this one: going back twice must not land on the one just left."""
+    out, nv = [], parse_version(now)
+    for p in (Path(box) / ".updates").glob("rollback-*.tar.gz"):
+        v = parse_version(p.name[len("rollback-"):-len(".tar.gz")])
+        if p.name != _snap_name(now) and (v is None or nv is None or v < nv):
+            out.append(p)
+    return sorted(out, key=lambda p: p.stat().st_mtime, reverse=True)
+
+
 def manual_rollback(box=BOX, unit_dir=UNIT_DIR, state_dir=STATE, run=subprocess.run, sleep=time.sleep, settle_s=SETTLE_S):
     cut = recover(box, unit_dir, state_dir, run, sleep, settle_s)
     if cut and cut["restored"]:
-        print(f"the update to {cut['to']} was cut off; back on {installed_version(box)}")
+        what = f"going back from {cut['to']}" if cut["back"] else f"the update to {cut['to']}"
+        print(f"{what} was cut off; back on {installed_version(box)}")
         return 0
     now = installed_version(box)
-    mine = _snap_name(now)
-    snaps = sorted((p for p in (Path(box) / ".updates").glob("rollback-*.tar.gz") if p.name != mine),
-                   key=lambda p: p.stat().st_mtime, reverse=True)
+    snaps = _older_snapshots(box, now)
     if not snaps:
         print("no earlier version to roll back to", file=sys.stderr)
         return 1
+    snap = snaps[0]
+    target = snap.name[len("rollback-"):-len(".tar.gz")]
     units = active_units(run)
-    bad = rollback(box, unit_dir, snaps[0], units, run, sleep, settle_s)
-    write_result(state_dir, result="manual_rollback", installed=installed_version(box), previous=now)
-    print(f"rolled back {now} -> {installed_version(box)}" + (f" (still down: {' '.join(bad)})" if bad else ""))
+    # all of this before the first file changes. the version that comes back brings its own, older updater, which knows
+    # update.json and the note but not skip.json: "rolled_back" there is what makes it skip the version being left
+    write_skip(box, now, "you", "you went back by hand")
+    left = _read_json(_skip_file(box)).get("version") or now
+    write_result(state_dir, result="rolled_back", by="you", installed=target, previous=now, latest=left, detail="you went back by hand")
+    os.sync()
+    begin(box, snap, units, target, left, back=True)
+    bad = rollback(box, unit_dir, snap, units, run, sleep, settle_s)
+    print(f"went back from {now} to {installed_version(box)}" + (f" (still down: {' '.join(bad)})" if bad else ""))
+    if parse_version(now):
+        print(f"{left} won't be installed again by itself; the next newer version will. {GET_IT_ANYWAY}")
+    if _marker(box).exists():
+        print("its python packages couldn't be fetched just now (no internet?). skipper tries again tonight, or run: skipper update")
     return 1 if bad else 0
 
 
@@ -504,13 +580,14 @@ def main(argv=None):
     logging.basicConfig(level=logging.INFO, format="%(levelname)s %(message)s")
     box = Path(a.box)
 
-    if a.rollback:
-        return manual_rollback(box)
     token = read_token()
     if a.check:
         rel = latest_release(a.repo, token)
         cur = installed_version(box)
         yes, why = should_update(cur, rel["tag"])
+        held = held_back(box, rel["tag"]) if yes else None
+        if held:
+            yes, why = False, f"{why_skipping(held, cur)}. {GET_IT_ANYWAY}"
         print(f"installed {cur}\nlatest    {rel['tag']}\n{'would update' if yes else 'no update'}: {why}")
         return 0
     if a.auto and (CONF / "no-auto-update").exists():
@@ -522,8 +599,10 @@ def main(argv=None):
         try:
             fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except BlockingIOError:
-            log.info("another update is running")
-            return 0
+            log.info("another update is running" + (": try again in a few minutes" if a.rollback else ""))
+            return 1 if a.rollback else 0
+        if a.rollback:
+            return manual_rollback(box)
         if a.recover:
             recover(box)
             return 0

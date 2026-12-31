@@ -23,6 +23,8 @@ keeps working while live.py is down, and says so on the page.
               first, 10 at a time (adswap/review.py), a few frames from inside each, one tap = "ad" / "not an ad", saved
               to marks.jsonl with src "review" + the cover's session, wall time range and url. frames are served only
               from DIR, by checked names.
+  help        GET /api/help: a short report about the box and github's form with it filled in (adswap/helpreport.py). the
+              page shows it to the person; this process sends nothing.
   safety      no login, so: private / loopback clients only, Host must be an ip, localhost or *.local (dns
               rebinding), every /api call needs the X-Adswap header (a random web page cannot send it without a
               cors preflight we never answer), changes are POST + json, optional --token. no arbitrary js or urls.
@@ -47,7 +49,7 @@ from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
 from adswap import control as ctl
-from adswap import nerd, player
+from adswap import helpreport, nerd, player
 from adswap import review as rv
 from adswap.skip import status_line as skipmap_line
 
@@ -733,6 +735,7 @@ class Remote:
                            extra_path=self.dir / "channels_extra.json")
         self._now, self._now_at, self._now_err = None, None, None
         self.assets = Path(__file__).resolve().parents[1] / "assets"
+        self._help, self._help_at, self._help_lock, self._source = None, None, threading.Lock(), None
         self.note = None   # (text, until): a short message for every page ("switching to ...")
 
     # ----- devtools plumbing -----
@@ -898,6 +901,16 @@ class Remote:
         st = self.label_stats()
         return self.nerd.view(s, since, {"total": self.label_count(), "checked_today": st["checked_today"],
                                          "right_today": st["right_today"], "fixed_today": st["fixed_today"]})
+
+    def help_view(self, keep_s=15.0):
+        """the report behind "Get help" (adswap/helpreport.py), and github's form with it filled in. sends nothing."""
+        with self._help_lock:       # it reads the journal: one at a time, and not again for a double tap
+            t = self.mono()
+            if self._help is None or t - self._help_at >= keep_s:
+                self._source = self._source or helpreport.Source()
+                text = helpreport.build(self.dir, self.now_playing, source=self._source)
+                self._help, self._help_at = {"text": text, "url": helpreport.issue_url(text)}, self.mono()
+            return self._help
 
     def guide_view(self):
         return {"fetched_at": self.guide.fetched_at, "age_s": self.guide.age_s(), "error": self.guide.error,
@@ -1343,6 +1356,8 @@ def make_handler(remote, token=None, page=None):
                 self._nerd_data()
             elif path == "/api/guide":
                 self._send(200, {"ok": True, **remote.guide_view()})
+            elif path == "/api/help":
+                self._send(200, {"ok": True, **remote.help_view()})
             elif path == "/api/review":
                 q = parse_qs(urlsplit(self.path).query)
                 try:

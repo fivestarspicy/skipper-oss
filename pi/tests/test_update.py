@@ -1,4 +1,6 @@
 """tests for adswap/update.py: when it updates, that it refuses bad downloads, and that a failed update rolls back."""
+import contextlib
+import fcntl
 import hashlib
 import io
 import json
@@ -13,7 +15,7 @@ import urllib.request
 from pathlib import Path
 from unittest import mock
 
-from adswap import update
+from adswap import doctor, update
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -377,6 +379,163 @@ class PowerCutTests(UpdateFlowTests):
         r = subprocess.run([sys.executable, "-c", code], env=env, capture_output=True, text=True, timeout=60)
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assert_old()
+
+
+class GoingBackTests(UpdateFlowTests):
+    """`skipper update --rollback` sticks: the version left is skipped, a newer one isn't, and a power cut can't undo it."""
+
+    def setUp(self):
+        super().setUp()
+        self.latest = "v1.1.0"
+        self.assertEqual(self.go(FakeSystem(self.box)), "updated")
+
+    def get(self, url, token=None, accept=None, limit=None):
+        if url.endswith("/releases/latest") and self.latest != "v1.1.0":
+            self.tar = make_tarball(self.latest, files={"pi/adswap/live.py": f"live {self.latest}\n"})
+            self.sums = f"{hashlib.sha256(self.tar).hexdigest()}  skipper-{self.latest}.tar.gz\n".encode()
+        return super().get(url).replace(b"v1.1.0", self.latest.encode()) if url.endswith("/releases/latest") else super().get(url)
+
+    def back(self, sysfake=None):
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(out):
+            rc = update.manual_rollback(self.box, self.units, self.state, run=sysfake or FakeSystem(self.box), sleep=lambda s: None, settle_s=0)
+        return rc, out.getvalue()
+
+    def night(self):
+        s = FakeSystem(self.box)
+        res = self.go(s)
+        self.assertEqual(any(c[0] == "bash" for c in s.calls), res == "updated")
+        return res, update.installed_version(self.box)
+
+    # these start from a box that isn't updated yet
+    test_updates = test_bad_hash_changes_nothing = test_rolls_back_when_it_does_not_import = None
+    test_failed_release_is_not_retried_every_night = test_manual_rollback_goes_to_the_version_before = None
+    test_rolls_back_when_units_fail = test_rolls_back_when_install_fails = None
+
+    def test_the_version_left_stays_away_and_a_newer_one_comes(self):
+        rc, said = self.back()
+        self.assertEqual(rc, 0)
+        self.assertIn("went back from v1.1.0 to v1.0.0", said)
+        self.assertIn("v1.1.0 won't be installed again by itself; the next newer version will", said)
+        for _ in range(3):
+            self.assertEqual(self.night(), ("skipped", "v1.0.0"))
+        self.latest = "v1.1.1"
+        self.assertEqual(self.night(), ("updated", "v1.1.1"))
+        self.assertIsNone(update.skipping(self.box, self.state))
+        self.assertEqual(self.night(), ("up_to_date", "v1.1.1"))
+
+    def test_an_offline_night_does_not_forget_it(self):
+        self.back()
+        update.write_result(self.state, result="failed", detail="no network")      # what main() writes then
+        self.assertEqual(self.night(), ("skipped", "v1.0.0"))
+        self.assertEqual((self.result()["result"], self.result()["latest"]), ("rolled_back", "v1.1.0"))   # for an older updater
+        (self.box / ".updates/skip.json").unlink()                                  # only that file knows
+        self.assertEqual(self.night(), ("skipped", "v1.0.0"))
+
+    def test_a_release_that_failed_here_survives_an_offline_night_too(self):
+        self.latest = "v1.2.0"
+        self.assertEqual(self.go(FakeSystem(self.box, import_ok=False)), "rolled_back")
+        update.write_result(self.state, result="failed", detail="no network")
+        self.assertEqual(self.night(), ("skipped", "v1.1.0"))
+        self.assertIn("v1.2.0 didn't work here", update.why_skipping(update.skipping(self.box, self.state), "v1.1.0"))
+
+    def test_force_brings_it_back(self):
+        self.back()
+        self.assertEqual(update.update(self.box, "x/y", None, self.units, self.state, force=True, get=self.get,
+                                       run=FakeSystem(self.box), sleep=lambda s: None, settle_s=0), "updated")
+        self.assertEqual(self.night(), ("up_to_date", "v1.1.0"))
+
+    def test_going_back_twice_skips_both_and_never_goes_forward(self):
+        self.latest = "v1.2.0"
+        self.assertEqual(self.night(), ("updated", "v1.2.0"))
+        self.assertEqual(self.back()[0], 0)
+        self.assertEqual(update.installed_version(self.box), "v1.1.0")
+        self.assertEqual(self.back()[0], 0)
+        self.assertEqual(update.installed_version(self.box), "v1.0.0")
+        self.assertEqual(self.back()[0], 1)                                          # nothing older: not up to v1.1.0
+        for self.latest in ("v1.2.0", "v1.1.0"):                                    # v1.2.0 pulled: v1.1.0 is the latest again
+            self.assertEqual(self.night(), ("skipped", "v1.0.0"))
+
+    def test_the_words(self):
+        self.back()
+        with self.assertLogs("adswap.update", "INFO") as logs:
+            self.night()
+        said = "\n".join(logs.output)
+        self.assertIn("staying on v1.0.0: you went back from v1.1.0, so that one is skipped. the next newer version is installed as usual", said)
+        self.assertIn("skipper update --force", said)
+        out = io.StringIO()
+        with mock.patch.object(update, "STATE", self.state), mock.patch.object(update, "http_get", self.get), \
+                mock.patch.object(update, "latest_release", lambda repo, token: {"tag": "v1.1.0", "assets": {}}), contextlib.redirect_stdout(out):
+            update.main(["--check", "--box", str(self.box)])
+        self.assertIn("no update: staying on v1.0.0", out.getvalue())
+
+    def test_the_doctor_says_so(self):
+        on = lambda *a: (0, "enabled")   # noqa: E731
+        with mock.patch.object(Path, "home", return_value=self.box.parent):
+            check = lambda: doctor.check_updates(on, self.box, self.state)   # noqa: E731
+            self.assertNotIn("staying", check().detail)
+            self.back()
+            r = check()
+            self.assertEqual(r.status, "PASS")
+            self.assertIn("staying on v1.0.0: you went back from v1.1.0", r.detail)
+            update.write_skip(self.box, "v1.1.0", "failed", "boom")
+            self.assertEqual(check().status, "WARN")
+            (self.box / ".updates/in-progress.json").write_text("{}")
+            self.assertIn("cut off", check().detail)
+            (self.box / ".updates/in-progress.json").unlink()
+            self.latest = "v1.2.0"
+            self.night()
+            self.assertEqual((check().status, "staying" in check().detail), ("PASS", False))
+
+    def test_a_power_cut_at_every_step_still_ends_on_the_old_version(self):
+        real_copy = shutil.copy2
+
+        def half_way(src, dst, **kw):
+            real_copy(src, dst, **kw)
+            raise PowerCut
+        cuts = {"after the first file": mock.patch.object(update.shutil, "copy2", half_way),
+                "before the first file": mock.patch.object(update, "restore", side_effect=PowerCut),
+                "fetching packages": mock.patch.object(update, "pip_reinstall", side_effect=PowerCut),
+                "restarting": mock.patch.object(update, "restart_and_settle", side_effect=PowerCut),
+                "before the note": mock.patch.object(update, "begin", side_effect=PowerCut)}
+        for at, cut in cuts.items():
+            for then in ("the night", "going back again", "offline"):
+                with self.subTest(at, then=then):
+                    self.tearDown()
+                    self.setUp()
+                    with cut, self.assertRaises(PowerCut):
+                        self.back()
+                    if at == "before the note":                 # nothing had changed: still on it, whole, and it can be left again
+                        self.assertEqual(update.installed_version(self.box), "v1.1.0")
+                        self.assertEqual(self.night(), ("up_to_date", "v1.1.0"))
+                        self.assertIsNone(update.skipping(self.box, self.state))
+                        self.assertEqual(self.back()[0], 0)
+                    elif then == "going back again":
+                        self.assertEqual(self.back()[0], 0 if at != "restarting" else 1)      # restarting: it was already back
+                    elif then == "offline":
+                        update.recover(self.box, self.units, self.state, run=FakeSystem(self.box), sleep=lambda s: None, settle_s=0)
+                    for _ in range(2):
+                        self.assertEqual(self.night(), ("skipped", "v1.0.0"))
+                    self.assertEqual((self.box / "adswap/live.py").read_text(), "old live\n")
+                    self.assertFalse((self.box / ".updates/in-progress.json").exists())
+                    self.latest = "v1.2.0"
+                    self.assertEqual(self.night(), ("updated", "v1.2.0"))
+
+    def test_no_packages_yet_is_said_and_finished_later(self):
+        class NoPip(FakeSystem):
+            def __call__(self, cmd, **kw):
+                return subprocess.CompletedProcess(cmd, 1, "", "no network") if cmd[0].endswith("pip") else super().__call__(cmd, **kw)
+        rc, said = self.back(NoPip(self.box))
+        self.assertEqual((rc, update.installed_version(self.box)), (0, "v1.0.0"))
+        self.assertIn("couldn't be fetched", said)
+        self.assertEqual(self.night(), ("skipped", "v1.0.0"))
+        self.assertFalse((self.box / ".updates/in-progress.json").exists())
+
+    def test_it_waits_for_a_running_update(self):
+        with open(self.box / ".updates/lock", "w") as f, mock.patch.object(update, "manual_rollback") as back:
+            fcntl.flock(f, fcntl.LOCK_EX)
+            self.assertEqual(update.main(["--rollback", "--box", str(self.box)]), 1)
+            back.assert_not_called()
 
 
 class RedirectTests(unittest.TestCase):

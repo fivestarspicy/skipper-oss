@@ -1,0 +1,21 @@
+name: Get help (from the phone remote)
+description: The "Get help" button in Skipper's phone remote opens this and fills in the report
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        **Everyone can read this page.** Leave out passwords, email addresses and account details, the remote's link or QR code, and your Wi-Fi name. Check photos for them too.
+  - type: textarea
+    id: what
+    attributes:
+      label: What went wrong?
+      description: What did you see, and what did you expect? Short is fine.
+    validations:
+      required: true
+  - type: textarea
+    id: report
+    attributes:
+      label: Report from your Skipper
+      description: The remote fills this in. If it's empty, paste it here (tap Copy in the remote). You can delete anything you don't want to share.
+      render: text

@@ -219,6 +219,10 @@ button.item:active { background: var(--fill); }
 .thumbs img { width: 100%; aspect-ratio: 16 / 9; object-fit: cover; display: block; border-radius: 6px; background: #000; }
 .cv .duo button { min-height: 50px; font-size: 16px; border-radius: 14px; }
 .cv .chosen { background: var(--text); color: #111; }
+#helpText { margin: 0 0 14px; padding: 14px 16px; border-radius: 18px; background: rgba(0,0,0,.3); font: 13px/1.5 ui-monospace, Menlo, Consolas, monospace;
+            white-space: pre-wrap; overflow-wrap: anywhere; -webkit-user-select: text; user-select: text; }
+#help .go { display: grid; place-items: center; width: 100%; min-height: 58px; border-radius: 19px; background: var(--acc); color: #1d0d03; font-size: 18px; font-weight: 600; text-decoration: none; }
+#help .pill { width: 100%; margin: 10px 0 0; }
 #diag { margin-top: 24px; font-size: 13px; color: var(--dim); -webkit-user-select: text; user-select: text; overflow-wrap: anywhere; }
 #diag summary { min-height: 44px; line-height: 44px; cursor: pointer; }
 
@@ -325,6 +329,7 @@ button.item:active { background: var(--fill); }
       <button class="item" id="refresh"><span>Channel list<small id="guideInfo"></small></span><em>Update</em></button>
     </div>
     <div class="group">
+      <button class="item" id="helpOpen"><span>Get help<small>Tell us what went wrong</small></span><svg viewBox="0 0 24 24"><path d="m9 5 7 7-7 7"/></svg></button>
       <button class="item" id="teach"><span>Teach Skipper<small>Show it what it got wrong</small></span><svg viewBox="0 0 24 24"><path d="m9 5 7 7-7 7"/></svg></button>
     </div>
     <div class="group">
@@ -338,6 +343,17 @@ button.item:active { background: var(--fill); }
       </div>
       <p class="note">Lost this page? Unplug Skipper and plug it back in. The TV shows a code for it.</p>
     </div>
+  </div>
+</section>
+
+<section class="sheet" id="help" role="dialog" aria-modal="true" aria-label="Get help">
+  <div class="grab"><div class="bar"><h1>Get help</h1><button class="done" data-close>Done</button></div></div>
+  <div class="body">
+    <p class="note" style="margin-top:4px">This report helps us find the problem. It has no channels, accounts, passwords or Wi-Fi names in it.</p>
+    <pre id="helpText" aria-live="polite"></pre>
+    <a class="go press" id="helpGo" target="_blank" rel="noopener noreferrer">Open the form on GitHub</a>
+    <button class="pill press" id="helpCopy">Copy the report</button>
+    <p class="note">Nothing leaves your home until you open the form. That fills this report in on GitHub, where you say what went wrong, change anything you like, and post it. Then everyone can read it. You need a free GitHub account.</p>
   </div>
 </section>
 
@@ -848,7 +864,7 @@ function backdrop() {
   $("scrim").style.pointerEvents = modal > .5 ? "auto" : "none";
 }
 const chan = new Sheet("chan", () => parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--peek")) || 176);
-const settings = new Sheet("set"), learn = new Sheet("learn");
+const settings = new Sheet("set"), learn = new Sheet("learn"), help = new Sheet("help");
 chan.onDraw = x => {
   $("strip").style.opacity = String(Math.max(0, 1 - x * 2.5)); $("full").style.opacity = String(Math.max(0, Math.min(1, x * 1.8 - .5)));
   $("find").style.opacity = String(Math.max(0, 1 - x * 2)); $("find").style.pointerEvents = x > .5 ? "none" : "";
@@ -857,7 +873,7 @@ chan.onOpen = up => {
   $("full").inert = !up; $("strip").inert = $("find").inert = up; $("strip").style.pointerEvents = up ? "none" : "";
   if (!up) { if ($("search").value) { $("search").value = ""; drawGuide(); } $("list").scrollTop = 0; }
 };
-[settings, learn].forEach(s => { s.onDraw = x => { if (!s.up && x <= 0) s.el.classList.remove("shown"); }; });
+[settings, learn, help].forEach(s => { s.onDraw = x => { if (!s.up && x <= 0) s.el.classList.remove("shown"); }; });
 chan.draw(0);
 addEventListener("resize", () => sheets.forEach(s => s.size()));
 document.querySelector("#chan .grab").addEventListener("click", e => { if (!e.target.closest("button")) chan.open(!chan.up); });
@@ -871,6 +887,31 @@ $("sw").addEventListener("click", () => { const on = $("sw").getAttribute("aria-
 $("nerd").addEventListener("click", () => { const on = $("nerd").getAttribute("aria-checked") === "true"; buzz(); act(on ? "nerd_off" : "nerd_on", null, {nerd: !on}); });
 $("nerdOpen").addEventListener("click", () => { location.href = "/nerd"; });
 $("refresh").addEventListener("click", refreshGuide);
+// get help: the box writes the report, the person reads it here, and only their own tap takes it to github
+const FORM = "https://github.com/fivestarspicy/skipper-oss/issues/new?template=get-help.yml";
+let report = "";
+async function loadHelp() {
+  report = ""; put("helpText", "Checking your Skipper. This takes a few seconds."); $("helpGo").href = FORM; $("helpCopy").disabled = true;
+  try {
+    const j = await api("/api/help");
+    report = j.text; put("helpText", j.text); $("helpCopy").disabled = false;
+    if (j.url.startsWith(FORM + "&")) $("helpGo").href = j.url;
+  } catch (e) { put("helpText", plain(e.message) + " You can still open the form and tell us what happened."); }
+}
+// not navigator.clipboard: the remote is plain http, and phones only allow that on https
+function copyReport() {
+  if (!report) return false;
+  const t = el("textarea"); t.value = report; t.readOnly = true; t.style.cssText = "position:fixed;top:0;left:-999px;font-size:16px";
+  $("help").append(t); t.focus({preventScroll: true}); t.setSelectionRange(0, report.length);
+  let ok = false;
+  try { ok = document.execCommand("copy"); } catch (e) {}
+  t.remove();
+  return ok;
+}
+$("helpOpen").addEventListener("click", () => { buzz(); help.open(true); loadHelp(); });
+$("helpCopy").addEventListener("click", () => { buzz(); say(copyReport() ? "Copied" : "Couldn't copy. Press and hold the text instead."); });
+$("helpGo").addEventListener("click", () => { if (copyReport()) say("Also copied, in case the form comes up empty"); });   // github's app drops what the link fills in
+
 // two taps for what you can't take back: the second one within 3 s
 function twice(id, label, go) {
   const old = $(label).textContent;
