@@ -229,3 +229,11 @@ def test_a_status_written_while_the_report_is_made_is_not_called_stopped(tmp_pat
         return {"temp_c": 50}
     text = hr.build(tmp_path, root=tmp_path, box=tmp_path, run=lambda *a, **k: SimpleNamespace(stdout=""), stats=SimpleNamespace(read=slow), source=SRC)
     assert "Skipper is: running, no video" in text
+
+
+def test_an_update_waiting_for_the_game_to_end_is_not_a_broken_one():
+    def services(status):
+        text = f"ActiveState=activating\nNRestarts=6\nResult=exit-code\nExecMainStatus={status}\n"
+        return dict(hr.units(lambda cmd, **kw: SimpleNamespace(returncode=0, stdout=text if "ExecMainStatus" in cmd[-1] else "")))
+    assert services(75)["update"] == "waiting until nothing is playing"
+    assert services(75)["live"] == services(1)["update"] == "activating, restarts: 6, exit-code"      # only the update waits

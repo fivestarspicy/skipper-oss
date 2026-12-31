@@ -53,7 +53,8 @@ FACTS = {
     "YouTube TV": r"signed in|not signed in|not open|Chromium isn't answering",
     "Last update": r"(up to date|updated|rolled back|failed|skipped|interrupted)(, (today|yesterday|\d{1,4} days ago))?",
 }
-_UNIT = r"(active|inactive|failed|activating|deactivating)(, restarts: \d{1,6})?(, (exit-code|signal|timeout|watchdog|core-dump|oom-kill|start-limit-hit|resources))?"
+WAITING = "waiting until nothing is playing"     # the nightly update exits with 75 then, and systemd tries again
+_UNIT = WAITING + r"|(active|inactive|failed|activating|deactivating)(, restarts: \d{1,6})?(, (exit-code|signal|timeout|watchdog|core-dump|oom-kill|start-limit-hit|resources))?"
 
 
 def fact(name, value):
@@ -290,13 +291,15 @@ def units(run=subprocess.run):
     """[(short name, how it is)] for skipper's own services."""
     out = []
     for u in UNITS:
-        p = run(["systemctl", "--user", "show", u, "-p", "ActiveState,NRestarts,Result"], capture_output=True, text=True, timeout=5)
+        p = run(["systemctl", "--user", "show", u, "-p", "ActiveState,NRestarts,Result,ExecMainStatus"], capture_output=True, text=True, timeout=5)
         d = dict(ln.split("=", 1) for ln in p.stdout.splitlines() if "=" in ln)
         s = d.get("ActiveState", "")
         if d.get("NRestarts", "0") != "0":
             s += f", restarts: {d['NRestarts']}"
         if d.get("Result", "success") != "success":
             s += f", {d['Result']}"
+        if u == "adswap-update.service" and d.get("ExecMainStatus") == "75":
+            s = WAITING
         out.append((u[len("adswap-"):-len(".service")], s if re.fullmatch(_UNIT, s) else "unknown"))
     return out
 
