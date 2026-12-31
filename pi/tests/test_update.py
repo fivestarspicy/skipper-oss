@@ -262,6 +262,27 @@ class UpdateFlowTests(unittest.TestCase):
         self.assertEqual((self.box / "adswap/live.py").read_text(), "old live\n")
 
 
+class StillWorkingTests(UpdateFlowTests):
+    """after the restart, live.py has to write its status again."""
+
+    def test_rolls_back_when_live_runs_but_does_nothing(self):
+        """the process is up and systemd is happy, but its loop never writes a status again."""
+        self.state.mkdir(exist_ok=True)
+        update.control.write_status(self.state, health="ok")
+
+        class Hung(FakeSystem):
+            def __call__(s, cmd, **kw):
+                if cmd[:3] == ["systemctl", "--user", "restart"]:
+                    update.control.write_status(self.state, now=1.0, health="ok")
+                return super().__call__(cmd, **kw)
+        self.assertEqual(self.go(Hung(self.box)), "rolled_back")
+        self.assertEqual(update.installed_version(self.box), "v1.0.0")
+        self.assertIn("stopped writing its status", self.result()["detail"])
+
+    def test_a_box_without_a_status_before_needs_none_after(self):
+        self.assertEqual(self.go(FakeSystem(self.box)), "updated")
+
+
 class PowerCut(BaseException):
     """the process is gone: nothing after this point runs, not even `except Exception`."""
 

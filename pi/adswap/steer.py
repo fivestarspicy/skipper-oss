@@ -234,6 +234,8 @@ class Hooks:
 
     def _status(self):
         f = status_fields(self.pipeline, self.actuator, self.steering, self.healer, self.clock)
+        if getattr(self.browser, "hidden", False):     # adswap/display.py: the video plays, but nobody can see it
+            f.update(health="hidden", detail="the browser's window is minimized: the tv shows the desktop")
         try:   # nerd mode's extra numbers: a page nobody needs must never cost the remote its status
             from adswap import nerd
             f.update(nerd.brain(self.pipeline, self.browser))

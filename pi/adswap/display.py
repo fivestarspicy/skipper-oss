@@ -12,6 +12,9 @@ once, 5 minutes after boot. this checks every `every` seconds from live.py's on_
   2. refits chromium's window: normal -> output size -> fullscreen (what refit_window.py did, over devtools),
   3. tells cover.py to rebuild its overlay for the new geometry (SIGHUP; cover.py also does it on its own),
   4. puts the mouse pointer back in the corner: a mode change leaves it in the middle of the picture.
+it also keeps chromium's window on the tv: full screen, and not minimized (a stray click did that once, and the tv showed
+the desktop for 90 minutes). only the compositor can bring a minimized window back (adswap/toplevel.py). if the window
+stays away, chromium is restarted and put back on its channel, at most once every RESTART_EVERY_S.
 it never raises into the tv loop: any failure is logged (rate-limited) and tried again on the next check.
 """
 import json
@@ -22,8 +25,14 @@ import sys
 import time
 from pathlib import Path
 
+from adswap import player
+
 log = logging.getLogger("adswap.display")
-FULLSCREEN_EVERY_S = 30.0
+FULLSCREEN_EVERY_S = 10.0  # outside full screen the window has a minimize button a stray click can hit
+AWAY_CHECKS = 4            # looks in a row (at every 5 s) with the window still minimized, before chromium is restarted
+NOT_FULL_TRIES = 6         # the same for a window that won't go full screen (at every FULLSCREEN_EVERY_S)
+RESTART_EVERY_S = 1800.0
+RETURN_S = 120.0           # how long after a restart it still goes back to the channel
 
 
 def parse_mode(text):
@@ -65,12 +74,16 @@ class DisplayGuard:
     """step idle(t, since) often (live.py's on_idle chain); it only looks every `every` seconds."""
 
     def __init__(self, mode, output=None, browser=None, cover=None, every=5.0, run=subprocess.run, env=None,
-                 clock=time.monotonic, park=None):
+                 clock=time.monotonic, park=None, look=None, close_menus=None, restart=None):
         self.want = parse_mode(mode) if isinstance(mode, str) else mode
         self.output, self.browser, self.cover, self.every = output, browser, cover, every
         self.run, self.env, self.clock, self.park = run, env, clock, park
+        self.look, self.close_menus, self.restart = look, close_menus, restart    # adswap/toplevel.py; None = don't
         self._next = 0.0
         self._next_full = 0.0
+        self._away = self._not_full = 0
+        self._refit = False
+        self._restarted_at = self._return = self._look_err = None
         self._last_err = None
         self.fixes = 0
 
@@ -98,7 +111,9 @@ class DisplayGuard:
         if cur is None:   # an output the compositor turned off (tv in standby): nothing to pin until it is back
             return "no-output"
         if mode_ok(cur, self.want):
-            return "refit" if self.ensure_fullscreen() else "ok"
+            self.return_to_channel()
+            back = self.ensure_shown()
+            return "refit" if self.ensure_fullscreen() or back else "ok"
         name = out["name"]
         log.warning("display: %s is at %dx%d@%.2f, want %s: putting it back", name, cur[0], cur[1], cur[2],
                     mode_arg(self.want))
@@ -128,6 +143,88 @@ class DisplayGuard:
         except Exception as e:
             log.warning("display: chromium window refit failed: %s", e)
 
+    def ensure_shown(self):
+        """a minimized window goes back on the tv. True if it had to act. browser.hidden (for status.json) stays True
+        while the tv shows the desktop."""
+        if self.browser is None or self.look is None:
+            return False
+        try:
+            title = self.browser.eval("document.title")
+        except Exception:
+            title = None      # one chromium window: no need for it
+        try:
+            seen = self.look(title, self.env, True)
+            self._look_err = None
+        except Exception as e:      # another desktop, or none: as before this existed
+            if str(e) != self._look_err:
+                log.warning("display: can't ask the desktop about chromium's window: %s", e)
+            self._look_err, seen = str(e), None
+        self.browser.hidden = seen == "minimized"
+        if seen in (None, "shown"):
+            self._away = 0
+            return self.refit_after()
+        self._away += 1
+        if seen == "restored":
+            log.warning("display: chromium's window was minimized: back on the tv")
+            self._refit = True            # it comes back as it was, maybe not full screen: seen to at the next look
+            self._next_full = self.clock() + self.every + 1.0
+            for tidy in (self.close_menus, self.park and (lambda: self.park(self.env))):
+                try:
+                    tidy and tidy()
+                except Exception as e:
+                    log.warning("display: tidying up after that failed: %s", e)
+        else:
+            log.warning("display: chromium's window is minimized and doesn't come back (look %d)" % self._away)
+            if self._away >= AWAY_CHECKS:
+                self.restart_browser("its window stays minimized")
+        return True
+
+    def refit_after(self):
+        """a window that came back can be full screen and still have a page as small as its old window."""
+        if not self._refit:
+            return False
+        self._refit = False
+        try:
+            wide = self.browser.eval("innerWidth")
+            state = self.browser.call("Browser.getWindowForTarget").get("bounds", {}).get("windowState")
+        except Exception:
+            return False
+        if state == "fullscreen" and wide == self.want[0]:
+            return False
+        log.warning("display: the window is back but %s and %s wide: refitting it", state, wide)
+        self.refit_browser()
+        return True
+
+    def restart_browser(self, why):
+        now = self.clock()
+        if self.restart is None or (self._restarted_at is not None and now - self._restarted_at < RESTART_EVERY_S):
+            return
+        self._restarted_at = now
+        log.error("display: restarting chromium: %s", why)
+        try:
+            url = self.browser.eval("location.href")
+        except Exception:
+            url = None
+        self._return = (url, now) if player.is_watch_url(url) else None
+        self._away = self._not_full = 0
+        self.restart()
+
+    def return_to_channel(self):
+        """chromium starts on youtube tv's home page: after our own restart, go back to what was on."""
+        if self._return is None:
+            return
+        url, since = self._return
+        try:
+            now_on = self.browser.eval("location.href") or ""
+        except Exception:
+            now_on = ""       # not up yet
+        if now_on.startswith("https://tv.youtube.com") and not player.is_watch_url(now_on):
+            log.info("display: back to the channel that was on")
+            self.browser.call("Page.navigate", url=url)
+        elif not player.is_watch_url(now_on) and self.clock() - since < RETURN_S:
+            return
+        self._return = None
+
     def ensure_fullscreen(self):
         """--start-fullscreen doesn't always stick on a first start: put the tv's window back in full screen, or its
         tabs and the desktop's bar stay on the tv. looked at every FULLSCREEN_EVERY_S. True if it had to act."""
@@ -137,7 +234,11 @@ class DisplayGuard:
         win = self.browser.call("Browser.getWindowForTarget")
         state = win.get("bounds", {}).get("windowState")
         if state in (None, "fullscreen"):
+            self._not_full = 0
             return False
+        self._not_full += 1
+        if self._not_full > NOT_FULL_TRIES:
+            self.restart_browser("its window doesn't go full screen")
         log.warning("display: chromium's window is %s, putting it in full screen", state)
         if state != "normal":   # chromium only goes maximized / minimized -> fullscreen through normal
             self.browser.call("Browser.setWindowBounds", windowId=win["windowId"], bounds={"windowState": "normal"})

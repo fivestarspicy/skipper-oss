@@ -2,8 +2,9 @@
 Description=skipper: check for a new release every night
 
 [Timer]
-# 4 am local, spread over an hour so a fleet doesn't restart together; a box that was off catches up at boot
-OnCalendar=*-*-* 04:00:00
+# 2 am pacific, 5 am eastern, whatever the box thinks its time zone is (adswap/idle.py says why). spread over an hour so
+# a fleet doesn't restart together; a box that was off catches up at boot
+OnCalendar=*-*-* 02:00:00 America/Los_Angeles
 RandomizedDelaySec=1h
 Persistent=true
 

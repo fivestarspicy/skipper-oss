@@ -1,6 +1,8 @@
 """self-update: install the latest github release of skipper on this box, safely.
 
-run by adswap-update.timer once a night (04:00 + up to an hour, so a fleet doesn't all restart at once). one run:
+run by adswap-update.timer once a night (2 am pacific + up to an hour, so a fleet doesn't all restart at once). a box that was
+off then catches up when it's on again, but never while something is playing: it exits 75 and the unit tries again
+every 15 minutes (adswap/idle.py). by hand (`skipper update`) it doesn't wait. one run:
 
   1. asks github for the latest release. not newer than what is installed = nothing to do.
   2. downloads the release tarball and its SHA256SUMS, checks the hash, checks the tarball holds only plain files
@@ -8,8 +10,10 @@ run by adswap-update.timer once a night (04:00 + up to an hour, so a fleet doesn
   3. snapshots the installed code (everything install.sh replaces, plus the user units it copied) to
      ~/adswap-box/.updates/rollback-<old version>.tar.gz. the venv, model/*.onnx and your cover pictures are kept as-is.
   4. runs the NEW release's `install.sh --update` (no apt, no sudo, no prompts): copies the runtime, pip installs
-     requirements, refreshes the user units that are already installed.
-  5. checks the new code imports, restarts the skipper units that were running, waits, and checks they stay up.
+     requirements, refreshes the user units that are already installed, and has the models tell a drawn ad from two
+     pictures that aren't one.
+  5. checks the new code imports, restarts the skipper units that were running, waits, and checks they stay up and that
+     live.py writes its status again.
   6. if 4 or 5 fails: puts the snapshot back, reinstalls the old requirements, restarts the units again.
   7. if the power goes out during 4-6: .updates/in-progress.json is still there on the next run, which puts the
      snapshot back first (VERSION alone can't tell: it is copied before the packages are) and then tries again.
@@ -45,6 +49,11 @@ import urllib.parse
 import urllib.request
 from pathlib import Path
 
+try:
+    from adswap import control, idle
+except ImportError:      # the copy kept in .updates runs on its own, only ever with --recover
+    control = idle = None
+
 log = logging.getLogger("adswap.update")
 
 REPO = "fivestarspicy/skipper-oss"
@@ -55,6 +64,7 @@ STATE = Path.home() / ".local/state/adswap"
 UNIT_DIR = Path.home() / ".config/systemd/user"
 UNITS = ("adswap-chromium.service", "adswap-live.service", "adswap-queue.service", "adswap-remote.service")
 KEEP = (".venv", ".updates", ".onnx-build", "assets", "model/mobilenet_v3_small.onnx")  # never snapshot/replace
+LIVE = "adswap-live.service"
 SETTLE_S = 45.0          # how long the restarted units must stay up
 KEEP_SNAPSHOTS = 2
 MAX_DOWNLOAD = 200 * 1024 * 1024
@@ -320,6 +330,20 @@ def restart_and_settle(units, settle_s=SETTLE_S, run=subprocess.run, sleep=time.
     return bad
 
 
+def writes_status(state_dir):
+    """live.py's status.json is fresh: its loop is going round, not just its process there."""
+    return bool(control) and control.read_status(state_dir)["alive"]
+
+
+def wait_for_status(state_dir, sleep=time.sleep, tries=12):
+    for i in range(tries):
+        if writes_status(state_dir):
+            return True
+        if i < tries - 1:
+            sleep(5)
+    return False
+
+
 # ---------------------------------------------------------------- the update
 
 def smoke_test(box, run=subprocess.run):
@@ -448,6 +472,7 @@ def update(box=BOX, repo=REPO, token=None, unit_dir=UNIT_DIR, state_dir=STATE, f
         snapshot(box, unit_dir, snap)
         units = active_units(run)
         units += [u for u in (cut or {}).get("units", []) if u not in units]   # may have been down since the cut
+        was_going = LIVE in units and writes_status(state_dir)
         begin(box, snap, units, current, tag)
         log.info("snapshot %s; running units: %s", snap.name, " ".join(units) or "none")
         try:
@@ -459,6 +484,8 @@ def update(box=BOX, repo=REPO, token=None, unit_dir=UNIT_DIR, state_dir=STATE, f
             write_result(state_dir, result="rolled_back", installed=current, latest=tag, detail=str(e)[:300])
             return "rolled_back"
     bad = restart_and_settle(units, settle_s, run, sleep)
+    if not bad and was_going and not wait_for_status(state_dir, sleep):
+        bad = [f"{LIVE} (running, but it stopped writing its status)"]
     if bad:
         detail = f"units not staying up on {tag}: {' '.join(bad)}"
         log.error(detail)
@@ -527,6 +554,11 @@ def main(argv=None):
         if a.recover:
             recover(box)
             return 0
+        if a.auto and idle and not _marker(box).exists():      # a half-done update can't wait
+            ok, why = idle.may_interrupt(STATE)
+            if not ok:
+                log.info("not updating now: %s. trying again in 15 minutes", why)
+                return idle.BUSY
         try:
             res = update(box, a.repo, token, force=a.force)
         except Exception as e:

@@ -29,7 +29,10 @@ notes: the updater never uses sudo.
 
 ## what a box does (`adswap-update.timer`, on with `install.sh --systemd`)
 
-every night at 4 am plus a random 0-60 min (a box that was off catches up at boot), `python -m adswap.update --auto`:
+every night at 2 am Pacific (5 am Eastern) plus a random 0-60 min, `python -m adswap.update --auto` does the steps below. a box that was off
+at that time catches up within an hour of being turned on, but not while something is playing: then it asks again every
+15 minutes until nothing is, or until the next night. (between 2 and 4 am Pacific it goes ahead either way: a box left on a
+channel looks the same as one someone is watching.) `skipper update` by hand never waits.
 
 1. asks github for the latest release. not newer than the box's `~/adswap-box/VERSION` = done.
 2. downloads `skipper-vX.Y.Z.tar.gz` and `SHA256SUMS`, checks the hash, checks the tarball holds only plain files
@@ -37,8 +40,12 @@ every night at 4 am plus a random 0-60 min (a box that was off catches up at boo
 3. snapshots the installed code and the `adswap-*` user units to `~/adswap-box/.updates/rollback-<old>.tar.gz`
    (the last two are kept). the venv, `model/mobilenet_v3_small.onnx` and the cover pictures are not in it.
 4. runs the new release's `install.sh --update`: copies the runtime, `pip install`s the requirements, refreshes the
-   user units the box already has. no apt, no sudo, no prompts.
-5. checks the new code imports, restarts the skipper units that were running, and waits 45 s for them to stay up.
+   user units the box already has. no apt, no sudo, no prompts. what you changed in a unit (a flag, a setting, a line)
+   stays; the rest follows the release. it compares yours with the one it installed last, in
+   `~/adswap-box/systemd/.installed`. to go back to the shipped unit: delete yours and run `./install.sh --box` again.
+   then the new models get three drawn pictures and have to tell the ad from the other two.
+5. checks the new code imports, restarts the skipper units that were running, waits 45 s for them to stay up, and
+   checks skipper is writing its status again.
 6. if 4 or 5 fails: puts the snapshot back, reinstalls the old requirements, restarts again, and remembers that
    release so it doesn't retry it every night. the next, newer release is tried as normal.
 7. if the power goes out partway, `~/adswap-box/.updates/in-progress.json` is still there. the next run (that night, or

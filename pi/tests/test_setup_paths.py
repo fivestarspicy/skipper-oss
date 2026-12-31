@@ -171,6 +171,62 @@ class AutostartTests(HomeCase):
         self.assertFalse((self.home / ".config/labwc/autostart").exists())
 
 
+class UpdateKeepsEdits(HomeCase):
+    def old_box(self):
+        """a box installed by an older version: its shipped units, and nothing about what was installed last."""
+        box, units = self.home / "adswap-box", self.home / ".config/systemd/user"
+        (box / ".venv/bin").mkdir(parents=True), (box / "systemd").mkdir(), units.mkdir(parents=True)
+        for t in ("python", "pip"):
+            (box / ".venv/bin" / t).write_text("#!/bin/sh\nexit 0\n")
+            (box / ".venv/bin" / t).chmod(0o755)
+        for n in ("live", "remote"):
+            old = (REPO / f"pi/systemd/adswap-{n}.service").read_text().replace("--leave 0.4", "--leave 0.18")
+            (box / f"systemd/adswap-{n}.service").write_text(old)
+            (units / f"adswap-{n}.service").write_text(old)
+        return units
+
+    def update(self):
+        r = self.run_("bash", REPO / "install.sh", "--update")
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        return r.stdout
+
+    def test_edited_flags_survive_and_the_rest_is_refreshed(self):
+        units = self.old_box()
+        live, remote = units / "adswap-live.service", units / "adswap-remote.service"
+        live.write_text(live.read_text().replace("1920x1080@60", "1280x720@60"))
+        remote.write_text(re.sub(r"(?m)^(ExecStart=.*)$", r'\1 --favorites "ESPN,KCBS 2"', remote.read_text()))
+        for _ in range(2):
+            out = self.update()
+            self.assertIn("kept your changes in adswap-live.service: --pin-output", out)
+            self.assertNotIn("KCBS", out)            # names, never values
+            shipped = (REPO / "pi/systemd/adswap-live.service").read_text()
+            self.assertEqual(live.read_text(), shipped.replace("1920x1080@60", "1280x720@60"))
+            self.assertIn('--favorites "ESPN,KCBS 2"', remote.read_text())
+        self.assertFalse((units / "adswap-chromium.service").exists())   # units it didn't have stay off
+
+    def test_a_version_that_does_not_recognize_ads_fails_the_update(self):
+        self.old_box()
+        (self.home / "adswap-box/.venv/bin/python").write_text('#!/bin/sh\ncase "$*" in *--models-only*) exit 1;; esac\n')
+        r = self.run_("bash", REPO / "install.sh", "--update")
+        self.assertEqual(r.returncode, 1)
+        self.assertIn("doesn't recognize ads", r.stderr)
+
+    def test_untouched_units_become_the_shipped_ones(self):
+        units = self.old_box()
+        self.update()
+        for n in ("live", "remote"):
+            self.assertEqual((units / f"adswap-{n}.service").read_text(), (REPO / f"pi/systemd/adswap-{n}.service").read_text())
+
+    def test_an_install_that_stopped_halfway_does_not_turn_old_values_into_edits(self):
+        units = self.old_box()
+        pip = self.home / "adswap-box/.venv/bin/pip"
+        pip.write_text("#!/bin/sh\nexit 1\n")
+        self.assertNotEqual(self.run_("bash", REPO / "install.sh", "--update").returncode, 0)
+        pip.write_text("#!/bin/sh\nexit 0\n")
+        self.update()
+        self.assertIn("--leave 0.4 ", (units / "adswap-live.service").read_text())
+
+
 class PromiseTests(unittest.TestCase):
     """what SECURITY.md and the site say. if one of these fails, change the words too, not just the test."""
 

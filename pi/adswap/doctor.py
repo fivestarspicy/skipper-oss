@@ -38,6 +38,7 @@ CORE_UNITS = ("adswap-chromium.service", "adswap-live.service")
 STATE_DIR = Path(os.environ.get("ADSWAP_STATE_DIR") or Path.home() / ".local/state/adswap")
 AUTOSTART = Path.home() / ".config/labwc/autostart"
 AUTOSTART_LINE = "systemctl --user start adswap-live.service &"
+CARD_AUTOSTART = "etc/xdg/autostart/skipper-session.desktop"     # sd card boxes: starts setup, then skipper, at every login
 # google's session cookies: any of these on youtube.com means a signed-in google account (names only, never values)
 SIGNED_IN_COOKIES = {"SID", "__Secure-1PSID", "__Secure-3PSID", "SAPISID", "__Secure-3PAPISID", "LOGIN_INFO"}
 COOKIE_URLS = ["https://tv.youtube.com", "https://www.youtube.com", "https://accounts.google.com"]
@@ -111,6 +112,24 @@ def unit_args(unit="adswap-live.service", unit_dir=UNIT_DIR):
     return []
 
 
+def known_pictures():
+    """[(name, picture, is it an ad)]: drawn ones every shipped detector is sure about. they look nothing like tv. they
+    show that the two model files fit together and still tell ads from the rest here, not how good the detector is."""
+    import numpy as np
+    y, x = np.mgrid[0:720, 0:1280]
+    card = np.empty((720, 1280, 3), np.uint8)
+    card[:] = (160, 80, 20)
+    card[180:540, 320:960] = (250, 220, 60)
+
+    def checks(a, b):
+        im = np.empty_like(card)
+        im[:] = a
+        im[(x // 80 + y // 80) % 2 == 0] = b
+        return im
+    return [("a drawn ad", card, True), ("red and white squares", checks((255, 255, 255), (200, 30, 30)), False),
+            ("black and white squares", checks((10, 10, 10), (240, 240, 240)), False)]
+
+
 def check_models(box=BOX, args=None):
     import numpy as np
     from adswap import live
@@ -125,7 +144,14 @@ def check_models(box=BOX, args=None):
     if not np.isfinite(feat).all():
         raise ValueError("the feature extractor gave non-finite numbers")
     det.step(feat)
-    return Result("models", PASS, f"{detector.name} scores a frame in {1000 * (time.monotonic() - t0):.0f} ms (incl. loading)")
+    ms = 1000 * (time.monotonic() - t0)
+    for name, im, is_ad in known_pictures():
+        det, feat = live.load_detector(str(detector), None, ctx), np.asarray(extract(im))
+        p = [det.step(feat).p_ad for _ in range(5)][-1]
+        if (p > 0.5) != is_ad:
+            return Result("models", FAIL, f"{detector.name} can't tell ads from the rest: it gives {name} {p:.0%} ad",
+                          "cd ~/skipper-src && ./install.sh --box (puts the shipped models back)")
+    return Result("models", PASS, f"{detector.name} scores a frame in {ms:.0f} ms (incl. loading) and knows an ad from the rest")
 
 
 def check_tools():
@@ -167,14 +193,16 @@ def check_reboot(sd=sysd, autostart=AUTOSTART, root="/", by_hand=None):
     who = preflight.autologin_user(root)
     me = os.environ.get("USER") or ""
     target = sd("is-active", "graphical-session.target")[1] == "active"
-    started = target or (autostart.exists() and AUTOSTART_LINE.split(" &")[0] in autostart.read_text())
+    card = (Path(root) / CARD_AUTOSTART).exists()
+    started = target or card or (autostart.exists() and AUTOSTART_LINE.split(" &")[0] in autostart.read_text())
     if not started:
         return Result("after a reboot", FAIL, "the desktop never starts graphical-session.target and there is no autostart line",
                       f"echo '{AUTOSTART_LINE}' >> ~/.config/labwc/autostart  (./install.sh --box does this)")
     if who != me:
         return Result("after a reboot", WARN, "the desktop does not log in by itself, so Skipper won't start after a reboot",
                       "sudo raspi-config nonint do_boot_behaviour B4  (desktop auto-login)")
-    return Result("after a reboot", PASS, "auto-login as " + me + (", units start with the desktop" if target else ", started from labwc autostart"))
+    return Result("after a reboot", PASS, "auto-login as " + me + (", units start with the desktop" if target
+                                                                     else ", started by the sd card's own autostart" if card else ", started from labwc autostart"))
 
 
 def check_updates(sd=sysd):
@@ -254,6 +282,19 @@ def check_playback(b, sleep=time.sleep):
                   "press play on the TV; if it stays stuck, the self-healer reloads it within a minute")
 
 
+def check_window(b, look=None):
+    """the video can play in a window nobody sees. chromium itself doesn't always know, so this asks the desktop."""
+    from adswap import player, toplevel
+    try:
+        seen = (look or toplevel.look)(b.eval("document.title"), player.session_env())
+    except (OSError, LookupError) as e:
+        return Result("on the tv", PASS, f"can't tell on this desktop ({str(e)[:80]})")
+    if seen == "minimized":
+        return Result("on the tv", FAIL, "the browser's window is minimized: the TV shows the desktop",
+                      "Skipper brings it back within seconds. if not: systemctl --user restart adswap-chromium")
+    return Result("on the tv", PASS, "the browser's window is up" if seen else "can't tell which window is Skipper's")
+
+
 def check_live(state_dir=STATE_DIR, now=None):
     s = control.read_status(state_dir, now=now)
     if not s.get("alive"):
@@ -311,6 +352,7 @@ def run_all(selftest=False):
     dev = safe("chromium", check_devtools, b)
     rows.append(dev)
     if dev.status == PASS:
+        rows.append(safe("on the tv", check_window, b))
         rows.append(safe("youtube tv sign-in", check_signin, b))
         rows.append(safe("playback", check_playback, b))
     rows.append(safe("skipper", check_live))
@@ -375,7 +417,12 @@ def main(argv=None):
     ap.add_argument("--wait-signin", nargs="?", type=float, const=540.0, metavar="SECS",
                     help="first wait until youtube tv is signed in (default 540 s, under a coding agent's 10 min tool limit)")
     ap.add_argument("--selftest-only", action="store_true", help=argparse.SUPPRESS)   # `skipper selftest`: just the table
+    ap.add_argument("--models-only", action="store_true", help=argparse.SUPPRESS)     # install.sh --update asks this
     a = ap.parse_args(argv)
+    if a.models_only:
+        r = safe("models", check_models)
+        print(f"{r.status}: {r.detail}")
+        return 0 if r.status == PASS else 1
     if a.selftest_only:
         r = run_selftest(echo=print)
         print(f"{r.status}: {r.detail}" + (f"\nfix: {r.fix}" if r.fix and r.status != PASS else ""))

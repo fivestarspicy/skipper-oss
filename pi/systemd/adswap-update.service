@@ -13,6 +13,11 @@ ExecStartPre=/bin/mkdir -p %h/.local/state/adswap
 # a power cut in the middle of an update: put the old version back first, with the updater that was kept aside then
 ExecStartPre=-/bin/sh -c 'if [ -e .updates/in-progress.json ] && [ -s .updates/update.py ]; then .venv/bin/python .updates/update.py --recover; fi'
 ExecStart=%h/adswap-box/.venv/bin/python -m adswap.update --auto
+# 75 = something is playing: ask again in 15 minutes. any other failure waits for the next night
+# (systemd refuses RestartForceExitStatus= on a oneshot, so: on failure, except the other ways it can fail)
+Restart=on-failure
+RestartPreventExitStatus=1 2 SIGTERM SIGKILL
+RestartSec=15min
 # pip may need a while on a pi when a release changes requirements
 TimeoutStartSec=45min
 Nice=10

@@ -651,7 +651,7 @@ def adswap_mode(s):
         return "adswap is not running"
     if s.get("enabled") is False:
         return "off"
-    if s.get("why") == "healing" or s.get("health") in ("reloading", "error_page", "stalled"):
+    if s.get("why") == "healing" or s.get("health") in ("reloading", "error_page", "stalled", "hidden"):
         return "fixing the stream"
     if s.get("covered"):
         return "covering an ad"
