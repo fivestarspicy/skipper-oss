@@ -248,6 +248,12 @@ fi
 echo "  ok   copying Skipper to $DEST"
 mkdir -p "$DEST/model" "$DEST/assets" "$CONF"
 printf '%s\n' "$SRC" > "$CONF/src"   # so uninstall can find the download
+# the units as this box got them last time, to tell what someone changed in theirs from what we change (put_units). boxes
+# from before that was kept: their copies are about to be replaced, so keep them now
+if [ -d "$DEST/systemd" ] && [ ! -d "$DEST/systemd/.installed" ]; then
+  mkdir "$DEST/systemd/.installed"
+  cp "$DEST"/systemd/adswap-*.service "$DEST"/systemd/adswap-*.timer "$DEST/systemd/.installed/" 2>/dev/null || true
+fi
 # pi/ contents become the box layout the systemd units expect (adswap/, scripts/, systemd/, run_queue.sh ...)
 (cd "$SRC/pi" && tar --exclude='__pycache__' --exclude='assets/*.jpg' -cf - .) | (cd "$DEST" && tar -xf -)
 # the box gets the locked list: exact versions, and pip refuses a file whose sha256 differs
@@ -297,17 +303,16 @@ if [ "$CEC" = 1 ]; then
   echo "added $USER to the video group: log out and back in for it to take effect"
 fi
 
-# the units point at the desktop session's runtime dir, which is /run/user/<your uid>
-fix_uid() { uid="$(id -u)"; [ "$uid" = 1000 ] || sed -i "s|/run/user/1000|/run/user/$uid|g" "$@"; }
+# copy units into place. flags and settings someone changed in theirs stay (adswap/units.py). it also points them at the
+# desktop session's runtime dir, which is /run/user/<your uid>
+put_units() { PYTHONPATH="$SRC/pi" python3 -m adswap.units --box "$DEST" --uid "$(id -u)" "$@"; }
 
 if [ "$UNITS" = 1 ]; then
-  mkdir -p "$HOME/.config/systemd/user"
-  cp "$DEST"/systemd/adswap-{chromium,live,queue,remote}.service "$HOME/.config/systemd/user/"
-  fix_uid "$HOME"/.config/systemd/user/adswap-{chromium,live,queue,remote}.service
+  put_units adswap-{chromium,live,queue,remote}.service
   systemctl --user daemon-reload || true
   [ "$ENABLE" = 1 ] || echo "user units copied; enable them as described in $DEST/systemd/README.md"
   if [ "$AUTOUPDATE" = 1 ]; then
-    cp "$DEST"/systemd/adswap-update.{service,timer} "$HOME/.config/systemd/user/"
+    put_units adswap-update.{service,timer}
     systemctl --user daemon-reload || true
     if systemctl --user enable --now adswap-update.timer 2>/dev/null; then
       echo "  ok   automatic updates, around 4 am (turn off: touch ~/.config/skipper/no-auto-update)"
@@ -352,10 +357,7 @@ fi
 
 if [ "$UPDATE" = 1 ] && [ -d "$HOME/.config/systemd/user" ]; then
   # refresh the units this box already has (a release may change their flags). units it doesn't have stay off.
-  for u in "$HOME"/.config/systemd/user/adswap-*.service "$HOME"/.config/systemd/user/adswap-*.timer; do
-    [ -f "$u" ] && [ -f "$DEST/systemd/$(basename "$u")" ] || continue
-    cp "$DEST/systemd/$(basename "$u")" "$u"; fix_uid "$u"
-  done
+  put_units --present
   systemctl --user daemon-reload || true
 fi
 
@@ -372,9 +374,9 @@ fi
 
 if [ -n "$HEARTBEAT" ]; then
   echo "== health ping every minute (adswap-heartbeat.timer)"
-  mkdir -p "$HOME/.config/skipper" "$HOME/.config/systemd/user"
+  mkdir -p "$HOME/.config/skipper"
   (umask 077; printf '%s\n' "$HEARTBEAT" > "$HOME/.config/skipper/heartbeat.url")
-  cp "$DEST"/systemd/adswap-heartbeat.{service,timer} "$HOME/.config/systemd/user/"
+  put_units adswap-heartbeat.{service,timer}
   systemctl --user daemon-reload || true
   systemctl --user enable --now adswap-heartbeat.timer || echo "could not enable the timer: run 'systemctl --user enable --now adswap-heartbeat.timer' from the desktop" >&2
   "$DEST/.venv/bin/python" -m adswap.heartbeat --dry-run | sed 's|/api/push/[^?]*|/api/push/<hidden>|' || true
