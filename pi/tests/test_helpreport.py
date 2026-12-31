@@ -96,7 +96,7 @@ def test_facts_take_only_what_they_know():
         re.compile(rx)
         for s in SECRETS + ["", None, "None", "x\nSkipper: 1", "0.2.0\n", "running, hunter2", "v0.2.0-hunter2", "Raspberry Pi 5 of Pat Doe"]:
             assert hr.fact(name, s) == "unknown", (name, s)
-    for name, good in (("Skipper", "v0.2.0-12-gabcdef0-dirty"), ("Skipper", "0.3.0"), ("Pi", "Raspberry Pi 5 Model B Rev 1.0, 8 GB"),
+    for name, good in (("Skipper is", "running, hidden"), ("Skipper", "v0.2.0-12-gabcdef0-dirty"), ("Skipper", "0.3.0"), ("Pi", "Raspberry Pi 5 Model B Rev 1.0, 8 GB"),
                        ("Pi", "Raspberry Pi 4 Model B Rev 1.5, 4 GB"), ("Pi", "Raspberry Pi Compute Module 5 Rev 1.0, 8 GB"),
                        ("Pi", "Raspberry Pi 500 Rev 1.0, 8 GB"), ("System", "Debian 13"), ("YouTube TV", "Chromium isn't answering"),
                        ("Heat and power", "61 °C, low voltage, too hot earlier"), ("Last update", "up to date, 3 days ago")):

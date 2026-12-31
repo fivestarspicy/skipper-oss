@@ -49,7 +49,7 @@ FACTS = {
     "Screen": r"connected|none connected",
     "Heat and power": r"\d{1,3} °C(, (low voltage|clock capped|throttled|too hot)( earlier)?)*",
     "Free disk": r"\d{1,5} GB",
-    "Skipper is": r"(running|not running)(, switched off)?(, (ok|starting|no video|stalled|error page|reloading))?",
+    "Skipper is": r"(running|not running)(, switched off)?(, (ok|starting|no video|hidden|stalled|error page|reloading))?",
     "YouTube TV": r"signed in|not signed in|not open|Chromium isn't answering",
     "Last update": r"(up to date|updated|rolled back|failed|skipped|interrupted)(, (today|yesterday|\d{1,4} days ago))?",
 }
