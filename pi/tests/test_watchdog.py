@@ -1,6 +1,8 @@
 import configparser
+import io
 import json
 import unittest
+import urllib.error
 from unittest import mock
 from pathlib import Path
 
@@ -286,6 +288,40 @@ class ReconnectTests(unittest.TestCase):
         # slices of <= 1 s; total slept in each retry grows 1, 2, 4, 8, 15
         self.assertTrue(all(n <= 1.0 for n in naps))
         self.assertGreater(sum(naps), 55)
+
+
+class ChromiumStartsTests(unittest.TestCase):
+    """a real Browser against a real port: refused, then no tab, then a tab."""
+
+    def first_try_after(self, back_at, no_tab_s=0.0):
+        clock, tabs = Clock(), [{"type": "page", "url": "https://tv.youtube.com/watch/x", "webSocketDebuggerUrl": "ws://x"}]
+        up = back_at + no_tab_s
+
+        def urlopen(url, timeout=None):
+            if clock.now < back_at:
+                raise urllib.error.URLError(ConnectionRefusedError(111, "refused"))
+            return io.StringIO(json.dumps(tabs if clock.now >= up else []))
+
+        b = player.Browser()
+
+        def frame(width):
+            if b._ws is None:
+                b._connect()
+            return np.zeros((36, 64, 3), np.uint8)
+        with mock.patch.object(player.urllib.request, "urlopen", urlopen), mock.patch.object(b, "frame", frame), \
+                mock.patch.dict("sys.modules", websocket=mock.Mock()), self.assertLogs("adswap", "INFO"):
+            t, _ = next(browser_frames(b, 1.0, clock=clock, sleep=clock.sleep))
+        return t - up
+
+    def test_attaches_within_a_second_or_so_however_long_it_took(self):
+        for back_at in (0.5, 3.2, 8.0, 20.7, 45.0, 300.0):
+            self.assertLessEqual(self.first_try_after(back_at), 1.5, back_at)
+            self.assertLessEqual(self.first_try_after(back_at, no_tab_s=2.3), 1.5, back_at)
+
+    def test_other_failures_still_wait_longer_each_time(self):
+        self.assertFalse(player.not_up_yet(ConnectionError("devtools down")))
+        self.assertFalse(player.not_up_yet(TimeoutError("timed out")))
+        self.assertTrue(player.not_up_yet(ConnectionRefusedError()))
 
 
 class CoverSafetyTests(unittest.TestCase):
